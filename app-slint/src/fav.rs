@@ -17,7 +17,6 @@
 //! 调试：`KK_NAV=…:fav` 打开本页，`fav-open=n` 点开第 n 个收藏夹。
 
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_api::http::TransportConfig;
@@ -26,12 +25,14 @@ use bili_core::image_url;
 use bili_domain::error::DomainError;
 use bili_domain::fav::{FavFolder, FavFolderList};
 use bili_domain::mine;
-use slint::{ComponentHandle, Image, Model, VecModel, Weak};
+use slint::{ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
-use crate::{AppWindow, Fav, FavFolderCard, FeedPhase, FooterPhase};
+use crate::slots::SlotList;
+use crate::swap_slots::{Stage, SwapList};
+use crate::{AppWindow, Fav, FavFolderCard, FeedPhase, FolderSlotSet, FooterPhase};
 
 /// 收藏页的页号（`app.slint` 的 `page`）。
 pub const FAV_PAGE: i32 = 15;
@@ -45,7 +46,8 @@ struct State {
     session: Arc<Session>,
     covers: Arc<Covers>,
     folders: Vec<FavFolder>,
-    cards: Rc<VecModel<FavFolderCard>>,
+    /// 界面只摆可见区附近的几张（#938）。
+    cards: SwapList<FavFolderCard>,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -100,13 +102,18 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_create(crate::fav_edit::open_create);
     ui.on_sort(crate::fav_edit::open_folder_sort);
     ui.on_search(search);
+    // 只有一份，建好就摆上；可见区直接交给它，不经 `with_state`（见 `swap_slots::Stage`）。
+    let cards = SwapList::default();
+    let stage = Stage::default();
+    stage.show(&cards);
+    ui.on_arrange(move |view, fresh| stage.arrange(&view, fresh));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
         session,
         covers,
         folders: Vec::new(),
-        cards: Rc::new(VecModel::default()),
+        cards,
         phase: FeedPhase::Loading,
         error: String::new(),
         footer: FooterPhase::Idle,
@@ -220,9 +227,7 @@ fn loaded(generation: u64, fresh: bool, result: Result<FavFolderList, DomainErro
                 }
                 let empty = list.list.is_empty();
                 let from = s.cards.row_count();
-                for f in &list.list {
-                    s.cards.push(folder_card(f));
-                }
+                s.cards.extend(list.list.iter().map(folder_card));
                 s.folders.extend(list.list);
                 s.page += 1;
                 s.end = empty || list.has_more == Some(false);
@@ -254,7 +259,12 @@ fn publish(s: &State) {
         return;
     };
     let ui = app.global::<Fav>();
-    ui.set_items(slint::ModelRc::from(s.cards.clone()));
+    ui.set_items(s.cards.items());
+    ui.set_slots(FolderSlotSet {
+        rows: s.cards.rows(),
+        spots: s.cards.spots(),
+        extent: s.cards.extent(),
+    });
     ui.set_phase(s.phase);
     ui.set_refreshing(s.loading && s.footer != FooterPhase::Loading);
     ui.set_error(s.error.as_str().into());
@@ -325,7 +335,7 @@ fn load_covers(s: &State, from: usize) {
     }
 }
 
-fn put_cover(model: &VecModel<FavFolderCard>, row: usize, url: &str, px: crate::covers::Pixels) {
+fn put_cover(model: &SlotList<FavFolderCard>, row: usize, url: &str, px: crate::covers::Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {
@@ -364,7 +374,7 @@ pub fn sort_snapshot() -> Option<SortSnapshot> {
     with_state(|s| {
         (s.phase == FeedPhase::Ready && !s.folders.is_empty()).then(|| SortSnapshot {
             folders: s.folders.clone(),
-            cards: s.cards.iter().collect(),
+            cards: s.cards.to_vec(),
             end: s.end,
         })
     })

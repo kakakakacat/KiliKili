@@ -29,7 +29,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -40,12 +39,14 @@ use bili_core::display_format;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::fav::{FavDetail as Page, FavFolder, FavMedia};
 use bili_domain::mine::{self, FavMediaBadge, FavMediaOpenKind};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
-use crate::{AppWindow, FavDetail, FavItemCard, FavSearch, FeedPhase, FooterPhase};
+use crate::slots::SlotList;
+use crate::swap_slots::{Stage, SwapList};
+use crate::{AppWindow, FavDetail, FavItemCard, FavItemSlotSet, FavSearch, FeedPhase, FooterPhase};
 
 /// 收藏夹详情的页号（`app.slint` 的 `page`）。
 pub const DETAIL_PAGE: i32 = 16;
@@ -66,7 +67,8 @@ enum Which {
 
 struct List {
     items: Vec<FavMedia>,
-    cards: Rc<VecModel<FavItemCard>>,
+    /// 界面只摆可见区附近的几张（#938）。
+    cards: SwapList<FavItemCard>,
     /// 选中的 id（基线 `idOf` = id，同一个收藏夹里一个资源只有一条）。
     selected: HashSet<i64>,
     selecting: bool,
@@ -87,7 +89,7 @@ impl List {
     fn new() -> Self {
         Self {
             items: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards: SwapList::default(),
             selected: HashSet::new(),
             selecting: false,
             phase: FeedPhase::Loading,
@@ -213,6 +215,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_copy_selected(|copy| copy_or_move(Which::Detail, copy));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    // 详情与搜索各只有一份列表，建好就摆上；可见区直接交给它，不经 `with_state`
+    // （见 `swap_slots::Stage`）。
+    let detail = List::new();
+    let stage = Stage::default();
+    stage.show(&detail.cards);
+    ui.on_arrange(move |view, fresh| stage.arrange(&view, fresh));
 
     let ui = app.global::<FavSearch>();
     ui.on_submit(submit);
@@ -228,6 +236,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_copy_selected(|copy| copy_or_move(Which::Search, copy));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    let search = List::new();
+    let stage = Stage::default();
+    stage.show(&search.cards);
+    ui.on_arrange(move |view, fresh| stage.arrange(&view, fresh));
 
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -241,7 +253,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         is_owner: false,
         order: 0,
         page_desc: false,
-        detail: List::new(),
+        detail,
         search_media_id: 0,
         search_type: 0,
         search_title: String::new(),
@@ -249,7 +261,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         search_is_owner: false,
         search_order: 0,
         keyword: String::new(),
-        search: List::new(),
+        search,
         pending: None,
     }));
 }
@@ -589,9 +601,8 @@ fn loaded(
                 }
                 let empty = p.medias.is_empty();
                 let from = l.cards.row_count();
-                for m in &p.medias {
-                    l.cards.push(card_view(m, false, now, offset));
-                }
+                l.cards
+                    .extend(p.medias.iter().map(|m| card_view(m, false, now, offset)));
                 l.items.extend(p.medias);
                 l.page = mine::page_order_next(page_desc, page);
                 l.end = empty
@@ -655,7 +666,8 @@ pub fn sort_snapshot() -> Option<SortSnapshot> {
             cards: s
                 .detail
                 .cards
-                .iter()
+                .to_vec()
+                .into_iter()
                 .map(|mut c| {
                     c.checked = false;
                     c
@@ -692,7 +704,7 @@ pub fn items_sorted(media_id: i64, items: Vec<FavMedia>) {
             .detail
             .items
             .iter()
-            .zip(s.detail.cards.iter())
+            .zip(s.detail.cards.to_vec())
             .map(|(m, c)| (id_of(m), c))
             .collect();
         let sorted: Vec<FavItemCard> = items
@@ -810,7 +822,8 @@ fn publish(s: &State, which: Which) {
     match which {
         Which::Detail => {
             let ui = app.global::<FavDetail>();
-            ui.set_items(ModelRc::from(l.cards.clone()));
+            ui.set_items(l.cards.items());
+            ui.set_slots(slot_set(&l.cards));
             ui.set_phase(l.phase);
             ui.set_refreshing(l.loading && l.footer != FooterPhase::Loading);
             ui.set_error(l.error.as_str().into());
@@ -821,7 +834,8 @@ fn publish(s: &State, which: Which) {
         }
         Which::Search => {
             let ui = app.global::<FavSearch>();
-            ui.set_items(ModelRc::from(l.cards.clone()));
+            ui.set_items(l.cards.items());
+            ui.set_slots(slot_set(&l.cards));
             ui.set_phase(l.phase);
             ui.set_error(l.error.as_str().into());
             ui.set_footer(l.footer);
@@ -912,7 +926,15 @@ fn load_covers(s: &State, which: Which, from: usize) {
     }
 }
 
-fn put_cover(model: &VecModel<FavItemCard>, row: usize, url: &str, px: crate::covers::Pixels) {
+fn slot_set(cards: &SwapList<FavItemCard>) -> FavItemSlotSet {
+    FavItemSlotSet {
+        rows: cards.rows(),
+        spots: cards.spots(),
+        extent: cards.extent(),
+    }
+}
+
+fn put_cover(model: &SlotList<FavItemCard>, row: usize, url: &str, px: crate::covers::Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {

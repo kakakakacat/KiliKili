@@ -25,7 +25,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_api::fav::{FavMoveMode, FavMoveTarget};
@@ -35,12 +34,14 @@ use bili_core::{display_format, image_url};
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::mine::{self, LaterBadgeKind, LaterOpenKind};
 use bili_domain::user::{LaterItem, LaterPage as Page};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, FooterPhase, Later, LaterCard, LaterSearch};
+use crate::slots::SlotList;
+use crate::swap_slots::{Stage, SwapList};
+use crate::{AppWindow, FeedPhase, FooterPhase, Later, LaterCard, LaterSearch, LaterSlotSet};
 
 /// 稍后再看页的页号（`app.slint` 的 `page`）。
 pub const LATER_PAGE: i32 = 13;
@@ -63,7 +64,8 @@ enum Which {
 
 struct List {
     items: Vec<LaterItem>,
-    cards: Rc<VecModel<LaterCard>>,
+    /// 界面只摆可见区附近的几张（#938）。
+    cards: SwapList<LaterCard>,
     /// 选中的 aid（基线 `idOf` = aid，删除接口认的也是 aid）。
     selected: HashSet<i64>,
     phase: FeedPhase,
@@ -88,7 +90,7 @@ impl List {
     fn new() -> Self {
         Self {
             items: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards: SwapList::default(),
             selected: HashSet::new(),
             phase: FeedPhase::Loading,
             error: String::new(),
@@ -143,6 +145,9 @@ struct State {
     pending: Option<Pending>,
     scroll_token: i32,
     search_scroll_token: i32,
+    /// 稍后再看页与搜索页的网格眼下摆的是哪一份（#938）。
+    stage: Stage<LaterCard>,
+    search_stage: Stage<LaterCard>,
 }
 
 crate::ui_local::ui_local! {
@@ -202,6 +207,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_copy_selected(|copy| copy_or_move(None, copy));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    // 可见区直接交给眼下摆的那份，不经 `with_state`（见 `swap_slots::Stage`）。
+    let stage = Stage::default();
+    let shown = stage.clone();
+    ui.on_arrange(move |view, fresh| shown.arrange(&view, fresh));
 
     let ui = app.global::<LaterSearch>();
     ui.on_submit(submit);
@@ -216,6 +225,9 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_copy_selected(|copy| copy_or_move(Some(Which::Search), copy));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    let search_stage = Stage::default();
+    let shown = search_stage.clone();
+    ui.on_arrange(move |view, fresh| shown.arrange(&view, fresh));
 
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -231,6 +243,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         pending: None,
         scroll_token: 0,
         search_scroll_token: 0,
+        stage,
+        search_stage,
     }));
 }
 
@@ -493,9 +507,8 @@ fn loaded(which: Which, generation: u64, fresh: bool, result: Result<Page, Domai
                 }
                 let empty = page.list.is_empty();
                 let from = l.cards.row_count();
-                for item in &page.list {
-                    l.cards.push(card_view(item, false));
-                }
+                l.cards
+                    .extend(page.list.iter().map(|item| card_view(item, false)));
                 l.items.extend(page.list);
                 l.page += 1;
                 l.end = match which {
@@ -570,7 +583,9 @@ fn publish(s: &State, which: Which) {
                 return;
             }
             let ui = app.global::<Later>();
-            ui.set_items(ModelRc::from(l.cards.clone()));
+            s.stage.show(&l.cards);
+            ui.set_items(l.cards.items());
+            ui.set_slots(slot_set(&l.cards));
             ui.set_phase(l.phase);
             ui.set_refreshing(l.loading && l.footer != FooterPhase::Loading);
             ui.set_error(l.error.as_str().into());
@@ -581,7 +596,9 @@ fn publish(s: &State, which: Which) {
         }
         Which::Search => {
             let ui = app.global::<LaterSearch>();
-            ui.set_items(ModelRc::from(l.cards.clone()));
+            s.search_stage.show(&l.cards);
+            ui.set_items(l.cards.items());
+            ui.set_slots(slot_set(&l.cards));
             ui.set_phase(l.phase);
             ui.set_error(l.error.as_str().into());
             ui.set_footer(l.footer);
@@ -589,6 +606,14 @@ fn publish(s: &State, which: Which) {
             ui.set_selecting(s.search_selecting);
             ui.set_checked_count(count);
         }
+    }
+}
+
+fn slot_set(cards: &SwapList<LaterCard>) -> LaterSlotSet {
+    LaterSlotSet {
+        rows: cards.rows(),
+        spots: cards.spots(),
+        extent: cards.extent(),
     }
 }
 
@@ -694,7 +719,7 @@ fn load_covers(s: &State, which: Which, from: usize) {
     }
 }
 
-fn put_cover(model: &VecModel<LaterCard>, row: usize, url: &str, px: crate::covers::Pixels) {
+fn put_cover(model: &SlotList<LaterCard>, row: usize, url: &str, px: crate::covers::Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {

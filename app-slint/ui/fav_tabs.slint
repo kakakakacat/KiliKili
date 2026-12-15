@@ -8,11 +8,13 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 取数、到底判定、写操作与文案在 Rust（src/fav_tabs.rs、`bili_domain::mine`），
 // 这里只摆放、把点击交回去。
-import { ListView, Button } from "std-widgets.slint";
+import { ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
 import { Badge, MenuRow, TextButton, ConfirmLayer } from "history_page.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 // 一项。文案都由 Rust 写好，空串不画。
 export struct FavTabCard {
@@ -31,13 +33,23 @@ export struct FavTabCard {
     checked: bool,
 }
 
+// 一份列表的槽位（#938）：数据、位置、总长。每个标签 / 子标签一份，切过去时 Rust
+// 整组换掉（src/swap_slots.rs）。
+export struct FavTabSlotSet {
+    rows: [FavTabCard],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
+}
+
 export global FavTabs {
     in property <bool> refreshing;
     // 0 追番 / 追剧、1 课堂、2 专栏、3 笔记、4 话题；-1 是「视频」标签。
     in property <int> mode: -1;
     in property <[string]> subs;
     in property <int> sub;
+    // 当前那份的全部条目：只用来数条数。摆出来的条目来自 `slots`。
     in property <[FavTabCard]> items;
+    in property <FavTabSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -71,6 +83,7 @@ export global FavTabs {
     callback menu-cancel();
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 按下 500ms 没松开算长按、右键也算（基线移动端长按、桌面右键）。
@@ -421,6 +434,8 @@ component SubTab inherits Rectangle {
 }
 
 // 六个标签共用的身体：子标签、网格 / 列表、多选底栏、「⋮」菜单、确认框。
+// 条目只摆可见区附近的几行（#938，做法见 virtual_list.slint），回调里的下标一律
+// 来自 `spot.index`。
 export component FavTabsBody inherits PullToRefresh {
     available: !FavTabs.selecting && FavTabs.phase != FeedPhase.loading;
     at-top: !list.visible || list.content-y >= -1px;
@@ -447,6 +462,19 @@ export component FavTabsBody inherits PullToRefresh {
     property <bool> has-subs: FavTabs.subs.length > 0;
     // 列表顶部留白（基线：专栏 / 笔记 7，其余 safeSpace）。
     property <length> top-pad: mode == 2 || mode == 3 ? 7px : pad;
+    // 专栏 / 笔记的格子从左边缘起、宽是整宽按列均分；其余从 `pad` 起、宽是 `cell-w`。
+    property <bool> rows-mode: mode == 2 || mode == 3;
+    property <bool> show-list: FavTabs.phase == FeedPhase.ready && items.length > 0;
+    // 所在页面露着（收藏页藏起来时可见区报 0，槽位保持原样）。
+    in property <bool> active: true;
+    // 网格左上角在本组件里的位置（随滚动变），测试按槽位算该点哪里（src/qa/tab_grids.rs）。
+    out property <length> slots-x: grid.absolute-position.x - root.absolute-position.x;
+    out property <length> slots-y: grid.absolute-position.y - root.absolute-position.y;
+
+    // 调试出图与测试用：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
 
     changed scroll-token => {
         list.content-y = 0;
@@ -531,72 +559,96 @@ export component FavTabsBody inherits PullToRefresh {
         }
     }
 
-    list := ListView {
+    // 原先是按行的 ListView；现在外层 ScrollView 自己滚（#938）。第一行之上的
+    // `top-pad` 与页脚都在网格之外。
+    list := ScrollView {
         x: 0;
         y: body-y;
         width: root.width;
         height: body-h;
-        visible: FavTabs.phase == FeedPhase.ready && items.length > 0;
-        for r in rows + 1: Rectangle {
-            height: r < rows ? cell-h + gap-y + (r == 0 ? top-pad : 0px) : 64px;
-            if r < rows: Rectangle {
-                for c in cols: Rectangle {
-                    property <int> index: r * cols + c;
-                    x: (mode == 2 || mode == 3 ? 0px : pad) + c * (cell-w + gap-x);
-                    y: r == 0 ? top-pad : 0px;
-                    width: mode == 2 || mode == 3 ? root.width / cols : cell-w;
-                    height: cell-h;
-                    visible: index < items.length;
-                    if mode <= 1: CoverTile {
-                        item: items[index];
-                        action-icon: mode == 0 ? @image-url("icons/more_vert.svg") : @image-url("icons/close.svg");
-                        clicked => {
-                            FavTabs.clicked(index);
-                        }
-                        long-pressed => {
-                            FavTabs.long-pressed(index);
-                        }
-                        action => {
-                            FavTabs.action(index);
-                        }
+        visible: show-list;
+        // 网格右边多出的那份列间距不能撑出横向滚动。
+        content-width: self.visible-width;
+        content-height: top-pad + rows * (cell-h + gap-y) + 64px;
+
+        // 格宽里带着一份列间距，核心的行列间距都是 0（间距随标签变）。
+        grid := SlotArea {
+            x: rows-mode ? 0px : pad;
+            y: top-pad;
+            width: avail + gap-x;
+            viewport: MediaAnimation.clip-area(root.active && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: FavTabs.slots.extent[0];
+            lanes: cols;
+            fixed-size: cell-h + gap-y;
+            arrange(view, fresh) => {
+                return FavTabs.arrange(view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+
+            // 三种外观共用一套槽位（同一份列表里外观不变，换标签时整套换掉）。
+            for row[i] in FavTabs.slots.rows: Rectangle {
+                property <SlotSpot> spot: FavTabs.slots.spots[i];
+                visible: spot.index >= 0;
+                x: spot.cross;
+                y: spot.main;
+                width: rows-mode ? root.width / cols : cell-w;
+                height: cell-h;
+                if mode <= 1: CoverTile {
+                    item: row;
+                    action-icon: mode == 0 ? @image-url("icons/more_vert.svg") : @image-url("icons/close.svg");
+                    clicked => {
+                        FavTabs.clicked(spot.index);
                     }
-                    if mode == 2 || mode == 3: RowTile {
-                        item: items[index];
-                        article: mode == 2;
-                        clicked => {
-                            FavTabs.clicked(index);
-                        }
-                        long-pressed => {
-                            FavTabs.long-pressed(index);
-                        }
-                        action => {
-                            FavTabs.action(index);
-                        }
+                    long-pressed => {
+                        FavTabs.long-pressed(spot.index);
                     }
-                    if mode == 4: TopicChip {
-                        item: items[index];
-                        clicked => {
-                            FavTabs.clicked(index);
-                        }
-                        long-pressed => {
-                            FavTabs.long-pressed(index);
-                        }
+                    action => {
+                        FavTabs.action(spot.index);
+                    }
+                }
+                if rows-mode: RowTile {
+                    item: row;
+                    article: mode == 2;
+                    clicked => {
+                        FavTabs.clicked(spot.index);
+                    }
+                    long-pressed => {
+                        FavTabs.long-pressed(spot.index);
+                    }
+                    action => {
+                        FavTabs.action(spot.index);
+                    }
+                }
+                if mode == 4: TopicChip {
+                    item: row;
+                    clicked => {
+                        FavTabs.clicked(spot.index);
+                    }
+                    long-pressed => {
+                        FavTabs.long-pressed(spot.index);
                     }
                 }
             }
-            if r == rows: Text {
-                text: FavTabs.footer == FooterPhase.loading ? "加载中…"
-                    : FavTabs.footer == FooterPhase.error ? "加载失败：\{FavTabs.footer-error}，点击重试"
-                    : FavTabs.footer == FooterPhase.end ? "没有更多了" : "";
-                color: FavTabs.footer == FooterPhase.error ? Theme.error : Theme.outline;
-                font-size: 12px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                TouchArea {
-                    enabled: FavTabs.footer == FooterPhase.error;
-                    clicked => {
-                        FavTabs.retry();
-                    }
+        }
+
+        Text {
+            x: 0;
+            y: top-pad + rows * (cell-h + gap-y);
+            width: list.visible-width;
+            height: 64px;
+            text: FavTabs.footer == FooterPhase.loading ? "加载中…"
+                : FavTabs.footer == FooterPhase.error ? "加载失败：\{FavTabs.footer-error}，点击重试"
+                : FavTabs.footer == FooterPhase.end ? "没有更多了" : "";
+            color: FavTabs.footer == FooterPhase.error ? Theme.error : Theme.outline;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            TouchArea {
+                enabled: FavTabs.footer == FooterPhase.error;
+                clicked => {
+                    FavTabs.retry();
                 }
             }
         }

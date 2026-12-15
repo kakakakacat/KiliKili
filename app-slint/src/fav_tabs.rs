@@ -25,7 +25,6 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_api::http::{RequestContext, TransportConfig};
@@ -34,12 +33,14 @@ use bili_core::display_format;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::fav::{FavArticleItem, FavNote, FavPgcItem, FavPugvItem, FavTopicItem};
 use bili_domain::mine;
-use slint::{ComponentHandle, Image, Model, VecModel, Weak};
+use slint::{ComponentHandle, Image, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
-use crate::{AppWindow, FavTabCard, FavTabs, FeedPhase, FooterPhase};
+use crate::slots::SlotList;
+use crate::swap_slots::{Stage, SwapList};
+use crate::{AppWindow, FavTabCard, FavTabSlotSet, FavTabs, FeedPhase, FooterPhase};
 
 /// 追番状态「想看 1 / 在看 2 / 看过 3」的文案，按状态值减一取。
 ///
@@ -128,7 +129,8 @@ struct Page {
 
 struct List {
     entries: Vec<Entry>,
-    cards: Rc<VecModel<FavTabCard>>,
+    /// 界面只摆可见区附近的几项（#938）。
+    cards: SwapList<FavTabCard>,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -146,7 +148,7 @@ impl List {
     fn new() -> Self {
         Self {
             entries: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards: SwapList::default(),
             phase: FeedPhase::Loading,
             error: String::new(),
             footer: FooterPhase::Idle,
@@ -188,6 +190,8 @@ struct State {
     pending: Option<Pending>,
     /// 「⋮」菜单开着时对着哪一项。
     menu_row: Option<usize>,
+    /// 网格眼下摆的是哪一份（#938）。
+    stage: Stage<FavTabCard>,
 }
 
 crate::ui_local::ui_local! {
@@ -235,6 +239,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             publish(s);
         });
     });
+    // 可见区直接交给眼下摆的那份，不经 `with_state`（见 `swap_slots::Stage`）。
+    let stage = Stage::default();
+    let shown = stage.clone();
+    ui.on_arrange(move |view, fresh| shown.arrange(&view, fresh));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -247,6 +255,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         scroll_token: 0,
         pending: None,
         menu_row: None,
+        stage,
     }));
 }
 
@@ -528,9 +537,8 @@ fn loaded(key: Key, generation: u64, fresh: bool, result: Result<Page, DomainErr
                     l.selecting = false;
                 }
                 let from = l.cards.row_count();
-                for e in &page.entries {
-                    l.cards.push(card(e, false, now, offset));
-                }
+                l.cards
+                    .extend(page.entries.iter().map(|e| card(e, false, now, offset)));
                 l.entries.extend(page.entries);
                 l.page += 1;
                 if page.total.is_some() {
@@ -660,7 +668,7 @@ fn load_covers(s: &State, key: Key, from: usize) {
     }
 }
 
-fn put_cover(model: &VecModel<FavTabCard>, row: usize, url: &str, px: crate::covers::Pixels) {
+fn put_cover(model: &SlotList<FavTabCard>, row: usize, url: &str, px: crate::covers::Pixels) {
     if let Some(mut c) = model.row_data(row)
         && c.cover_url.as_str() == url
     {
@@ -697,7 +705,9 @@ fn publish(s: &State) {
     ui.set_subs(slint::ModelRc::new(VecModel::from(subs)));
     ui.set_sub(k.1);
     let Some(l) = s.lists.get(&k) else {
+        s.stage.clear();
         ui.set_items(slint::ModelRc::default());
+        ui.set_slots(FavTabSlotSet::default());
         ui.set_phase(FeedPhase::Loading);
         ui.set_refreshing(false);
         ui.set_selecting(false);
@@ -705,7 +715,13 @@ fn publish(s: &State) {
         ui.set_confirming(false);
         return;
     };
-    ui.set_items(slint::ModelRc::from(l.cards.clone()));
+    s.stage.show(&l.cards);
+    ui.set_items(l.cards.items());
+    ui.set_slots(FavTabSlotSet {
+        rows: l.cards.rows(),
+        spots: l.cards.spots(),
+        extent: l.cards.extent(),
+    });
     ui.set_phase(l.phase);
     ui.set_refreshing(l.loading && l.footer != FooterPhase::Loading);
     ui.set_error(l.error.as_str().into());
@@ -1067,7 +1083,7 @@ fn remove_entries(t: &Target) -> Vec<Entry> {
         }
         l.entries = kept;
         let (now, offset) = clock();
-        let old: Vec<FavTabCard> = l.cards.iter().collect();
+        let old: Vec<FavTabCard> = l.cards.to_vec();
         // 封面留着：按 URL 找回已取到的图。
         let cards: Vec<FavTabCard> = l
             .entries

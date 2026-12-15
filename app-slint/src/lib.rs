@@ -285,6 +285,7 @@ mod sponsor;
 mod store;
 mod sub;
 mod subtitle_overlay;
+mod swap_slots;
 mod system_ui;
 mod text_copy;
 mod theme;

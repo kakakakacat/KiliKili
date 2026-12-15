@@ -30,6 +30,7 @@
 //! 调试：`KK_NAV=…:space=<mid>` 打开某人的空间，`space-tab=n` 切标签。
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_api::http::TransportConfig;
@@ -43,7 +44,8 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
 use crate::session::Session;
-use crate::{AppWindow, FeedPhase, Space, SpaceTag};
+use crate::slots::SlotList;
+use crate::{AppWindow, FeedPhase, SlotExtent, Space, SpaceTag};
 
 /// 空间页的页号（`app.slint` 的 `page`）。
 pub const SPACE_PAGE: i32 = 29;
@@ -53,6 +55,32 @@ const CACHE: usize = 8;
 
 /// 横条上最多几个头像（基线 `take(3)`）。
 const STRIP_FACES: usize = 3;
+
+/// 等高网格 / 列表的槽位一开始按多高估（界面报来格高之前）。
+const GRID_ESTIMATE: f32 = 200.;
+/// 可见区上下各多摆多远。
+const GRID_OVERSCAN: f32 = 600.;
+
+/// 空间页一带等高网格 / 列表的槽位（#938）：投稿、合集、专栏、追番、课堂、投币点赞、
+/// 网页投稿、投稿搜索、充电、大航海、勋章墙。列数与格高由界面按宽度算好报来
+/// （`CoverSlots` / `SlotArea` 的 `lanes`、`fixed-size`，见 ui/space_slots.slint），
+/// 间距都算进格子里，所以这里列数、间距只给初值 1 与 0。只有一种条目。
+pub(crate) fn grid_slots<T: Clone + 'static>(
+    publish: impl Fn(SlotExtent) + 'static,
+) -> Rc<SlotList<T>> {
+    Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(GRID_ESTIMATE),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: GRID_OVERSCAN,
+        },
+        1,
+        |_: &T| 0,
+        publish,
+    ))
+}
 
 /// 一个人的空间：取到的资料、标签与当前状态。
 #[derive(Debug, Clone)]

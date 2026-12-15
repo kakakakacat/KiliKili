@@ -10,6 +10,8 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Tab, TextButton } from "history_page.slint";
 import { UserGrid, TopBar } from "follow_page.slint";
 import { FadeIn } from "pop_in.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 充电排行的一行。
 export struct UpowerRow {
@@ -53,7 +55,11 @@ export global SpaceUpower {
     // 档位标签（「名字(人数)」）；只有一个档位时为空，不显示标签条。
     in property <[string]> tabs;
     in property <int> current-tab;
+    // 全部行，只用来看有几行；摆出来的是槽位（#938，见 ui/virtual_list.slint）。
     in property <[UpowerRow]> items;
+    in property <[UpowerRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -65,13 +71,18 @@ export global SpaceUpower {
     callback clicked(int);
     // 标题栏右边的「充电」。
     callback charge();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global SpaceGuard {
     in property <string> title;
     // 第一页的前三名，按名次（第一名在中间，两边第二、第三）。
     in property <[GuardRow]> tops;
+    // 前三名之后的全部行，只用来看有几行；摆出来的是槽位（#938）。
     in property <[GuardRow]> items;
+    in property <[GuardRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -84,6 +95,7 @@ export global SpaceGuard {
     callback retry();
     callback clicked(int);
     callback top-clicked(int);
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global SpaceMedalWall {
@@ -93,10 +105,15 @@ export global SpaceMedalWall {
     in property <image> icon;
     in property <string> name;
     in property <string> count;
+    // 全部行，只用来看有几行；摆出来的是槽位（#938）。
     in property <[MedalWallRow]> items;
+    in property <[MedalWallRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     callback close();
     callback clicked(int);
     callback avatar(int);
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 圆头像，可带认证角标。
@@ -266,14 +283,30 @@ export component UpowerRankPage inherits Rectangle {
             retry => {
                 SpaceUpower.retry();
             }
-            for item[index] in SpaceUpower.items: UpowerTile {
-                item: item;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    SpaceUpower.clicked(index);
+            // 虚拟化（#938）。`UserGrid` 的滚动区铺满它自己，可见区就取它的方框；滚动位置
+            // 在 `UserGrid` 里面够不着，换列数后不跟着挪（同改之前）。
+            SlotArea {
+                x: 0;
+                y: grid.cell-y(0);
+                width: grid.width;
+                lanes: grid.cols;
+                fixed-size: grid.cell-h;
+                viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.width, grid.height);
+                extent: SpaceUpower.slot-extent;
+                arrange(view, fresh) => {
+                    return SpaceUpower.arrange(view, fresh);
+                }
+                for item[i] in SpaceUpower.slots: UpowerTile {
+                    property <SlotSpot> spot: SpaceUpower.spots[i];
+                    x: spot.cross;
+                    y: spot.main;
+                    width: spot.cross-size;
+                    height: grid.cell-h;
+                    visible: spot.index >= 0;
+                    item: item;
+                    clicked => {
+                        SpaceUpower.clicked(spot.index);
+                    }
                 }
             }
         }
@@ -390,14 +423,29 @@ export component GuardPage inherits Rectangle {
                     SpaceGuard.top-clicked(index);
                 }
             }
-            for item[index] in SpaceGuard.items: GuardTile {
-                item: item;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    SpaceGuard.clicked(index);
+            // 虚拟化（#938），同充电排行。前三名那一排条数固定，不改。
+            SlotArea {
+                x: 0;
+                y: grid.cell-y(0);
+                width: grid.width;
+                lanes: grid.cols;
+                fixed-size: grid.cell-h;
+                viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.width, grid.height);
+                extent: SpaceGuard.slot-extent;
+                arrange(view, fresh) => {
+                    return SpaceGuard.arrange(view, fresh);
+                }
+                for item[i] in SpaceGuard.slots: GuardTile {
+                    property <SlotSpot> spot: SpaceGuard.spots[i];
+                    x: spot.cross;
+                    y: spot.main;
+                    width: spot.cross-size;
+                    height: grid.cell-h;
+                    visible: spot.index >= 0;
+                    item: item;
+                    clicked => {
+                        SpaceGuard.clicked(spot.index);
+                    }
                 }
             }
         }
@@ -538,7 +586,7 @@ export component MedalWallLayer inherits FadeIn {
             color: Theme.outline;
         }
 
-        if !SpaceMedalWall.loading: Flickable {
+        if !SpaceMedalWall.loading: wall := Flickable {
             width: box.width;
             height: box.height;
             content-height: root.head-h + root.rows-h + 16px;
@@ -597,16 +645,34 @@ export component MedalWallLayer inherits FadeIn {
                 }
             }
 
-            for item[index] in SpaceMedalWall.items: MedalWallTile {
+            // 虚拟化（#938）：每行 60 高。
+            SlotArea {
                 x: 0;
-                y: root.head-h + index * 60px;
+                y: root.head-h;
                 width: box.width;
-                item: item;
-                clicked => {
-                    SpaceMedalWall.clicked(index);
+                lanes: 1;
+                fixed-size: 60px;
+                viewport: MediaAnimation.clip-area(root.visible, wall.absolute-position.x, wall.absolute-position.y, wall.width, wall.height);
+                extent: SpaceMedalWall.slot-extent;
+                arrange(view, fresh) => {
+                    return SpaceMedalWall.arrange(view, fresh);
                 }
-                avatar => {
-                    SpaceMedalWall.avatar(index);
+                moved(distance) => {
+                    wall.content-y -= distance;
+                }
+                for item[i] in SpaceMedalWall.slots: MedalWallTile {
+                    property <SlotSpot> spot: SpaceMedalWall.spots[i];
+                    x: 0;
+                    y: spot.main;
+                    width: box.width;
+                    visible: spot.index >= 0;
+                    item: item;
+                    clicked => {
+                        SpaceMedalWall.clicked(spot.index);
+                    }
+                    avatar => {
+                        SpaceMedalWall.avatar(spot.index);
+                    }
                 }
             }
         }

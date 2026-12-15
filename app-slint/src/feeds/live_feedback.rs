@@ -21,11 +21,12 @@ use bili_api::http::TransportConfig;
 use bili_api::live_write;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::live::{LiveFeedback, LiveRoomCard};
-use slint::{ComponentHandle, Model, SharedString, VecModel};
+use slint::{ComponentHandle, SharedString, VecModel};
 
 use super::with_state;
+use crate::feed_slots::FeedList;
 use crate::session::api;
-use crate::{LiveFeed, LiveFeedbackGroup, VideoCard};
+use crate::{LiveFeed, LiveFeedbackGroup};
 
 /// 一张卡的房间号与它的反馈组，与列表模型同序（同 `LiveSel::covers`）。
 pub(super) type Entry = (Option<i64>, Vec<LiveFeedback>);
@@ -40,7 +41,7 @@ crate::ui_local::ui_local! {
 }
 
 /// 按 `entries` 给列表里的卡片打上 ⋮（基线 `item.feedback.isEmpty ? null : …`）。
-pub(super) fn mark(model: &VecModel<VideoCard>, entries: &[Entry]) {
+pub(super) fn mark(model: &FeedList, entries: &[Entry]) {
     for row in 0..model.row_count() {
         let Some(mut card) = model.row_data(row) else {
             continue;

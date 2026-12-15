@@ -10,7 +10,7 @@
 import { Theme } from "theme.slint";
 import { TopBar } from "follow_page.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 
 export global LiveFollow {
     callback refresh();
@@ -48,6 +48,7 @@ export component LiveFollowPage inherits Rectangle {
             main-spacing: 8px;
             cross-spacing: 8px;
             items: LiveFollow.items;
+            slots: FeedSlots.live-follow;
             phase: LiveFollow.phase;
             error: LiveFollow.error;
             footer: LiveFollow.footer;

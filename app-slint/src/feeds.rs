@@ -39,12 +39,13 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
+use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
 use crate::{
-    AppWindow, FeedPhase, FooterPhase, HotFeed, LiveFeed, LiveFollowUp, RankFeed, RankZoneView,
-    RcmdFeed, VideoCard,
+    AppWindow, FeedPhase, FeedSlots, FooterPhase, HotFeed, LiveFeed, LiveFollowUp, RankFeed,
+    RankZoneView, RcmdFeed, VideoCard,
 };
 
 /// 热门每页条数。与基线的 `HotController`（`ps: 20`）一致。
@@ -72,7 +73,8 @@ pub enum Kind {
 struct Feed {
     banner_ids: Vec<SharedString>,
     pager: Pager,
-    model: Rc<VecModel<VideoCard>>,
+    /// 只摆可见区附近的几行（#938）。
+    model: Rc<FeedList>,
     /// 页面上报的一屏容量；推荐刷新时作为 `min_count`。
     capacity: usize,
     /// 推荐的首屏是否已经发出（等容量或超时，二者先到者触发）。
@@ -345,21 +347,20 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     live_area::install(app, rt.clone(), covers.clone(), session.clone());
     live_area_detail::install(app, rt.clone(), covers.clone(), session.clone());
     live_search::install(app, rt.clone(), covers.clone(), session.clone());
-    let new_feed = |pager| Feed {
+    let slots = app.global::<FeedSlots>();
+    let new_feed = |pager, id| Feed {
         banner_ids: Vec::new(),
         pager,
-        model: Rc::new(VecModel::<VideoCard>::default()),
+        model: FeedList::attach(&slots, id),
         capacity: 0,
         started: false,
     };
-    let live = new_feed(Pager::default());
-    let hot = new_feed(Pager::default());
-    let rcmd = new_feed(Pager::endless());
-    app.global::<LiveFeed>()
-        .set_items(live.model.clone().into());
-    app.global::<HotFeed>().set_items(hot.model.clone().into());
-    app.global::<RcmdFeed>()
-        .set_items(rcmd.model.clone().into());
+    let live = new_feed(Pager::default(), feed_slots::LIVE);
+    let hot = new_feed(Pager::default(), feed_slots::HOT);
+    let rcmd = new_feed(Pager::endless(), feed_slots::RCMD);
+    app.global::<LiveFeed>().set_items(live.model.items());
+    app.global::<HotFeed>().set_items(hot.model.items());
+    app.global::<RcmdFeed>().set_items(rcmd.model.items());
 
     let live_ui = app.global::<LiveFeed>();
     live_ui.set_areas(area_labels(&[]));
@@ -387,9 +388,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     rcmd_ui.on_retry(|| retry(Kind::Rcmd));
     rcmd_ui.on_report_capacity(|n| report_capacity(usize::try_from(n).unwrap_or(0)));
 
-    let rank: Vec<Feed> = rank_zone::ZONES
-        .iter()
-        .map(|_| new_feed(Pager::single_page()))
+    let rank: Vec<Feed> = (0..rank_zone::ZONES.len())
+        .map(|i| new_feed(Pager::single_page(), feed_slots::RANK + i))
         .collect();
     let zones: Vec<RankZoneView> = rank_zone::ZONES
         .iter()
@@ -402,7 +402,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             error: SharedString::default(),
             footer: FooterPhase::Idle,
             footer_error: SharedString::default(),
-            items: feed.model.clone().into(),
+            items: feed.model.items(),
         })
         .collect();
     let rank_ui = app.global::<RankFeed>();
@@ -1092,7 +1092,13 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
                             .filter(|c| allowed(&c.bvid)),
                     );
                 }
-                model.set_vec(cards);
+                // 轮播那几张不进网格（#938）；只有推荐有轮播。
+                let banner = if job.kind == Kind::Rcmd {
+                    f.banner_len
+                } else {
+                    0
+                };
+                model.set_vec_with_banner(cards, banner);
                 ui.set_phase(FeedPhase::Ready);
                 ui.set_footer(footer);
                 load_covers(&rt, &covers, job.kind, &model, 0);
@@ -1474,13 +1480,7 @@ pub(crate) fn to_card(c: CardData) -> VideoCard {
 }
 
 /// 给 `from` 之后的卡片取封面。缓存命中的当场贴上，其余异步取回再贴。
-fn load_covers(
-    rt: &Handle,
-    covers: &Arc<Covers>,
-    kind: Kind,
-    model: &VecModel<VideoCard>,
-    from: usize,
-) {
+fn load_covers(rt: &Handle, covers: &Arc<Covers>, kind: Kind, model: &FeedList, from: usize) {
     for row in from..model.row_count() {
         let Some(card) = model.row_data(row) else {
             continue;
@@ -1509,7 +1509,7 @@ fn load_covers(
 }
 
 /// 只有那一行的封面地址仍是这张图时才贴：刷新后同一行可能已经换了视频。
-pub(crate) fn set_cover(model: &VecModel<VideoCard>, row: usize, url: &str, px: &Pixels) {
+pub(crate) fn set_cover(model: &impl Model<Data = VideoCard>, row: usize, url: &str, px: &Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {

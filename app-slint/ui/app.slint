@@ -18,7 +18,8 @@ import { SoftKeyboard } from "soft_keyboard.slint";
 export { SoftKeyboard } from "soft_keyboard.slint";
 import { SquareButton, SearchPill, TopAvatar, CanvasWash } from "kk_bar.slint";
 import { CoverCard, VideoCard, CardText } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
+export { FeedSlots, FeedSlotSet } from "feed_grid.slint";
 import { ScrollDirection, ScrollGesture } from "scroll_direction.slint";
 export { ScrollGesture } from "scroll_direction.slint";
 import { RankPage, RankFeed, RankZoneView } from "rank_page.slint";
@@ -1171,6 +1172,7 @@ export component AppWindow inherits Window {
                             main-spacing: 8px;
                             cross-spacing: 8px;
                             items: RcmdFeed.items;
+                            slots: FeedSlots.rcmd;
                             phase: RcmdFeed.phase;
                             error: RcmdFeed.error;
                             footer: RcmdFeed.footer;
@@ -1213,6 +1215,7 @@ export component AppWindow inherits Window {
                                 v1: true;
                                 bottom-reserve: root.show-bottom-nav ? root.nav-reserve : 0px;
                                 items: HotFeed.items;
+                                slots: FeedSlots.hot;
                                 phase: HotFeed.phase;
                                 error: HotFeed.error;
                                 footer: HotFeed.footer;

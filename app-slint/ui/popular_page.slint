@@ -12,7 +12,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { PopIn } from "pop_in.slint";
 import { Design, Motion } from "design.slint";
 
@@ -280,6 +280,7 @@ export component SeriesPage inherits Rectangle {
             refreshing: PopularFeed.series-refreshing;
             refresh => { PopularFeed.refresh-series(); }
             items: PopularFeed.series-items;
+            slots: FeedSlots.series;
             phase: PopularFeed.series-phase;
             error: PopularFeed.series-error;
             // 一期只有一页，没有「加载更多」。
@@ -360,6 +361,7 @@ export component PreciousPage inherits Rectangle {
             refreshing: PopularFeed.precious-refreshing;
             refresh => { PopularFeed.refresh-precious(); }
             items: PopularFeed.precious-items;
+            slots: FeedSlots.precious;
             phase: PopularFeed.precious-phase;
             error: PopularFeed.precious-error;
             // 基线也只取第一页（PopularPreciousPage 不调 onLoadMore）。

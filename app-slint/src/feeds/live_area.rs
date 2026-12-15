@@ -30,12 +30,14 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::image_url;
 use bili_domain::live::{LiveArea, LiveAreaGroup};
 use bili_domain::live_area::{self, LiveFavEditor};
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::Covers;
 use crate::retry::{LoadError, auto_retry};
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, LiveTagItem, LiveTags};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -55,7 +57,8 @@ struct State {
     groups: Vec<LiveAreaGroup>,
     current: usize,
     editor: LiveFavEditor,
-    rows: Rc<VecModel<LiveTagItem>>,
+    /// 当前分组的宫格，界面只实例化可见区附近的几格（#938）。
+    rows: Rc<SlotList<LiveTagItem>>,
 }
 
 crate::ui_local::ui_local! {
@@ -74,9 +77,24 @@ fn toast(text: &str) {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let rows = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let rows = Rc::new(SlotList::new(
+        area_grid_config(),
+        1,
+        |_: &LiveTagItem| 0,
+        move |e| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveTags>().set_extent(e);
+            }
+        },
+    ));
     let ui = app.global::<LiveTags>();
-    ui.set_items(ModelRc::from(rows.clone()));
+    ui.set_items(rows.source());
+    ui.set_slots(rows.rows(0));
+    ui.set_spots(rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = rows.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_edit(edit);
     ui.on_select_group(|i| select_group(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_tap_item(|i| tap_item(usize::try_from(i).unwrap_or(usize::MAX)));
@@ -96,6 +114,19 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         editor: LiveFavEditor::new(),
         rows,
     }));
+}
+
+/// 分区宫格的排法（这里与分区详情的「显示菜单」共用）：格高 80、格距 10
+/// （基线 `SliverGridDelegateWithMaxCrossAxisExtent`）。列数由界面按宽度报来，
+/// 这里只是初值。
+pub(super) fn area_grid_config() -> Config {
+    Config {
+        sizing: Sizing::Fixed(80.),
+        lanes: 4,
+        spacing: 10.,
+        cross_spacing: 10.,
+        overscan: 200.,
+    }
 }
 
 /// 首页直播「全部标签」（基线 `Get.to(const LiveAreaPage())`）：每次打开都是

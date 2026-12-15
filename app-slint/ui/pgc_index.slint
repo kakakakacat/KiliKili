@@ -21,7 +21,9 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { Tab } from "history_page.slint";
-import { PgcCard, PgcCoverCard, PgcMetrics } from "pgc_page.slint";
+import { PgcCard, PgcCoverCard, PgcMetrics, PgcSlots } from "pgc_page.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct PgcIndexChip {
     text: string,
@@ -57,7 +59,12 @@ export global PgcIndex {
     // 影视的标签名；番剧为空，不画标签栏。
     in property <[string]> tab-titles;
     in property <[PgcIndexView]> tabs;
+    // 每个标签的结果网格一组槽位（#938），下标同 `tabs`。
+    in property <[PgcSlots]> grids;
+    in property <[SlotExtent]> grid-extents;
     in property <int> current;
+    // （标签, 可见区, 刚建出来）：返回滚动位置的修正量。
+    callback arrange(int, SlotView, bool) -> length;
     callback select-tab(int);
     // (标签, 第几组, 第几项)
     callback choose(int, int, int);
@@ -98,6 +105,8 @@ component IndexBody inherits Rectangle {
     in property <int> index;
     // 影视的标签页顶上多留 12（基线 `indexType != null` 时的 SizedBox）。
     in property <length> top-pad;
+    // 这个标签正露着（索引页在前台且选中它）。
+    in property <bool> shown;
 
     property <bool> flat: Theme.flat(self.width);
     property <length> side: flat ? Theme.flat-grid-padding : PgcMetrics.safe-space;
@@ -205,15 +214,34 @@ component IndexBody inherits Rectangle {
             }
         }
 
-        for item[k] in view.items: PgcCoverCard {
-            item: item;
-            flat: flat;
-            x: side + mod(k, cols) * (cell-w + gap-x);
-            y: grid-top + floor(k / cols) * row-h;
-            width: cell-w;
-            height: cell-h;
-            clicked => {
-                PgcIndex.open(item.season-id, item.ep-id);
+        // 只摆可见区附近的几张（#938）。列距、行距随档位变，Rust 那边间距为 0：每格的
+        // 宽高都含右边、下边的缝，所以占位比可用宽度多一个列距。
+        SlotArea {
+            x: side;
+            y: grid-top;
+            width: avail + gap-x;
+            viewport: MediaAnimation.clip-area(root.shown && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: PgcIndex.grid-extents[root.index];
+            lanes: cols;
+            fixed-size: row-h;
+            arrange(view, fresh) => {
+                return PgcIndex.arrange(root.index, view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+            for item[i] in PgcIndex.grids[root.index].rows: PgcCoverCard {
+                property <SlotSpot> spot: PgcIndex.grids[root.index].spots[i];
+                item: item;
+                flat: flat;
+                x: spot.cross;
+                y: spot.main;
+                width: cell-w;
+                height: cell-h;
+                visible: spot.index >= 0;
+                clicked => {
+                    PgcIndex.open(item.season-id, item.ep-id);
+                }
             }
         }
 
@@ -303,6 +331,7 @@ export component PgcIndexPage inherits Rectangle {
                 height: body.height;
                 view: v;
                 index: i;
+                shown: root.visible && i == PgcIndex.current;
                 top-pad: PgcIndex.tab-titles.length > 0 ? 12px : 0px;
             }
         }

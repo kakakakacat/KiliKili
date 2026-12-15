@@ -32,11 +32,13 @@ use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::pager::{Outcome, Pager, Ticket};
-use crate::pgc::{CardData, index_card, set_cover, to_card};
+use crate::pgc::{CardData, card_list, grid_config, index_card, slot_sets, to_card, with_cover};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{
     AppWindow, FeedPhase, FooterPhase, PgcCard, PgcIndex, PgcIndexChip, PgcIndexRow, PgcIndexView,
+    SlotExtent,
 };
 
 /// 页号（`app.slint` 的 `page`）。
@@ -53,12 +55,15 @@ struct Tab {
     filters: Option<IndexFilters>,
     expanded: bool,
     pager: Pager,
-    items: Rc<VecModel<PgcCard>>,
+    /// 结果网格，界面只实例化可见区附近的几张（#938）。
+    items: Rc<SlotList<PgcCard>>,
     scroll_token: i32,
 }
 
 impl Tab {
-    fn new(index_type: Option<i64>) -> Self {
+    /// `items` 是第几个标签的那组槽位，用之前清空。
+    fn new(index_type: Option<i64>, items: Rc<SlotList<PgcCard>>) -> Self {
+        items.clear();
         Self {
             scope: IndexScope::new(index_type),
             started: false,
@@ -66,7 +71,7 @@ impl Tab {
             filters: None,
             expanded: false,
             pager: Pager::default(),
-            items: Rc::new(VecModel::default()),
+            items,
             scroll_token: 0,
         }
     }
@@ -82,6 +87,8 @@ struct State {
     epoch: u64,
     tabs: Vec<Tab>,
     views: Rc<VecModel<PgcIndexView>>,
+    /// 各标签的结果网格，按标签下标；标签最多五个（影视），每次打开时清空复用。
+    grids: Vec<Rc<SlotList<PgcCard>>>,
     current: usize,
 }
 
@@ -112,6 +119,24 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open(crate::pgc::open_card);
     let views = Rc::new(VecModel::default());
     ui.set_tabs(views.clone().into());
+    let count = CINEMA_INDEX_TYPES.len().max(1);
+    let extents = Rc::new(VecModel::from(vec![SlotExtent::default(); count]));
+    let grids: Vec<Rc<SlotList<PgcCard>>> = (0..count)
+        .map(|i| {
+            let extents = extents.clone();
+            card_list(grid_config(), move |e| extents.set_row_data(i, e))
+        })
+        .collect();
+    ui.set_grids(slot_sets(&grids));
+    ui.set_grid_extents(extents.into());
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let lists = grids.clone();
+    ui.on_arrange(move |i, view, fresh| {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| lists.get(i))
+            .map_or(0., |l| l.arrange(&view, fresh))
+    });
     STATE.with_borrow_mut(|s| {
         *s = Some(State {
             window: app.as_weak(),
@@ -121,13 +146,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             epoch: 0,
             tabs: Vec::new(),
             views,
+            grids,
             current: 0,
         });
     });
-}
-
-fn window() -> Option<AppWindow> {
-    with_state(|s| s.window.upgrade()).flatten()
 }
 
 fn tab_index(i: i32) -> Option<usize> {
@@ -137,16 +159,22 @@ fn tab_index(i: i32) -> Option<usize> {
 
 /// 打开索引页：`cinema` 为真时是影视的五个标签，否则是番剧的一个索引。
 pub fn open(cinema: bool) {
-    let Some(app) = window() else {
+    let Some((app, grids)) = with_state(|s| Some((s.window.upgrade()?, s.grids.clone()))).flatten()
+    else {
         return;
     };
     let tabs: Vec<Tab> = if cinema {
         CINEMA_INDEX_TYPES
             .iter()
-            .map(|&t| Tab::new(Some(t)))
+            .zip(&grids)
+            .map(|(&t, items)| Tab::new(Some(t), items.clone()))
             .collect()
     } else {
-        vec![Tab::new(None)]
+        grids
+            .first()
+            .map(|items| Tab::new(None, items.clone()))
+            .into_iter()
+            .collect()
     };
     let views: Vec<PgcIndexView> = tabs.iter().map(fresh_view).collect();
     let ui = app.global::<PgcIndex>();
@@ -179,7 +207,7 @@ fn fresh_view(tab: &Tab) -> PgcIndexView {
         error: SharedString::default(),
         footer: FooterPhase::Idle,
         footer_error: SharedString::default(),
-        items: tab.items.clone().into(),
+        items: tab.items.source(),
         scroll_token: 0,
     }
 }
@@ -490,13 +518,11 @@ fn finish(i: usize, epoch: u64, ticket: Ticket, result: Result<(Vec<CardData>, b
             }
             (Outcome::Append, Ok((cards, _))) => {
                 from = Some(model.row_count());
-                for c in cards {
-                    model.push(to_card(c));
-                }
+                model.extend(cards.into_iter().map(to_card));
                 v.footer = footer;
             }
             (Outcome::FirstFailed, Err(e)) => {
-                model.set_vec(Vec::new());
+                model.clear();
                 v.phase = FeedPhase::Error;
                 v.error = e.into();
             }
@@ -550,6 +576,12 @@ fn load_covers(i: usize, epoch: u64, from: usize) {
                 });
             }
         });
+    }
+}
+
+fn set_cover(list: &SlotList<PgcCard>, row: usize, url: &str, px: &crate::covers::Pixels) {
+    if let Some(card) = list.row_data(row).and_then(|c| with_cover(c, url, px)) {
+        list.set_row_data(row, card);
     }
 }
 

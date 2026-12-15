@@ -6,6 +6,7 @@
 
 mod bottom_sheet;
 mod dyn_slots;
+mod dyn_up_slots;
 mod hero_banner;
 mod home_refresh;
 mod login_panel;
@@ -16,6 +17,7 @@ mod reply_text;
 mod search_page;
 mod slot_axes;
 mod slots;
+mod strip_slots;
 mod tree_walk;
 mod window_backing;
 

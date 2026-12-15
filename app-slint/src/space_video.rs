@@ -48,12 +48,13 @@ use bili_domain::space::{
 use bili_domain::space_rules::{
     self, SpaceArchiveDirection, SpaceArchiveOrderBy, SpaceArchiveQuery, SpaceArchiveTab,
 };
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, SpaceSeason, SpaceVideo, SpaceVideoCard};
 
 /// 单个合集 / 列表全量页的页号（`app.slint` 的 `page`）。
@@ -243,13 +244,14 @@ struct State {
     active: bool,
     lists: Vec<List>,
     groups: Vec<Groups>,
-    cards: Rc<VecModel<SpaceVideoCard>>,
+    /// 投稿标签的网格（#938 虚拟化，见 [`crate::space::grid_slots`]）。
+    cards: Rc<SlotList<SpaceVideoCard>>,
     /// 全量页摆的那份列表（mid, param）；param 形如 `season:<id>` / `detail-series:<id>`。
     /// 同一时间只有一份，返回到全量页时就是最后打开的那一份。
     detail: Option<(i64, String)>,
     /// 全量页那位 UP 主的昵称（播放全部的列表标题）。
     detail_name: String,
-    detail_cards: Rc<VecModel<SpaceVideoCard>>,
+    detail_cards: Rc<SlotList<SpaceVideoCard>>,
     detail_token: i32,
     /// 每发一次请求加一（跨列表唯一）。
     generation: u64,
@@ -267,8 +269,20 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<SpaceVideo>();
-    let cards = Rc::new(VecModel::default());
-    ui.set_items(ModelRc::from(cards.clone()));
+    let weak = app.as_weak();
+    let cards = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceVideo>().set_slot_extent(extent);
+        }
+    });
+    ui.set_items(cards.source());
+    ui.set_slots(cards.rows(0));
+    ui.set_spots(cards.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let cards = cards.clone();
+        move |view, fresh| cards.arrange(&view, fresh)
+    });
     ui.on_select_sub(select_sub);
     ui.on_sort(|| sort(Target::Tab));
     ui.on_play_all(|| play_all(Target::Tab));
@@ -279,8 +293,19 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_load_prev(|| load(Target::Tab, Load::Previous));
     ui.on_refresh(tab_refresh);
     let detail = app.global::<SpaceSeason>();
-    let detail_cards = Rc::new(VecModel::default());
-    detail.set_items(ModelRc::from(detail_cards.clone()));
+    let weak = app.as_weak();
+    let detail_cards = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceSeason>().set_slot_extent(extent);
+        }
+    });
+    detail.set_items(detail_cards.source());
+    detail.set_slots(detail_cards.rows(0));
+    detail.set_spots(detail_cards.spots(0));
+    detail.on_arrange({
+        let cards = detail_cards.clone();
+        move |view, fresh| cards.arrange(&view, fresh)
+    });
     detail.on_sort(|| sort(Target::Detail));
     detail.on_play_all(|| play_all(Target::Detail));
     detail.on_clicked(|i| clicked(Target::Detail, i));
@@ -1134,7 +1159,7 @@ fn publish_detail(s: &State) {
 
 /// 换上新的一组卡，返回要从第几行起取封面。同一列表只是往后接时不整表替换，
 /// 免得已贴上的封面闪一下。
-fn sync_cards(model: &VecModel<SpaceVideoCard>, cards: Vec<SpaceVideoCard>) -> usize {
+fn sync_cards(model: &SlotList<SpaceVideoCard>, cards: Vec<SpaceVideoCard>) -> usize {
     let old = model.row_count();
     let same_prefix = old <= cards.len()
         && (0..old).all(|r| {
@@ -1143,6 +1168,7 @@ fn sync_cards(model: &VecModel<SpaceVideoCard>, cards: Vec<SpaceVideoCard>) -> u
                 .is_some_and(|c| c.cover_url == cards[r].cover_url && c.title == cards[r].title)
         });
     if same_prefix && old > 0 {
+        let mut tail = Vec::new();
         for (r, c) in cards.into_iter().enumerate() {
             if r < old {
                 if let Some(mut cur) = model.row_data(r)
@@ -1152,9 +1178,11 @@ fn sync_cards(model: &VecModel<SpaceVideoCard>, cards: Vec<SpaceVideoCard>) -> u
                     model.set_row_data(r, cur);
                 }
             } else {
-                model.push(c);
+                tail.push(c);
             }
         }
+        // 一次接上：逐条 `push` 的话每条都要重排一遍。
+        model.extend(tail);
         old
     } else {
         model.set_vec(cards);
@@ -1166,6 +1194,10 @@ fn jump_to(s: &mut State, index: i32) {
     s.jump_token = s.jump_token.wrapping_add(1);
     if let Some(app) = s.window.upgrade() {
         let ui = app.global::<SpaceVideo>();
+        // 那一张所在行在网格里的位置，按虚拟化核心的排法算（#938）。网格占位常驻于投稿
+        // 标签里，列数早已报过来。
+        let y = usize::try_from(index).map_or(0., |i| s.cards.placement(i));
+        ui.set_jump_y(y);
         ui.set_jump_index(index);
         ui.set_jump_token(s.jump_token);
     }

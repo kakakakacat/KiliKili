@@ -14,6 +14,9 @@ import { SubGrid } from "sub_page.slint";
 import { Tab } from "history_page.slint";
 import { IconButton } from "popular_page.slint";
 import { SpaceDynScroll, SpaceDyn } from "space_dyn.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { CoverSlots } from "space_slots.slint";
 
 export global SpaceSearch {
     // 没搜之前居中的提示里的昵称。
@@ -24,7 +27,11 @@ export global SpaceSearch {
     // 两个标签的文字（「视频 12」「动态 」），Rust 写好。
     in property <[string]> tabs: ["视频 ", "动态 "];
     in-out property <int> tab;
+    // 全部卡片，只用来看有几张；摆出来的是槽位（#938，见 ui/virtual_list.slint）。
     in property <[FavItemCard]> items;
+    in property <[FavItemCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -42,6 +49,7 @@ export global SpaceSearch {
     callback retry();
     callback refresh();
     callback clicked(int);
+    callback arrange(SlotView, bool) -> length;
 }
 
 export component SpaceSearchPage inherits Rectangle {
@@ -194,16 +202,30 @@ export component SpaceSearchPage inherits Rectangle {
                 retry => {
                     SpaceSearch.retry();
                 }
-                for item[index] in SpaceSearch.items: FavTile {
-                    item: item;
-                    flat: grid.flat;
-                    owner: false;
-                    x: grid.cell-x(index);
-                    y: grid.cell-y(index);
-                    width: grid.cell-w;
-                    height: grid.cell-h;
-                    clicked => {
-                        SpaceSearch.clicked(index);
+                // 网格虚拟化（#938）。`SubGrid` 的滚动区铺满它自己，可见区就取它的方框；
+                // 滚动位置在 `SubGrid` 里面够不着，换列数后不跟着挪（同改之前）。
+                slots := CoverSlots {
+                    w: grid.width;
+                    x: self.pad;
+                    y: self.top;
+                    viewport: MediaAnimation.clip-area(root.visible && grid.visible, grid.absolute-position.x, grid.absolute-position.y, grid.width, grid.height);
+                    extent: SpaceSearch.slot-extent;
+                    arrange(view, fresh) => {
+                        return SpaceSearch.arrange(view, fresh);
+                    }
+                    for item[i] in SpaceSearch.slots: FavTile {
+                        property <SlotSpot> spot: SpaceSearch.spots[i];
+                        x: spot.cross + slots.margin;
+                        y: spot.main;
+                        width: slots.cell-w;
+                        height: slots.cell-h;
+                        visible: spot.index >= 0;
+                        item: item;
+                        flat: slots.flat;
+                        owner: false;
+                        clicked => {
+                            SpaceSearch.clicked(spot.index);
+                        }
                     }
                 }
             }

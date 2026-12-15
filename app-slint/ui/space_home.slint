@@ -14,6 +14,9 @@ import { GridMetrics, Shell, FavTile, FavItemCard } from "fav_page.slint";
 import { SubGrid } from "sub_page.slint";
 import { TopBar } from "follow_page.slint";
 import { Badge } from "history_page.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { CoverSlots } from "space_slots.slint";
 
 // 主页上的一张卡。文案都由 Rust 写好。
 export struct SpaceHomeCard {
@@ -58,7 +61,11 @@ export global SpaceHome {
 
 export global SpaceArc {
     in property <string> title;
+    // 全部卡片，只用来看有几张；摆出来的是槽位（#938，见 ui/virtual_list.slint）。
     in property <[FavItemCard]> items;
+    in property <[FavItemCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -70,6 +77,7 @@ export global SpaceArc {
     callback retry();
     callback refresh();
     callback clicked(int);
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 标题行：「视频 12 👁」+ 右边「查看更多 >」。
@@ -424,16 +432,30 @@ export component SpaceArcPage inherits Rectangle {
             retry => {
                 SpaceArc.retry();
             }
-            for item[index] in SpaceArc.items: FavTile {
-                item: item;
-                flat: grid.flat;
-                owner: false;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    SpaceArc.clicked(index);
+            // 网格虚拟化（#938）。`SubGrid` 的滚动区铺满它自己，可见区就取它的方框；
+            // 滚动位置在 `SubGrid` 里面够不着，换列数后不跟着挪（同改之前）。
+            slots := CoverSlots {
+                w: grid.width;
+                x: self.pad;
+                y: self.top;
+                viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.width, grid.height);
+                extent: SpaceArc.slot-extent;
+                arrange(view, fresh) => {
+                    return SpaceArc.arrange(view, fresh);
+                }
+                for item[i] in SpaceArc.slots: FavTile {
+                    property <SlotSpot> spot: SpaceArc.spots[i];
+                    x: spot.cross + slots.margin;
+                    y: spot.main;
+                    width: slots.cell-w;
+                    height: slots.cell-h;
+                    visible: spot.index >= 0;
+                    item: item;
+                    flat: slots.flat;
+                    owner: false;
+                    clicked => {
+                        SpaceArc.clicked(spot.index);
+                    }
                 }
             }
         }

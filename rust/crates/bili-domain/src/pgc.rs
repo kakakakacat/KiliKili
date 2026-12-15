@@ -170,6 +170,19 @@ pub struct SeasonStatus {
     pub follow_status: Option<i64>,
 }
 
+/// 本集的点赞 / 投币 / 收藏状态（`/pgc/season/episode/community`，基线
+/// `PgcLCF`）。原样收数，怎么点亮按钮在 [`crate::video_action::pgc_actions`]。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EpisodeCommunity {
+    /// 1 是已赞。
+    pub like: Option<i64>,
+    /// 已投的币数。
+    pub coin_number: Option<i64>,
+    /// 1 是已收藏。
+    pub favorite: Option<i64>,
+    pub is_original: Option<i64>,
+}
+
 // ------------------------------------------------------------------ 排行
 
 /// 排行榜里的一条。

@@ -22,6 +22,11 @@
 //! - 三连进行中只把三个按钮一起点亮，没有转圈的进度；
 //! - 没有点踩（基线详情页的「不喜欢」按钮，设计稿这一排只有四项）。
 //!
+//! 番剧详情播放页（#905，基线 `PgcIntroController`）共用这一套按钮：点赞、投币同
+//! 稿件（按本集的 aid），初值查 `/pgc/season/episode/community`，三连走
+//! `/pgc/season/episode/like/triple`（按 `ep_id`），版权固定按自制（基线
+//! `copyright => 1`）。见 [`bind_pgc`]。
+//!
 //! 调试：`KK_NAV=…:video-like`、`video-triple`、`video-coin`、`video-coin-pay=n`、
 //! `video-coin-like`；`video-coin-show` 不查登录直接摆出投币框（出图用）。
 
@@ -34,6 +39,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_page::VideoRef;
 use bili_api::video_write::{self, AppAuth};
 use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::pgc::EpisodeCommunity;
 use bili_domain::triple_action::{self, CoinGate, TripleActions};
 use bili_domain::video::VideoDetail;
 use bili_domain::video_action;
@@ -58,6 +64,8 @@ const API_LIKE: &str = "https://app.bilibili.com/x/v2/view/like";
 const API_COIN: &str = "https://app.bilibili.com/x/v2/view/coin/add";
 const API_TRIPLE: &str = video_write::path::UGC_TRIPLE;
 const API_RELATION: &str = bili_api::video_page::path::RELATION;
+const API_PGC_TRIPLE: &str = video_write::path::PGC_TRIPLE;
+const API_COMMUNITY: &str = bili_api::pgc::path::EPISODE_COMMUNITY;
 
 /// 三连额外带的桌面端 UA（基线 `BrowserUa.pc`，不带会被风控拦）。
 const PC_UA: &str = bili_api::defaults::PC_USER_AGENT;
@@ -73,6 +81,8 @@ struct State {
     /// 版权类型（2 是转载，只能投 1 枚）。
     copyright: i32,
     actions: TripleActions,
+    /// 番剧的这一集：`(ep_id, season_id)`；普通稿件为 `None`。
+    pgc: Option<(i64, i64)>,
     /// 「已查过关系」的 `(aid, mid)`：同一条再摆一次时不重查，登录 / 换号后重查。
     relation_for: Option<(i64, i64)>,
 }
@@ -103,6 +113,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
             bvid: String::new(),
             copyright: 1,
             actions: TripleActions::default(),
+            pgc: None,
             relation_for: None,
         });
     });
@@ -125,8 +136,9 @@ pub fn bind(bvid: &str, aid: i64, detail: Option<&VideoDetail>) {
         // 换了稿件，或换了号 / 退出登录（上次查关系的账号不是现在这个）：按详情
         // 的计数重建，免得别的账号点过的状态还亮着。
         let account_changed = s.relation_for.is_some_and(|(_, m)| Some(m) != mid);
-        if s.aid != aid || account_changed {
+        if s.aid != aid || s.pgc.is_some() || account_changed {
             s.aid = aid;
+            s.pgc = None;
             s.bvid = bvid.to_owned();
             s.actions = video_action::video_actions(
                 stat.map_or(0, |st| st.like),
@@ -183,6 +195,74 @@ pub fn bind(bvid: &str, aid: i64, detail: Option<&VideoDetail>) {
             }
         });
     });
+}
+
+/// 番剧换到一集（#905，基线 PGC `onChangeEpisode` 之后的 `queryPgcLikeCoinFav`）：
+/// 按季的计数建初值；登录了再查本集的点赞 / 投币 / 收藏。同一集再摆一次时保留
+/// 本页点过的状态。`like` / `coin` 是季的计数（基线 `pgcItem.stat`）。
+pub fn bind_pgc(ep_id: i64, season_id: i64, aid: i64, bvid: &str, like: i64, coin: i64) {
+    let fetch = with_state(|s| {
+        let mid = s.session.main_account().and_then(|a| a.mid());
+        let account_changed = s.relation_for.is_some_and(|(_, m)| Some(m) != mid);
+        if s.aid != aid || s.pgc.map(|p| p.0) != Some(ep_id) || account_changed {
+            s.aid = aid;
+            s.bvid = bvid.to_owned();
+            s.actions = video_action::pgc_actions(like, coin, None);
+            s.relation_for = None;
+        }
+        s.pgc = Some((ep_id, season_id));
+        s.copyright = 1;
+        if let Some(app) = s.window.upgrade() {
+            app.global::<DetailFeed>().set_coin_open(false);
+        }
+        publish(s);
+        let mid = mid?;
+        if ep_id <= 0 || s.relation_for == Some((aid, mid)) {
+            return None;
+        }
+        s.relation_for = Some((aid, mid));
+        Some((s.rt.clone(), s.session.clone()))
+    })
+    .flatten();
+    let Some((rt, session)) = fetch else {
+        return;
+    };
+    rt.spawn(async move {
+        let result = fetch_community(&session, ep_id).await;
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(c) => {
+                let same = with_state(|s| {
+                    if s.aid != aid || s.pgc.map(|p| p.0) != Some(ep_id) {
+                        return false;
+                    }
+                    s.actions = video_action::pgc_actions(like, coin, Some(&c));
+                    publish(s);
+                    true
+                })
+                .unwrap_or(false);
+                // 收藏的高亮归收藏面板（基线 `hasFav = response.favorite == 1`）。
+                if same {
+                    fav_panel::set_faved(Host::Detail, ep_id, video_action::pgc_faved(&c));
+                }
+            }
+            // 基线失败时弹服务端的提示（`result.toast()`）。
+            Err(e) => {
+                eprintln!("[video-actions] 查本集状态失败：{}", e.detail());
+                with_state(|s| {
+                    if s.aid == aid {
+                        s.relation_for = None;
+                    }
+                });
+                toast(e.detail());
+            }
+        });
+    });
+}
+
+async fn fetch_community(session: &Session, ep_id: i64) -> Result<EpisodeCommunity, DomainError> {
+    let ctx = web_context(session, API_COMMUNITY)?;
+    let transport = ReqwestTransport::new(TransportConfig::default());
+    bili_api::pgc::fetch_episode_community(&transport, &ctx, ep_id).await
 }
 
 async fn fetch_relation(
@@ -333,28 +413,25 @@ fn triple_start() -> bool {
         return false;
     }
     if done {
-        toast("已完成三连");
+        // 基线 PGC 的提示是「已三连」，UGC 是「已完成三连」。
+        let pgc = with_state(|s| s.pgc.is_some()).unwrap_or(false);
+        toast(if pgc { "已三连" } else { "已完成三连" });
     }
     !done
 }
 
-/// 三连（基线 UGC `actionTriple`）。
+/// 三连（基线 UGC `actionTriple`；番剧走 [`triple_pgc`]）。
 fn triple() {
+    if let Some(Some((ep_id, season_id))) = with_state(|s| s.pgc) {
+        triple_pgc(ep_id, season_id);
+        return;
+    }
     write(
         |session, aid, bvid| {
             Box::pin(async move {
                 let mut ctx = web_context(&session, API_TRIPLE)?;
-                // 基线额外带 origin / referer / 桌面 UA（不带会被风控拦），同名头覆盖。
                 let referer = format!("{}/video/{bvid}", bili_api::defaults::WWW_BASE_URL);
-                let extra = [
-                    ("origin", bili_api::defaults::WWW_BASE_URL.to_owned()),
-                    ("referer", referer),
-                    ("user-agent", PC_UA.to_owned()),
-                ];
-                ctx.headers
-                    .retain(|(k, _)| !extra.iter().any(|(e, _)| k.eq_ignore_ascii_case(e)));
-                ctx.headers
-                    .extend(extra.into_iter().map(|(k, v)| (k.to_owned(), v)));
+                with_headers(&mut ctx, referer);
                 let transport = ReqwestTransport::new(TransportConfig::default());
                 let prepared = video_write::ugc_triple_request(aid);
                 video_write::send_parsed(&transport, &ctx, &prepared, video_write::parse_ugc_triple)
@@ -370,6 +447,48 @@ fn triple() {
             outcome.toast.to_owned()
         },
     );
+}
+
+/// 番剧三连（基线 PGC `actionTriple`）：按 `ep_id` 发，额外带 origin / 番剧页
+/// referer / 桌面 UA（基线 `RustVideoWrite.pgcTriple`）。
+fn triple_pgc(ep_id: i64, season_id: i64) {
+    write(
+        move |session, _, _| {
+            Box::pin(async move {
+                let mut ctx = web_context(&session, API_PGC_TRIPLE)?;
+                let referer = format!(
+                    "{}/bangumi/play/ss{season_id}",
+                    bili_api::defaults::WWW_BASE_URL
+                );
+                with_headers(&mut ctx, referer);
+                let transport = ReqwestTransport::new(TransportConfig::default());
+                let prepared = video_write::pgc_triple_request(ep_id);
+                video_write::send_parsed(&transport, &ctx, &prepared, video_write::parse_pgc_triple)
+                    .await
+            })
+        },
+        move |s, receipt| {
+            let outcome = video_action::pgc_tripled(&mut s.actions, &receipt);
+            if outcome.fav {
+                fav_panel::mark_faved(Host::Detail, ep_id, true);
+            }
+            publish(s);
+            outcome.toast.to_owned()
+        },
+    );
+}
+
+/// 三连额外带的头（基线 origin / referer / 桌面 UA，不带会被风控拦），同名头覆盖。
+fn with_headers(ctx: &mut RequestContext, referer: String) {
+    let extra = [
+        ("origin", bili_api::defaults::WWW_BASE_URL.to_owned()),
+        ("referer", referer),
+        ("user-agent", PC_UA.to_owned()),
+    ];
+    ctx.headers
+        .retain(|(k, _)| !extra.iter().any(|(e, _)| k.eq_ignore_ascii_case(e)));
+    ctx.headers
+        .extend(extra.into_iter().map(|(k, v)| (k.to_owned(), v)));
 }
 
 /// 点「投币」（基线 `actionCoinVideo`）。

@@ -71,6 +71,10 @@ export struct PartRow {
     cover: image,
     // 第一候选地址：Rust 贴图前据此核对这一行还是不是那条视频。
     cover-url: string,
+    // 番剧分集角标（「会员」「限免」「预告」…，#905）；空串不显示。
+    badge: string,
+    // 角标配色：1 会员 / 4 其余用强调色，2 限免橙，3 预告次要色（`bili_domain::pgc_play::BadgeTone`）。
+    badge-tone: int,
 }
 
 // 分享菜单的动作（#389；分享至动态 #499、分享至消息 #560）。
@@ -430,6 +434,8 @@ component ShareButton inherits ActionItem {
 component Chip inherits Rectangle {
     in property <string> title;
     in property <string> sub;
+    in property <string> badge;
+    in property <int> badge-tone;
     in property <bool> selected;
     callback clicked();
     width: 168px;
@@ -443,11 +449,23 @@ component Chip inherits Rectangle {
         padding-right: 10px;
         alignment: center;
         spacing: 2px;
-        Text {
-            text: title;
-            color: selected ? Design.accent : Design.text-primary;
-            font-size: 13px;
-            overflow: elide;
+        HorizontalLayout {
+            spacing: 2px;
+            Text {
+                text: title;
+                color: selected ? Design.accent : Design.text-primary;
+                font-size: 13px;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            // 基线 `EpisodePanel`：标题右边一枚小字角标。
+            if root.badge != "": Text {
+                text: root.badge;
+                font-size: 11px;
+                vertical-alignment: center;
+                color: root.badge-tone == 2 ? (Theme.dark ? #D66011 : #FF7F24) : root.badge-tone == 3 ? Design.text-secondary : Design.accent;
+            }
         }
 
         Text {
@@ -624,6 +642,8 @@ component ChipStrip inherits VerticalLayout {
             x: i * root.step;
             title: row.title;
             sub: row.duration;
+            badge: row.badge;
+            badge-tone: row.badge-tone;
             selected: i == current;
             clicked => {
                 root.picked(i);
@@ -1200,9 +1220,132 @@ export global PgcDetail {
     in property <string> episodes-heading;
     in property <string> episodes-position;
     in property <[PgcSectionView]> sections;
+    // 追番按钮（#905，基线 `subBtn`）：「追番 / 追剧」或「已追番 / 已追剧」；
+    // 没登录或追番状态还没查到时不可点（基线 `followStatus == -1`）。
+    in property <string> follow-text;
+    in property <bool> followed;
+    in property <bool> follow-enabled;
+    // 已追时菜单里打勾的那一项：1 想看、2 在看、3 看过。
+    in property <int> follow-status: -1;
+    // 「取消追番 / 取消追剧」。
+    in property <string> unfollow-text;
+    // 没追时点按钮：追番。
+    callback follow();
+    // 已追时菜单里选的：1～3 改状态，-1 取消追番。
+    callback follow-pick(int);
     callback pick-season(int);
     // 第一个参数是花絮组下标，正片为 -1。
     callback pick-episode(int, int);
+}
+
+// 追番菜单的一行（基线 `showPgcFollowDialog` 的 `_statusItem`）：当前状态打勾、不可点。
+component FollowRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked();
+    height: 40px;
+    background: row.has-hover && !root.current ? Theme.hover-fill : transparent;
+    Text {
+        x: 16px;
+        text: root.text;
+        color: root.current ? Theme.on-surface-variant : Theme.on-surface;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    if root.current: Image {
+        x: parent.width - self.width - 14px;
+        source: @image-url("icons/check.svg");
+        colorize: Theme.on-surface-variant;
+        width: 20px;
+        height: 20px;
+    }
+
+    row := TouchArea {
+        enabled: !root.current;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 追番按钮（基线 `FilledButton.tonal`）：没追时点了直接追，已追时弹出状态菜单。
+component FollowButton inherits Rectangle {
+    height: 32px;
+    width: label.preferred-width + 32px;
+    border-radius: 16px;
+    background: PgcDetail.followed ? Design.pressed : Design.soft-accent;
+    opacity: PgcDetail.follow-enabled ? 1 : 0.5;
+    label := Text {
+        text: PgcDetail.follow-text;
+        color: PgcDetail.followed ? Design.text-secondary : Design.accent;
+        font-size: 13px;
+        font-weight: 500;
+    }
+
+    TouchArea {
+        enabled: PgcDetail.follow-enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            if PgcDetail.followed {
+                menu.show();
+            } else {
+                PgcDetail.follow();
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        width: 180px;
+        height: 4 * 40px + 16px;
+        x: root.width - self.width;
+        y: root.height;
+        PopIn {
+            border-radius: 14px;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #2013222E;
+            clip: true;
+            VerticalLayout {
+                padding-top: 8px;
+                padding-bottom: 8px;
+                FollowRow {
+                    text: "看过";
+                    current: PgcDetail.follow-status == 3;
+                    clicked => {
+                        PgcDetail.follow-pick(3);
+                    }
+                }
+
+                FollowRow {
+                    text: "在看";
+                    current: PgcDetail.follow-status == 2;
+                    clicked => {
+                        PgcDetail.follow-pick(2);
+                    }
+                }
+
+                FollowRow {
+                    text: "想看";
+                    current: PgcDetail.follow-status == 1;
+                    clicked => {
+                        PgcDetail.follow-pick(1);
+                    }
+                }
+
+                FollowRow {
+                    text: PgcDetail.unfollow-text;
+                    clicked => {
+                        PgcDetail.follow-pick(-1);
+                    }
+                }
+            }
+        }
+    }
 }
 
 component PgcInfoCard inherits HorizontalLayout {
@@ -1241,14 +1384,23 @@ component PgcInfoCard inherits HorizontalLayout {
         alignment: start;
         spacing: 4px;
         horizontal-stretch: 1;
-        Text {
-            text: PgcDetail.title;
-            color: Design.text-primary;
-            font-size: Type.detail-title(root.compact).size;
-            font-weight: Type.detail-title(root.compact).weight;
-            wrap: word-wrap;
-            max-height: 2 * Type.detail-title(root.compact).line + 2px;
-            overflow: elide;
+        HorizontalLayout {
+            spacing: 12px;
+            Text {
+                text: PgcDetail.title;
+                color: Design.text-primary;
+                font-size: Type.detail-title(root.compact).size;
+                font-weight: Type.detail-title(root.compact).weight;
+                wrap: word-wrap;
+                max-height: 2 * Type.detail-title(root.compact).line + 2px;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+
+            VerticalLayout {
+                alignment: start;
+                FollowButton { }
+            }
         }
 
         if PgcDetail.stat != "": Text {
@@ -2044,11 +2196,19 @@ export component DetailPage inherits Rectangle {
                                 }
 
                                 // 标题、UP 主与快捷操作收进一张玻璃卡片（#769 概念稿）。
-                                // 番剧（#903）换成信息卡；点赞等操作随 #905 接上。
+                                // 番剧（#903）换成信息卡，点赞等操作排在下面（#905，基线
+                                // `actionGrid`；番剧没有 UP 主一行）。
                                 if DetailFeed.pgc: GlassCard {
                                     pad: 18px;
                                     PgcInfoCard {
                                         compact: false;
+                                    }
+
+                                    HorizontalLayout {
+                                        alignment: end;
+                                        QuickActions {
+                                            width: 4 * 74px;
+                                        }
                                     }
                                 }
 
@@ -2214,7 +2374,7 @@ export component DetailPage inherits Rectangle {
                                         }
                                     }
 
-                                    if !DetailFeed.pgc: GlassCard {
+                                    GlassCard {
                                         pad: 4px;
                                         // 每项最宽 64（取自里面的竖排），放进卡片后不再被
                                         // 拉开，改成均分留白。

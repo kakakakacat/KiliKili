@@ -16,7 +16,15 @@
 //!   `prevPlay` / `nextPlay`）。
 //! - 换季：原地按季 id 重取（基线 `changeSeason`），定位按已看进度或第一集。
 //!
-//! 追番、点赞投币收藏、分享与分集角标是 #905；入口接线是 #904。
+//! - 追番（#905，基线 `subBtn` / `pgcAdd` / `pgcDel` / `pgcUpdate`）：登录了进页查
+//!   追番状态（`season/user/status`），没登录或没查到时按钮不可点。
+//! - 点赞 / 投币 / 三连、收藏（#905）：每换一集交给 [`crate::video_actions::bind_pgc`]
+//!   与 [`crate::fav_panel::bind_pgc`]（收藏对象是 `(ep_id, 24)`）。
+//! - 分享（#905）：[`share_target`]，链接与卡片字段照基线 PGC `actionShareVideo`。
+//! - 分集角标（#905）：横条上标题右边一枚小字；点「会员」集而取流账号不是大会员
+//!   时提示「需要大会员」，照样换集（基线 `EpisodePanel`）。
+//!
+//! 入口接线是 #904。
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动。
 
@@ -24,11 +32,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bili_api::http::TransportConfig;
 use bili_api::pgc::{SeasonDetailParams, SeasonKind};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
-use bili_domain::pgc::{PgcEpisode, PgcSeasonDetail};
-use bili_domain::pgc_play::{self, EpisodePos, UpdateLabel};
+use bili_domain::error::{DomainError, ErrorKind};
+use bili_domain::pgc::{PgcEpisode, PgcSeasonDetail, SeasonStatus};
+use bili_domain::pgc_play::{self, BadgeTone, EpisodePos, FollowNoun, UpdateLabel};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
@@ -67,6 +77,8 @@ struct State {
     episodes: Rc<VecModel<PartRow>>,
     seasons: Rc<VecModel<PartRow>>,
     sections: Rc<VecModel<PgcSectionView>>,
+    /// 追番状态 `(季 id, 已追, 细分状态)`；细分 -1 是没查到（按钮不可点）。
+    follow: Option<(i64, bool, i64)>,
 }
 
 crate::ui_local::ui_local! {
@@ -89,10 +101,13 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_pick_episode(|section, index| {
         let section = usize::try_from(section).ok();
         if let Ok(index) = usize::try_from(index) {
+            vip_hint(EpisodePos { section, index });
             pick(EpisodePos { section, index });
         }
     });
     ui.on_pick_season(pick_season);
+    ui.on_follow(|| follow_write(None));
+    ui.on_follow_pick(|status| follow_write(Some(i64::from(status))));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -108,6 +123,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         episodes,
         seasons,
         sections,
+        follow: None,
     }));
 }
 
@@ -313,6 +329,7 @@ fn show(detail: &Arc<PgcSeasonDetail>, ep_id: Option<i64>, start_ms: Option<u64>
     if let Some(url) = cover {
         load_image(&url, |app, img| app.global::<PgcDetail>().set_cover(img));
     }
+    query_follow(season_id);
     play(pos, start_ms);
 }
 
@@ -353,6 +370,12 @@ fn fill_page(s: &State, app: &AppWindow, d: &PgcSeasonDetail, season_id: i64) {
     .collect::<Vec<_>>()
     .join("  ");
     ui.set_area_time(area_time.into());
+    let noun = match pgc_play::follow_noun(d.kind) {
+        FollowNoun::Bangumi => "追番",
+        FollowNoun::Drama => "追剧",
+    };
+    ui.set_unfollow_text(format!("取消{noun}").into());
+    publish_follow(s, app, d);
     // 多季切换条（多于一季才出）。
     if pgc_play::has_seasons(d) {
         s.seasons.set_vec(
@@ -436,6 +459,12 @@ fn fill_page(s: &State, app: &AppWindow, d: &PgcSeasonDetail, season_id: i64) {
     if !show_reply {
         feed.set_tab(0);
     }
+    feed.set_share(
+        stat.and_then(|st| st.share)
+            .map(display_format::count)
+            .unwrap_or_default()
+            .into(),
+    );
     feed.set_show_related(false);
     feed.set_related_phase(FeedPhase::Ready);
     feed.set_phase(FeedPhase::Ready);
@@ -448,6 +477,8 @@ fn text_row(title: &str, sub: &str) -> PartRow {
         bvid: SharedString::new(),
         cover: Image::default(),
         cover_url: SharedString::new(),
+        badge: SharedString::new(),
+        badge_tone: 0,
     }
 }
 
@@ -458,7 +489,17 @@ fn episode_rows(eps: &[PgcEpisode]) -> Vec<PartRow> {
         .map(|(i, e)| {
             let title =
                 pgc_play::episode_title(e).map_or_else(|| format!("第{}话", i + 1), str::to_owned);
-            text_row(&title, pgc_play::episode_subtitle(e).unwrap_or_default())
+            let mut row = text_row(&title, pgc_play::episode_subtitle(e).unwrap_or_default());
+            if let Some(tone) = pgc_play::badge_tone(e.badge.as_deref()) {
+                row.badge = e.badge.clone().unwrap_or_default().into();
+                row.badge_tone = match tone {
+                    BadgeTone::Vip => 1,
+                    BadgeTone::Free => 2,
+                    BadgeTone::Trailer => 3,
+                    BadgeTone::Accent => 4,
+                };
+            }
+            row
         })
         .collect()
 }
@@ -537,7 +578,12 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
             s.playing = Some(target.clone());
         }
         let reply_tab = ui.get_tab() == 1;
+        let counts = detail
+            .stat
+            .as_ref()
+            .map_or((0, 0, 0), |st| (st.like, st.coin, st.favorite));
         Some((
+            counts,
             ep,
             season_id,
             detail.up.as_ref().and_then(|u| u.mid).unwrap_or(0),
@@ -553,9 +599,15 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         ))
     })
     .flatten();
-    let Some((ep, season_id, up_mid, reply_count, (bvid, cid), start, reply_tab)) = job else {
+    let Some((counts, ep, season_id, up_mid, reply_count, (bvid, cid), start, reply_tab)) = job
+    else {
         return;
     };
+    // 点赞 / 投币 / 收藏换到这一集（基线 `onChangeEpisode` 里的 `queryPgcLikeCoinFav`）。
+    if let (Some(ep_id), Some(aid)) = (ep.ep_id, ep.aid) {
+        crate::video_actions::bind_pgc(ep_id, season_id, aid, &bvid, counts.0, counts.1);
+        crate::fav_panel::bind_pgc(ep_id, counts.2);
+    }
     let cover = thumb(ep.cover.as_deref());
     if !cover.is_empty() {
         load_image(&cover, |app, img| app.global::<DetailFeed>().set_cover(img));
@@ -614,6 +666,228 @@ fn load_image(url: &str, apply: fn(&AppWindow, Image)) {
             });
         }
     });
+}
+
+/// 点「会员」集而取流账号不是大会员：提示，照样换（基线 `EpisodePanel`）。
+fn vip_hint(pos: EpisodePos) {
+    let hint = with_state(|s| {
+        let c = s.current.as_ref()?;
+        let ep = pgc_play::episode_at(&c.detail, pos)?;
+        let main = s.session.main_account().and_then(|a| a.mid());
+        let video = s
+            .session
+            .account_for(crate::session::api::PLAY_URL)
+            .and_then(|a| a.mid());
+        let vip = pgc_play::video_vip(main, video, crate::mine::main_vip());
+        Some(pgc_play::needs_vip_hint(ep, vip))
+    })
+    .flatten()
+    .unwrap_or(false);
+    if hint {
+        toast("需要大会员");
+    }
+}
+
+fn toast(text: &str) {
+    if let Some(app) = with_state(|s| s.window.upgrade()).flatten() {
+        crate::toast::show(&app, text, false);
+    }
+}
+
+/// 追番按钮的文案与可点（基线 `subBtn`）：状态没查到（没登录、查询失败、换了
+/// 一季还没回来）时不可点。
+fn publish_follow(s: &State, app: &AppWindow, d: &PgcSeasonDetail) {
+    let ui = app.global::<PgcDetail>();
+    let noun = match pgc_play::follow_noun(d.kind) {
+        FollowNoun::Bangumi => "追番",
+        FollowNoun::Drama => "追剧",
+    };
+    let season_id = s.current.as_ref().map(|c| c.season_id);
+    let (followed, status) = match s.follow {
+        Some((id, f, st)) if Some(id) == season_id => (f, st),
+        _ => (false, -1),
+    };
+    ui.set_followed(followed);
+    ui.set_follow_status(i32::try_from(status).unwrap_or(-1));
+    ui.set_follow_enabled(status != -1);
+    ui.set_follow_text(
+        if followed {
+            format!("已{noun}")
+        } else {
+            noun.to_owned()
+        }
+        .into(),
+    );
+}
+
+fn republish_follow(s: &State) {
+    if let (Some(app), Some(c)) = (s.window.upgrade(), s.current.as_ref()) {
+        publish_follow(s, &app, &c.detail);
+    }
+}
+
+/// 登录了就查一次追番状态（基线 `queryIsFollowed`）。同一季查过的不重查。
+fn query_follow(season_id: i64) {
+    let job = with_state(|s| {
+        if s.follow
+            .is_some_and(|(id, _, st)| id == season_id && st != -1)
+        {
+            return None;
+        }
+        s.follow = None;
+        republish_follow(s);
+        s.session.main_account()?;
+        Some((s.rt.clone(), s.session.clone(), s.generation))
+    })
+    .flatten();
+    let Some((rt, session, generation)) = job else {
+        return;
+    };
+    rt.spawn(async move {
+        let result = fetch_follow(&session, season_id).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            // 查不到就不可点（基线失败时什么也不做，`followStatus` 停在 -1）。
+            let Ok(st) = result else { return };
+            with_state(|s| {
+                if s.generation != generation
+                    || s.current.as_ref().map(|c| c.season_id) != Some(season_id)
+                {
+                    return;
+                }
+                s.follow = Some((
+                    season_id,
+                    st.follow == Some(1),
+                    st.follow_status.unwrap_or(-1),
+                ));
+                republish_follow(s);
+            });
+        });
+    });
+}
+
+async fn fetch_follow(session: &Session, season_id: i64) -> Result<SeasonStatus, DomainError> {
+    let ctx = web_context(session, bili_api::pgc::path::SEASON_STATUS)?;
+    let transport = ReqwestTransport::new(TransportConfig::default());
+    bili_api::pgc::fetch_season_status(&transport, &ctx, season_id).await
+}
+
+fn web_context(
+    session: &Session,
+    api: &str,
+) -> Result<bili_api::http::RequestContext, DomainError> {
+    session
+        .account_for(api)
+        .as_ref()
+        .and_then(bili_api::account_request::web_context)
+        .ok_or_else(|| DomainError::new(ErrorKind::Auth, "账号未登录"))
+}
+
+/// 追番（`None`）、改状态（1～3）、取消（-1）：基线 `pgcAdd` / `pgcUpdate` /
+/// `pgcDel`，成功弹服务端的文案。
+fn follow_write(pick: Option<i64>) {
+    let job = with_state(|s| {
+        let season_id = s.current.as_ref()?.season_id;
+        Some((s.rt.clone(), s.session.clone(), season_id))
+    })
+    .flatten();
+    let Some((rt, session, season_id)) = job else {
+        return;
+    };
+    let (path, prepared) = match pick {
+        None => (
+            bili_api::video_write::path::PGC_ADD,
+            bili_api::video_write::pgc_add_request(season_id),
+        ),
+        Some(-1) => (
+            bili_api::video_write::path::PGC_DEL,
+            bili_api::video_write::pgc_del_request(season_id),
+        ),
+        Some(status) => (
+            bili_api::video_write::path::PGC_UPDATE,
+            bili_api::video_write::pgc_update_request(&season_id.to_string(), status),
+        ),
+    };
+    rt.spawn(async move {
+        let result = match web_context(&session, path) {
+            Ok(ctx) => {
+                let transport = ReqwestTransport::new(TransportConfig::default());
+                bili_api::video_write::send_parsed(
+                    &transport,
+                    &ctx,
+                    &prepared,
+                    bili_api::video_write::parse_season_toast,
+                )
+                .await
+            }
+            Err(e) => Err(e),
+        };
+        let _ = slint::invoke_from_event_loop(move || match result {
+            Ok(msg) => {
+                with_state(|s| {
+                    let status = s
+                        .follow
+                        .filter(|(id, _, _)| *id == season_id)
+                        .map_or(-1, |(_, _, st)| st);
+                    s.follow = Some(match pick {
+                        // 基线 `pgcAdd`：已追、在看。
+                        None => (season_id, true, 2),
+                        Some(-1) => (season_id, false, status),
+                        Some(st) => (season_id, true, st),
+                    });
+                    republish_follow(s);
+                });
+                toast(msg.as_deref().unwrap_or("操作成功"));
+            }
+            Err(e) => toast(e.detail()),
+        });
+    });
+}
+
+/// 分享要的（#905，基线 PGC `actionShareVideo`）。
+pub struct ShareTarget {
+    pub ep_id: i64,
+    pub aid: i64,
+    /// 季标题（基线 `pgcItem.title`）。
+    pub season_title: String,
+    /// 季封面（分享至动态的预览图）。
+    pub season_cover: Option<String>,
+    /// 季类型（`pgcItem.kind`）：动态类型与消息卡的来源说明按它取。
+    pub kind: Option<i64>,
+    pub show_title: Option<String>,
+    pub long_title: Option<String>,
+    pub share_copy: Option<String>,
+    pub share_url: Option<String>,
+    pub cover: Option<String>,
+    pub bvid: String,
+}
+
+/// 当前这一集的分享信息；不在番剧模式或还没摆出来时为 `None`。
+pub fn share_target() -> Option<ShareTarget> {
+    with_state(|s| {
+        if !s.active {
+            return None;
+        }
+        let c = s.current.as_ref()?;
+        let ep = pgc_play::episode_at(&c.detail, c.pos)?;
+        Some(ShareTarget {
+            ep_id: ep.ep_id?,
+            aid: ep.aid.unwrap_or(0),
+            season_title: c.detail.title.clone().unwrap_or_default(),
+            season_cover: c.detail.cover.clone(),
+            kind: c.detail.kind,
+            show_title: ep.show_title.clone(),
+            long_title: ep.long_title.clone(),
+            share_copy: ep.share_copy.clone(),
+            share_url: ep.share_url.clone(),
+            cover: ep.cover.clone(),
+            bvid: s
+                .playing
+                .as_ref()
+                .map(|(b, _)| b.clone())
+                .unwrap_or_default(),
+        })
+    })
+    .flatten()
 }
 
 /// 点了某一集（横条、选集面板）。

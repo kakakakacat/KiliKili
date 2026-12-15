@@ -348,3 +348,14 @@ progress color fontsize rnd colorful checkbox_type csrf`，值为空的键不出
 UP 身份标识」时多带 `checkbox_type=4`（基线有参数、没有调用点），不勾时与
 基线逐字段一致；`data` 为 `null` 时按成功处理（基线会抛）。没有登录态真机
 验证。
+
+
+## 2026-12-15：番剧本集点赞 / 投币 / 收藏状态迁入 Rust（#905）
+
+`/pgc/season/episode/community?ep_id=`（基线 `VideoHttp.pgcLikeCoinFav`）加到
+`bili_api::pgc::fetch_episode_community`，载荷在 `data`，字段 `like` /
+`coin_number` / `favorite` / `is_original` 原样收数（数字容浮点，解析在
+`parse_episode_community`），怎么点亮按钮在 `bili_domain::video_action::pgc_actions`。
+不在账号表里，落主账号。fixture 是手写的形状样例（`tests/fixtures/pgc/episode_community.*`），
+没有登录态真机验证。番剧页的三连同时补上基线的 origin / `bangumi/play/ss…` referer /
+桌面 UA 三个头（`bili_api::video_write::pgc_triple_request` 本身不变）。

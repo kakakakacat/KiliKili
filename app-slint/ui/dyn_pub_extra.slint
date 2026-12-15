@@ -24,6 +24,8 @@ import { BottomSheet } from "bottom_sheet.slint";
 import { LineEdit, ScrollView, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
 import { RoundIcon, PillButton, OptionMenu } from "dyn_publish.slint";
 import { TextButton } from "history_page.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // @ 面板的一行：组名，或一个人。
 export struct DynMentionRow {
@@ -61,7 +63,13 @@ export global DynPubExtra {
     in property <string> error-text;
     in property <[DynMentionRow]> mention-rows;
     in property <bool> mention-any-checked;
+    // 话题搜索会一页页往下翻，只摆可见区附近的几行（#938）：`topic-rows` 是全部（界面
+    // 只用条数），摆出来的是 `topic-slots`。
     in property <[DynTopicRow]> topic-rows;
+    in property <[DynTopicRow]> topic-slots;
+    in property <[SlotSpot]> topic-spots;
+    in property <SlotExtent> topic-extent;
+    callback topic-arrange(SlotView, bool) -> length;
     // 盯着它变：搜索换了词，列表回到顶上。
     in property <int> scroll-token;
     in property <bool> topic-has-more;
@@ -217,6 +225,74 @@ component SheetState inherits Rectangle {
 
 // @ 提及 / 选择话题的底部面板（基线 `DynMentionPanel` / `SelectTopicPanel`，
 // `showModalBottomSheet` 初始 65% 高）。
+// 话题面板的一行（高 58，Rust 那边按 `Sizing::Fixed` 排）。
+component TopicItem inherits Rectangle {
+    in property <DynTopicRow> t;
+    callback clicked();
+    height: 58px;
+    background: topic-touch.has-hover ? Design.hover : transparent;
+    topic-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        alignment: center;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 5px;
+            Text {
+                text: "#";
+                font-size: 16px;
+                font-weight: 700;
+                color: Design.text-primary;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: t.name;
+                font-size: 14px;
+                color: Design.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 23px;
+            Text {
+                text: t.stat;
+                font-size: 12px;
+                color: Design.text-secondary;
+            }
+        }
+    }
+}
+
+// 话题搜索结果：只摆可见区附近的几行（#938）。回调用 `spot.index`，不用槽位号。
+export component TopicSlots inherits SlotArea {
+    extent: DynPubExtra.topic-extent;
+    arrange(view, fresh) => {
+        return DynPubExtra.topic-arrange(view, fresh);
+    }
+    for row[i] in DynPubExtra.topic-slots: TopicItem {
+        property <SlotSpot> spot: DynPubExtra.topic-spots[i];
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        visible: spot.index >= 0;
+        t: row;
+        clicked => {
+            DynPubExtra.topic-pick(spot.index);
+        }
+    }
+}
+
 export component DynPubSheet inherits BottomSheet {
     initial-height: max(320px, root.height * 0.65);
     panel-width-limit: 600px;
@@ -361,49 +437,10 @@ export component DynPubSheet inherits BottomSheet {
                     }
                     if DynPubExtra.sheet == 2: VerticalLayout {
                         width: list.visible-width;
-                        for t[i] in DynPubExtra.topic-rows: Rectangle {
-                            height: 58px;
-                            background: topic-touch.has-hover ? Design.hover : transparent;
-                            topic-touch := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    DynPubExtra.topic-pick(i);
-                                }
-                            }
-
-                            VerticalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                alignment: center;
-                                spacing: 2px;
-                                HorizontalLayout {
-                                    spacing: 5px;
-                                    Text {
-                                        text: "#";
-                                        font-size: 16px;
-                                        font-weight: 700;
-                                        color: Design.text-primary;
-                                        vertical-alignment: center;
-                                    }
-
-                                    Text {
-                                        text: t.name;
-                                        font-size: 14px;
-                                        color: Design.text-primary;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                        horizontal-stretch: 1;
-                                    }
-                                }
-
-                                HorizontalLayout {
-                                    padding-left: 23px;
-                                    Text {
-                                        text: t.stat;
-                                        font-size: 12px;
-                                        color: Design.text-secondary;
-                                    }
-                                }
+                        TopicSlots {
+                            viewport: MediaAnimation.clip-area(root.visible && DynPubExtra.sheet == 2 && DynPubExtra.phase == 1, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                            moved(distance) => {
+                                list.content-y -= distance;
                             }
                         }
                         Rectangle {

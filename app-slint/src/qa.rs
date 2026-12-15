@@ -13,6 +13,7 @@ mod feed_grid;
 mod grid_slots;
 mod hero_banner;
 mod home_refresh;
+mod leftover_slots;
 mod live_slots;
 mod login_panel;
 mod messages;

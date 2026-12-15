@@ -31,6 +31,7 @@ import { ReplyWriteLayer } from "reply_write.slint";
 import { DynItem, DynRow, DynFeed } from "dyn_page.slint";
 import { VoteOverlay, DynVote } from "dyn_cards.slint";
 import { DynMenuLayer } from "dyn_menu.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 点赞列表一行（基线 `DynLikeItem`）。
 export struct DynUserRow {
@@ -69,13 +70,20 @@ export global DynDetail {
     in property <string> forward-count;
     in property <string> like-count;
 
+    // 全部转发（界面只用它的条数），摆出来的是 `repost-slots`（#938）。
     in property <[DynRepostRow]> reposts;
+    in property <[DynRepostRow]> repost-slots;
+    in property <[SlotSpot]> repost-spots;
+    in property <SlotExtent> repost-extent;
     in property <FeedPhase> repost-phase: FeedPhase.loading;
     in property <string> repost-error;
     in property <FooterPhase> repost-footer;
     in property <string> repost-footer-error;
 
     in property <[DynUserRow]> likes;
+    in property <[DynUserRow]> like-slots;
+    in property <[SlotSpot]> like-spots;
+    in property <SlotExtent> like-extent;
     in property <FeedPhase> like-phase: FeedPhase.loading;
     in property <string> like-error;
     in property <FooterPhase> like-footer;
@@ -97,6 +105,9 @@ export global DynDetail {
     callback repost-link(string);
     // 底栏：0 转发、1 分享、2 评论、3 点赞。
     callback action(int);
+    // 转发 / 赞列表的虚拟化（#938），第一个参数是标签号（0 转发、2 赞）。
+    callback arrange(int, SlotView, bool) -> length;
+    callback sized(int, SlotSize, bool);
 }
 
 component Avatar inherits Rectangle {
@@ -286,8 +297,60 @@ component ListState inherits Rectangle {
     }
 }
 
+// 转发列表：只摆可见区附近的几条（#938）。行高随正文、配图变，要量。
+export component RepostSlots inherits SlotArea {
+    extent: DynDetail.repost-extent;
+    arrange(view, fresh) => {
+        return DynDetail.arrange(0, view, fresh);
+    }
+    for row[i] in DynDetail.repost-slots: RepostItem {
+        property <SlotSpot> spot: DynDetail.repost-spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        index: spot.index;
+        init => {
+            DynDetail.sized(0, measured, true);
+        }
+        changed measured => {
+            DynDetail.sized(0, measured, false);
+        }
+    }
+}
+
+// 赞列表：同上。有没有签名高度不同，也量。
+export component LikeSlots inherits SlotArea {
+    extent: DynDetail.like-extent;
+    arrange(view, fresh) => {
+        return DynDetail.arrange(2, view, fresh);
+    }
+    for row[i] in DynDetail.like-slots: LikeItem {
+        property <SlotSpot> spot: DynDetail.like-spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        item: row;
+        index: spot.index;
+        init => {
+            DynDetail.sized(2, measured, true);
+        }
+        changed measured => {
+            DynDetail.sized(2, measured, false);
+        }
+    }
+}
+
 component RepostList inherits VerticalLayout {
     in property <MediaViewport> media-viewport;
+    callback moved(length);
     alignment: start;
     if DynDetail.repost-phase != FeedPhase.ready || DynDetail.reposts.length == 0: ListState {
         phase: DynDetail.repost-phase;
@@ -296,9 +359,11 @@ component RepostList inherits VerticalLayout {
             DynDetail.retry-list(0);
         }
     }
-    for item[i] in DynDetail.reposts: RepostItem { media-viewport: root.media-viewport;
-        item: item;
-        index: i;
+    RepostSlots {
+        viewport: root.media-viewport;
+        moved(distance) => {
+            root.moved(distance);
+        }
     }
     if DynDetail.repost-phase == FeedPhase.ready && DynDetail.reposts.length > 0: Footer {
         height: 64px;
@@ -311,6 +376,8 @@ component RepostList inherits VerticalLayout {
 }
 
 component LikeList inherits VerticalLayout {
+    in property <MediaViewport> media-viewport;
+    callback moved(length);
     alignment: start;
     if DynDetail.like-phase != FeedPhase.ready || DynDetail.likes.length == 0: ListState {
         phase: DynDetail.like-phase;
@@ -319,9 +386,11 @@ component LikeList inherits VerticalLayout {
             DynDetail.retry-list(2);
         }
     }
-    for item[i] in DynDetail.likes: LikeItem {
-        item: item;
-        index: i;
+    LikeSlots {
+        viewport: root.media-viewport;
+        moved(distance) => {
+            root.moved(distance);
+        }
     }
     if DynDetail.like-phase == FeedPhase.ready && DynDetail.likes.length > 0: Footer {
         height: 64px;
@@ -362,13 +431,14 @@ component CommentNavigation inherits VerticalLayout {
 // 当前标签的内容。
 component TabBody inherits VerticalLayout {
     in property <MediaViewport> media-viewport;
-    // 宽窄两套布局各摆一个 TabBody，评论只在当前那套里建（#782）。
-    in property <bool> replies;
+    // 宽窄两套布局各摆一个 TabBody，评论、转发、赞都只在当前那套里建（#782）：
+    // 藏着的那套宽度不同，量出来的高度会和露着的那套打架（#938）。
+    in property <bool> current;
     // 见 `ReplyList.moved`（#935）。
     callback moved(length);
     alignment: start;
     // 转发 / 赞收在一张玻璃卡里（#840）；评论区是共用的 `ReplyList`，照旧。
-    if DynDetail.tab == 0: HorizontalLayout {
+    if DynDetail.tab == 0 && root.current: HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
         padding-top: 4px;
@@ -377,18 +447,26 @@ component TabBody inherits VerticalLayout {
             height: repost-list.preferred-height;
             repost-list := RepostList {
                 media-viewport: root.media-viewport;
+                moved(distance) => {
+                    root.moved(distance);
+                }
             }
         }
     }
-    if DynDetail.tab == 1 && root.replies: ReplyList { host: "dyn"; show-sort: false; media-viewport: root.media-viewport; moved(distance) => { root.moved(distance); } }
-    if DynDetail.tab == 2: HorizontalLayout {
+    if DynDetail.tab == 1 && root.current: ReplyList { host: "dyn"; show-sort: false; media-viewport: root.media-viewport; moved(distance) => { root.moved(distance); } }
+    if DynDetail.tab == 2 && root.current: HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
         padding-top: 4px;
         Panel {
             clip: true;
             height: like-list.preferred-height;
-            like-list := LikeList { }
+            like-list := LikeList {
+                media-viewport: root.media-viewport;
+                moved(distance) => {
+                    root.moved(distance);
+                }
+            }
         }
     }
     // 给悬浮底栏留出位置（基线列表底部 `padding.bottom + 100`）：栏高 52 加上下边距。
@@ -516,7 +594,7 @@ export component DynDetailPage inherits Rectangle {
 
                         Rectangle { height: navigation.preferred-height; }
 
-                        TabBody { replies: !root.wide; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } }
+                        TabBody { current: !root.wide; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } }
                     }
 
                     PinnedHeader {
@@ -585,7 +663,7 @@ export component DynDetailPage inherits Rectangle {
                             vertical-stretch: 1;
                             content-height: side-content.preferred-height;
                             side-content := TabBody {
-                                replies: root.wide;
+                                current: root.wide;
                                 media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height);
                                 width: side.width;
                                 moved(distance) => {

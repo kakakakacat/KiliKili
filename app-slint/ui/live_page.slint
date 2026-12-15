@@ -25,6 +25,8 @@ import { ScrollDirection } from "scroll_direction.slint";
 import { Design, Motion, Type } from "design.slint";
 import { BottomSheet } from "bottom_sheet.slint";
 import { CapsuleRow, CapsuleIcon, GlassCapsule } from "glass_chips.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotExtent, SlotRow, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 「不感兴趣」对话框里的一组反馈（#576，基线 `LiveFeedback`）：标题、副标题、
 // 一排理由。
@@ -75,7 +77,12 @@ export global LiveFeed {
     in property <bool> follow-shown;
     // 正在直播的关注数（基线 `totalCount`）。
     in property <int> follow-total;
+    // 全部的人（界面只用条数）；横条只摆可见区附近的几个，是 `follow-slots`（#938）。
     in property <[LiveFollowUp]> follow-ups;
+    in property <[LiveFollowUp]> follow-slots;
+    in property <[SlotSpot]> follow-spots;
+    in property <SlotExtent> follow-extent;
+    callback follow-arrange(SlotView, bool) -> length;
     // 区块换了数据时自增，横条回到最左（基线 `followController.jumpToTop`）。
     in property <int> follow-token;
     // 点头像进直播间、长按 / 右键进空间、「查看更多」与末尾「>」进关注的直播页。
@@ -384,7 +391,7 @@ component PressArea inherits TouchArea {
 
 // 横条里的一个人（#808 设计稿 Main）：主色细环里 44 的头像，下面 11 号昵称。
 // 环 52 = 头像 44 + 两圈 2 的间隙与描边。宽 56、间隔 12。
-component FollowAvatar inherits Rectangle {
+export component FollowAvatar inherits Rectangle {
     in property <LiveFollowUp> item;
     callback tapped();
     callback held();
@@ -443,6 +450,10 @@ component FollowAvatar inherits Rectangle {
 // 网格对齐（`side`）。
 export component LiveFollowHeader inherits Rectangle {
     in property <length> side: 16px;
+    // 所在页面露着（#938）：藏起来时横条的可见区报 0，槽位保持原样。
+    in property <bool> active: true;
+    // 横条的横向滚动位置（测试用）。
+    in-out property <length> strip-scroll <=> strip-view.content-x;
     property <bool> has: LiveFeed.follow-ups.length > 0;
     property <bool> more: LiveFeed.follow-total > LiveFeed.follow-ups.length;
     property <length> step: 68px;
@@ -517,7 +528,9 @@ export component LiveFollowHeader inherits Rectangle {
             }
         }
 
-        if root.has: Flickable {
+        // 常驻、只切 visible：`if` 里的元素外面绑不到（`strip-scroll`）。
+        strip-view := Flickable {
+            visible: root.has;
             x: 14px;
             y: 48px;
             width: parent.width - 28px;
@@ -526,22 +539,39 @@ export component LiveFollowHeader inherits Rectangle {
             changed token => {
                 self.content-x = 0;
             }
-            content-width: LiveFeed.follow-ups.length * root.step + (root.more ? 52px : 0px);
+            content-width: strip.width + (root.more ? 52px : 0px);
             content-height: self.height;
-            for item[i] in LiveFeed.follow-ups: FollowAvatar {
-                x: i * root.step;
+            // 每格一样宽（头像 56 + 间隔 12 = `step`，Rust 那边按 `Sizing::Fixed` 排），
+            // 只摆可见区附近的几个（#938）。回调用 `spot.index`，不用槽位号。
+            strip := SlotRow {
+                x: 0;
                 y: 0;
                 height: 72px;
-                item: item;
-                tapped => {
-                    LiveFeed.follow-room(i);
+                viewport: MediaAnimation.clip-area(root.active && root.visible && root.has, strip-view.absolute-position.x, strip-view.absolute-position.y, strip-view.width, strip-view.height);
+                extent: LiveFeed.follow-extent;
+                arrange(view, fresh) => {
+                    return LiveFeed.follow-arrange(view, fresh);
                 }
-                held => {
-                    LiveFeed.follow-space(i);
+                moved(distance) => {
+                    strip-view.content-x -= distance;
+                }
+                for item[i] in LiveFeed.follow-slots: FollowAvatar {
+                    property <SlotSpot> spot: LiveFeed.follow-spots[i];
+                    x: spot.main;
+                    y: 0;
+                    height: 72px;
+                    visible: spot.index >= 0;
+                    item: item;
+                    tapped => {
+                        LiveFeed.follow-room(spot.index);
+                    }
+                    held => {
+                        LiveFeed.follow-space(spot.index);
+                    }
                 }
             }
             if root.more: Rectangle {
-                x: LiveFeed.follow-ups.length * root.step;
+                x: strip.width;
                 y: 4px;
                 width: 44px;
                 height: 44px;
@@ -679,6 +709,7 @@ export component LivePage inherits Rectangle {
                 y: 0;
                 width: grid.width;
                 side: root.side;
+                active: root.visible;
                 visible: LiveFeed.follow-shown;
                 height: LiveFeed.follow-shown ? self.needed : 0px;
             }

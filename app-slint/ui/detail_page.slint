@@ -201,7 +201,12 @@ export global DetailFeed {
     // 番剧 / 影视详情播放页（#903）：同基线按 `videoType` 换简介面板，信息卡与
     // 分集横条见 `PgcDetail`。
     in property <bool> pgc;
+    // 全部条目（界面只用条数）；只摆可见区附近的几条，摆出来的是 `offline-slots`（#938）。
     in property <[OfflineRow]> offline-rows;
+    in property <[OfflineRow]> offline-slots;
+    in property <[SlotSpot]> offline-spots;
+    in property <SlotExtent> offline-extent;
+    callback offline-arrange(SlotView, bool) -> length;
     in property <int> offline-current: -1;
     callback offline-pick(int);
 
@@ -1717,14 +1722,33 @@ component OfflineItem inherits Rectangle {
     }
 }
 
-component OfflineList inherits VerticalLayout {
+// 每行一样高（`OfflineItem` 的 112，Rust 那边按 `Sizing::Fixed` 排），不用量。
+// 回调用 `spot.index`，不用槽位号（#938）。
+export component OfflineList inherits VerticalLayout {
+    in property <MediaViewport> viewport;
+    callback moved(length);
     padding-top: 7px;
     padding-bottom: 100px;
-    for row[i] in DetailFeed.offline-rows: OfflineItem {
-        item: row;
-        current: i == DetailFeed.offline-current;
-        clicked => {
-            DetailFeed.offline-pick(i);
+    SlotArea {
+        viewport: root.viewport;
+        extent: DetailFeed.offline-extent;
+        arrange(view, fresh) => {
+            return DetailFeed.offline-arrange(view, fresh);
+        }
+        moved(distance) => {
+            root.moved(distance);
+        }
+        for row[i] in DetailFeed.offline-slots: OfflineItem {
+            property <SlotSpot> spot: DetailFeed.offline-spots[i];
+            x: 0px;
+            y: spot.main;
+            width: parent.width;
+            visible: spot.index >= 0;
+            item: row;
+            current: spot.index == DetailFeed.offline-current;
+            clicked => {
+                DetailFeed.offline-pick(spot.index);
+            }
         }
     }
 }
@@ -2409,7 +2433,13 @@ export component DetailPage inherits Rectangle {
 
                                 wide-tab-anchor := Rectangle { height: 45px; }
 
-                                if DetailFeed.offline: OfflineList { }
+                                // 离线列表同样只建当前那套布局的（#938）。
+                                if wide && DetailFeed.offline: OfflineList {
+                                    viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height);
+                                    moved(distance) => {
+                                        main-col.content-y -= distance;
+                                    }
+                                }
                                 if !DetailFeed.offline: TabPane {
                                     offset: wide-swipe.active-offset;
                                     // 简介里有播放列表与合集两条横条，同上只建当前那套。
@@ -2568,7 +2598,12 @@ export component DetailPage inherits Rectangle {
 
                                     narrow-tab-anchor := Rectangle { height: 45px; }
 
-                                    if DetailFeed.offline: OfflineList { }
+                                    if !wide && DetailFeed.offline: OfflineList {
+                                        viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height);
+                                        moved(distance) => {
+                                            single.content-y -= distance;
+                                        }
+                                    }
                                     if !DetailFeed.offline: TabPane {
                                         offset: narrow-swipe.active-offset;
                                         if root.tab == 0 && !wide: Intro {

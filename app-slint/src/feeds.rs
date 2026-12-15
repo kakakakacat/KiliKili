@@ -37,12 +37,14 @@ use bili_domain::video_rcmd::{
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::{Covers, Pixels};
 use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{
     AppWindow, FeedPhase, FeedSlots, FooterPhase, HotFeed, LiveFeed, LiveFollowUp, RankFeed,
     RankZoneView, RcmdFeed, VideoCard,
@@ -100,7 +102,7 @@ struct LiveSel {
     /// 每张卡的「不感兴趣」反馈（#576），与列表模型同序。
     feedback: Vec<live_feedback::Entry>,
     scroll_token: i32,
-    /// 「我的关注」横条里每个人的 `(房间号, mid)`，与 `LiveFeed.follow-ups` 同序。
+    /// 「我的关注」横条里每个人的 `(房间号, mid)`，与 [`State::follow_ups`] 同序。
     follow: Vec<(Option<i64>, Option<i64>)>,
     follow_token: i32,
 }
@@ -117,6 +119,8 @@ impl LiveSel {
 struct State {
     live: Feed,
     live_sel: LiveSel,
+    /// 「我的关注」横条，只摆可见区附近的几个（#938）。
+    follow_ups: Rc<SlotList<LiveFollowUp>>,
     hot: Feed,
     rcmd: Feed,
     /// 与 `rank_zone::ZONES` 一一对应。
@@ -376,6 +380,15 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     live_ui.on_follow_room(|i| follow_room(usize::try_from(i).unwrap_or(usize::MAX)));
     live_ui.on_follow_space(|i| follow_space(usize::try_from(i).unwrap_or(usize::MAX)));
     live_ui.on_open_follow(live_follow::open);
+    let follow_ups = follow_strip(app);
+    live_ui.set_follow_ups(follow_ups.source());
+    live_ui.set_follow_slots(follow_ups.rows(0));
+    live_ui.set_follow_spots(follow_ups.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    {
+        let list = follow_ups.clone();
+        live_ui.on_follow_arrange(move |view, fresh| list.arrange(&view, fresh));
+    }
     live_ui.on_open_match(open_match);
     live_feedback::install(&live_ui);
     let hot_ui = app.global::<HotFeed>();
@@ -415,6 +428,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         *s = Some(State {
             live,
             live_sel: LiveSel::default(),
+            follow_ups,
             hot,
             rcmd,
             rank,
@@ -1139,7 +1153,8 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
             && landed
         {
             let res = (&covers, &rt);
-            apply_live_extra(&mut s.live_sel, &app, x, replacing, switched, res);
+            let sel = (&mut s.live_sel, &*s.follow_ups);
+            apply_live_extra(sel, &app, x, replacing, switched, res);
             live_feedback::mark(&s.live.model, &s.live_sel.feedback);
         }
     });
@@ -1148,7 +1163,7 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
 /// 直播一屏回来之后，更新列表之外的那些状态：封面地址表、顶部入口、排序
 /// 标签、回到顶部。
 fn apply_live_extra(
-    sel: &mut LiveSel,
+    (sel, follow_ups): (&mut LiveSel, &SlotList<LiveFollowUp>),
     app: &AppWindow,
     x: LiveExtra,
     replacing: bool,
@@ -1211,7 +1226,7 @@ fn apply_live_extra(
     }
 
     if let Some(follow) = x.follow {
-        apply_follow(sel, &ui, follow, covers, rt, &app.as_weak());
+        apply_follow(sel, follow_ups, &ui, follow, covers, rt);
     }
 }
 
@@ -1219,18 +1234,18 @@ fn apply_live_extra(
 /// `followController.jumpToTop`）。头像异步取回后按地址贴上。
 fn apply_follow(
     sel: &mut LiveSel,
+    list: &SlotList<LiveFollowUp>,
     ui: &LiveFeed<'_>,
     follow: Option<FollowStrip>,
     covers: &Arc<Covers>,
     rt: &Handle,
-    window: &Weak<AppWindow>,
 ) {
     sel.follow_token = sel.follow_token.wrapping_add(1).max(1);
     ui.set_follow_token(sel.follow_token);
     let Some(f) = follow else {
         sel.follow.clear();
         ui.set_follow_shown(false);
-        ui.set_follow_ups(ModelRc::default());
+        list.clear();
         return;
     };
     sel.follow = f
@@ -1256,30 +1271,51 @@ fn apply_follow(
         .filter(|u| !u.is_empty() && covers.cached(u).is_none())
         .collect();
     ui.set_follow_total(i32::try_from(f.total).unwrap_or(i32::MAX));
-    ui.set_follow_ups(ModelRc::new(VecModel::from(ups)));
+    list.set_vec(ups);
     ui.set_follow_shown(true);
     for url in pending {
         let covers = covers.clone();
-        let window = window.clone();
         rt.spawn(async move {
             let Some(px) = covers.load(&url).await else {
                 return;
             };
             let _ = slint::invoke_from_event_loop(move || {
-                let Some(app) = window.upgrade() else { return };
-                let model = app.global::<LiveFeed>().get_follow_ups();
                 let image = Image::from_rgba8(px);
-                for row in 0..model.row_count() {
-                    if let Some(mut u) = model.row_data(row)
-                        && u.face_url.as_str() == url
-                    {
-                        u.face = image.clone();
-                        model.set_row_data(row, u);
+                with_state(|s| {
+                    let list = &s.follow_ups;
+                    for row in 0..list.row_count() {
+                        if let Some(mut u) = list.row_data(row)
+                            && u.face_url.as_str() == url
+                        {
+                            u.face = image.clone();
+                            list.set_row_data(row, u);
+                        }
                     }
-                }
+                });
             });
         });
     }
+}
+
+/// 「我的关注」横条的数据与槽位（#938）。每格一样宽：头像 56 + 间隔 12，同界面
+/// `LiveFollowHeader.step`；间隔算进格宽，`Config` 里不另设。
+fn follow_strip(app: &AppWindow) -> Rc<SlotList<LiveFollowUp>> {
+    const STEP: f32 = 68.0;
+    const OVERSCAN: f32 = 200.0;
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        Config {
+            sizing: Sizing::Fixed(STEP),
+            ..Config::measured(STEP, OVERSCAN)
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveFeed>().set_follow_extent(extent);
+            }
+        },
+    ))
 }
 
 /// 点横条里第 `i` 个人进直播间（基线 `PageUtils.toLiveRoom(item.roomid)`）。

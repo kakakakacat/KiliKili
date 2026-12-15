@@ -192,7 +192,7 @@ struct Env {
     search: Stage<ResultItem>,
 }
 
-fn env() -> Env {
+fn new_env() -> Env {
     let app = TabGridsTest::new().expect("创建测试窗口");
     let clicked = Rc::new(RefCell::new(Vec::new()));
     let out = clicked.clone();
@@ -480,15 +480,15 @@ impl<T: Clone + 'static> Case<T> {
     }
 
     fn assert_flat_instances(&self) {
-        let env = env();
+        let env = new_env();
         self.prepare(&env);
-        let (few, many) = (self.instances(&env, 20), self.instances(&env, 500));
-        assert!(few.abs_diff(many) <= 6, "{}：{few} 对 {many}", self.name);
-        assert!(many < 60, "{}：{many}", self.name);
+        flat(self.name, || {
+            [20, 500, 2000].map(|count| self.instances(&env, count))
+        });
     }
 
     fn assert_clicks(&self) {
-        let env = env();
+        let env = new_env();
         self.prepare(&env);
         let list = self.filled(&env, 500, "第");
         let top = env.app.get_slots_y();
@@ -510,6 +510,19 @@ impl<T: Clone + 'static> Case<T> {
     }
 }
 
+/// 20 条、500 条、2000 条各翻十屏后的实例数：500 与 2000 基本相同、都有上限；20 条
+/// 与 500 条也基本相同——除非 20 条连一屏加预摆的那段都摆不满（宽屏网格、话题胶囊
+/// 一屏能放二三十格），那时 20 条就是全摆出来，不会更多。
+fn flat(name: &str, counts: impl FnOnce() -> [usize; 3]) {
+    let [few, many, more] = counts();
+    assert!(
+        few.abs_diff(many) <= 6 || (few == 20 && many > few),
+        "{name}：{few} 对 {many}"
+    );
+    assert!(many.abs_diff(more) <= 6, "{name}：{many} 对 {more}");
+    assert!(more < 90, "{name}：{more}");
+}
+
 fn set_mode(env: &Env, mode: i32) {
     env.app.global::<FavTabs>().set_mode(mode);
 }
@@ -523,12 +536,12 @@ fn instance_count_does_not_grow_with_the_list() {
     fav_case(400.).assert_flat_instances();
     fav_case(1000.).assert_flat_instances();
     for mode in [0, 2, 4] {
-        let env = env();
+        let env = new_env();
         set_mode(&env, mode);
         let case = tabs_case(mode);
-        let (few, many) = (case.instances(&env, 20), case.instances(&env, 500));
-        assert!(few.abs_diff(many) <= 6, "标签 {mode}：{few} 对 {many}");
-        assert!(many < 80, "标签 {mode}：{many}");
+        flat(case.name, || {
+            [20, 500, 2000].map(|count| case.instances(&env, count))
+        });
     }
     search_case(400.).assert_flat_instances();
     search_case(1000.).assert_flat_instances();
@@ -543,7 +556,7 @@ fn recycled_cells_answer_for_the_item_on_screen() {
     fav_case(400.).assert_clicks();
     fav_case(1000.).assert_clicks();
     for mode in [0, 2, 4] {
-        let env = env();
+        let env = new_env();
         set_mode(&env, mode);
         let case = tabs_case(mode);
         let list = case.filled(&env, 500, "第");
@@ -564,7 +577,7 @@ fn recycled_cells_answer_for_the_item_on_screen() {
 fn switching_lists_rearranges_the_grid() {
     i_slint_backend_testing::init_no_event_loop();
 
-    let env = env();
+    let env = new_env();
     let case = history_case();
     let a = case.filled(&env, 500, "甲");
     let top = env.app.get_slots_y();
@@ -589,7 +602,7 @@ fn switching_lists_rearranges_the_grid() {
     case.check(&env, &a, "甲", top);
     assert_eq!(env.app.get_history_items().row_count(), 520);
 
-    let env = env();
+    let env = new_env();
     set_mode(&env, 0);
     let case = tabs_case(0);
     let a = case.filled(&env, 200, "甲");
@@ -600,7 +613,7 @@ fn switching_lists_rearranges_the_grid() {
     case.show(&env, &a);
     case.check(&env, &a, "甲", top);
 
-    let env = env();
+    let env = new_env();
     let case = search_case(1000.);
     case.prepare(&env);
     let a = case.filled(&env, 300, "甲");

@@ -305,7 +305,7 @@ export component ErrorLogPage inherits Rectangle {
                         return ErrorLogUi.arrange(view, fresh);
                     }
                     moved(distance) => {
-                        flick.viewport-y -= distance;
+                        flick.content-y -= distance;
                     }
                     for e[i] in ErrorLogUi.slots: ReportCard {
                         property <SlotSpot> spot: ErrorLogUi.spots[i];

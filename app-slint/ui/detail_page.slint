@@ -17,7 +17,7 @@ import { TabPager, TabStrip, SwipeZones } from "tab_swipe.slint";
 // 字怎么写（计数、日期、时长、简介拼接）都在 Rust（bili_core::display_format），
 // 这里只摆。
 
-import { MediaAnimation } from "media_image.slint";
+import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
@@ -39,6 +39,7 @@ import { CopyPress, TextCopy } from "text_copy.slint";
 import { PopIn } from "pop_in.slint";
 import { PlayerLoading } from "player_loading.slint";
 import { CoinDialog } from "coin_dialog.slint";
+import { SlotArea, SlotRow, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 流式尺寸（#757 第 1 项）：桌面右栏「接下来播放」原写死 336，现按内容区
 // 宽度走，1440 时仍是 336。
@@ -175,9 +176,24 @@ export global DetailFeed {
     callback refresh();
     // 选分 P：用那一 P 的 cid 重新取流（#373）。
     callback select-part(int);
-    // 横条（分 P：`season` 为 false；合集：true）滑到 / 摆到可见第 first～last
-    // 项（#894）：Rust 按需补这附近的封面。
-    callback strip-visible(bool /* season */, int /* first */, int /* last */);
+    // 分 P 与合集横条的槽位（#938）：`parts` / `season` 只用来看条数、按下标取，摆出来
+    // 的是这些（见 `ChipStrip`）。
+    in property <[PartRow]> part-slots;
+    in property <[SlotSpot]> part-spots;
+    in property <SlotExtent> part-extent;
+    in property <[PartRow]> season-slots;
+    in property <[SlotSpot]> season-spots;
+    in property <SlotExtent> season-extent;
+    // 分 P 与合集整批换了数据就加一，横条滚回当前项（`ChipStrip.reveal-token`）。
+    in property <int> strip-token;
+    // 横条（分 P：`season` 为 false；合集：true）的可见区。Rust 排完顺手把摆出来那几张
+    // 附近的封面补上（#894）。
+    callback strip-arrange(bool /* season */, SlotView, bool) -> length;
+    // 相关推荐的槽位（#938），同上。
+    in property <[VideoCard]> related-slots;
+    in property <[SlotSpot]> related-spots;
+    in property <SlotExtent> related-extent;
+    callback related-arrange(SlotView, bool) -> length;
 
     // 离线播放（#652）：详情页只有「离线视频」一个标签，列出全部已下完的
     // 条目，点一条原地换播；没有评论与相关视频。
@@ -559,27 +575,39 @@ component CoverChip inherits Rectangle {
 // 横向一排可拖动的条目（分 P、合集）。进页面、换集、列表变了都滚到当前项
 // （#398，基线 `_jumpToCurrent` / `calcPageItemOffset`：当前项左边留半格，
 // 到末尾不再往右滚）。下标由 Rust 给（`current`）。
-component ChipStrip inherits VerticalLayout {
+//
+// 只摆可见区附近那几张（#938，`SlotRow`）：合集、番剧分集动辄上千集，原先每集一张
+// 全建出来。每张一样宽（`step`，卡宽 + 间距），交给 `fixed-size`；位置仍是第几张 ×
+// `step`，「滚到当前项」照旧按下标算。条目会换上别的数据接着用，高亮、点选一律按
+// `spot.index`。封面按摆出来的那几张补，在 Rust 的 `arrange` 里顺手做（#894）。
+export component ChipStrip inherits VerticalLayout {
     in property <string> heading;
     // 标题行右边的位置提示（「10/10」）；空串不显示。
     in property <string> position;
-    in property <[PartRow]> rows;
+    // 全部条数。
+    in property <int> count;
+    // 槽位：摆出来的那几张与各自的位置、整条的长度（ui/virtual_list.slint）。
+    in property <[PartRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
     in property <int> current;
     // 登记到 `SwipeZones` 的槽位（-1 不登记），让「简介 / 评论」翻页器在条子上
     // 让出左右拖动。槽位见 `DetailPage.strip-zone`。
     in property <int> zone: -1;
     // 封面卡（`CoverChip`，合集 #769、分 P #894）还是文字小卡。
     in property <bool> covers;
+    // 整批换了数据（换视频、换季）时 Rust 加一：条数与当前项都没变也要滚回当前项。
+    // 槽位模型换数据时对象不变，`changed` 认不出来，所以另给一个号。
+    in property <int> reveal-token;
+    // 横条拖到了哪（qa/strip_slots.rs 用它滚）。
+    in-out property <length> scroll <=> strip.content-x;
     callback picked(int);
-    // 可见区变了（滑动、换宽度、列表重摆）：可见第 first～last 项（#894）。
-    callback seen(int, int);
-    function report() {
-        root.seen(floor(-strip.content-x / root.step), floor((-strip.content-x + strip.width) / root.step));
-    }
+    // 可见区变了：交给这条横条在 Rust 那边的 `SlotList::arrange`。
+    callback arrange(SlotView, bool) -> length;
     // 封面卡宽按窗口宽推（手机 390 时约 132，露出两张半提示能滑；桌面封顶 176）。
     // 用 `Design.fluid`（按窗口宽）而不是自身宽度，免得卷进布局求解。
     property <length> card-w: Design.fluid(0.338, 120px, 176px);
-    property <length> step: root.covers ? root.card-w + 10px : 176px;
+    out property <length> step: root.covers ? root.card-w + 10px : 176px;
     spacing: 6px;
     property <length> zone-x: strip.absolute-position.x;
     property <length> zone-y: strip.absolute-position.y;
@@ -609,14 +637,11 @@ component ChipStrip inherits VerticalLayout {
 
     strip := Flickable {
         height: root.covers ? root.card-w * Design.cover-aspect + 6px + 32px : 56px;
-        content-width: rows.length * root.step;
+        // 按条数算，不等 Rust 报总长：条子刚建出来就要滚到当前项。
+        content-width: root.count * root.step;
         changed width => {
             strip.reveal();
             root.put-zone();
-            root.report();
-        }
-        changed content-x => {
-            root.report();
         }
         function reveal() {
             if root.current > 0 {
@@ -625,33 +650,59 @@ component ChipStrip inherits VerticalLayout {
                 strip.content-x = 0;
             }
         }
-        if root.covers: Rectangle {
-            width: root.rows.length * root.step;
+        row := SlotRow {
+            x: 0px;
+            y: 0px;
             height: strip.height;
-            for row[i] in root.rows: CoverChip {
-                x: i * root.step;
-                y: 0;
-                width: root.card-w;
-                height: parent.height;
-                entry: row;
-                index: i;
-                selected: i == root.current;
-                clicked => {
-                    root.picked(i);
+            viewport: {
+                x: strip.absolute-position.x,
+                y: strip.absolute-position.y,
+                width: strip.width,
+                height: strip.height,
+            };
+            extent: root.extent;
+            fixed-size: root.step;
+            arrange(view, fresh) => {
+                return root.arrange(view, fresh);
+            }
+            moved(distance) => {
+                strip.content-x -= distance;
+            }
+            if root.covers: Rectangle {
+                width: row.width;
+                height: row.height;
+                for entry[i] in root.slots: CoverChip {
+                    property <SlotSpot> spot: root.spots[i];
+                    x: spot.main;
+                    y: 0;
+                    width: root.card-w;
+                    height: parent.height;
+                    visible: spot.index >= 0;
+                    entry: entry;
+                    index: spot.index;
+                    selected: spot.index == root.current;
+                    clicked => {
+                        root.picked(spot.index);
+                    }
                 }
             }
-        }
-
-        for row[i] in rows: Chip {
-            visible: !root.covers;
-            x: i * root.step;
-            title: row.title;
-            sub: row.duration;
-            badge: row.badge;
-            badge-tone: row.badge-tone;
-            selected: i == current;
-            clicked => {
-                root.picked(i);
+            if !root.covers: Rectangle {
+                width: row.width;
+                height: row.height;
+                for entry[i] in root.slots: Chip {
+                    property <SlotSpot> spot: root.spots[i];
+                    x: spot.main;
+                    y: 0;
+                    visible: spot.index >= 0;
+                    title: entry.title;
+                    sub: entry.duration;
+                    badge: entry.badge;
+                    badge-tone: entry.badge-tone;
+                    selected: spot.index == root.current;
+                    clicked => {
+                        root.picked(spot.index);
+                    }
+                }
             }
         }
     }
@@ -660,14 +711,15 @@ component ChipStrip inherits VerticalLayout {
     init => {
         strip.reveal();
         root.put-zone();
-        root.report();
     }
     changed current => {
         strip.reveal();
     }
-    changed rows => {
+    changed count => {
         strip.reveal();
-        root.report();
+    }
+    changed reveal-token => {
+        strip.reveal();
     }
 }
 
@@ -1175,10 +1227,14 @@ component Intro inherits VerticalLayout {
         zone: root.zone-base < 0 ? -1 : root.zone-base + 1;
         heading: "合集 · " + DetailFeed.season-title;
         position: DetailFeed.season-position;
-        rows: DetailFeed.season;
+        count: DetailFeed.season.length;
+        slots: DetailFeed.season-slots;
+        spots: DetailFeed.season-spots;
+        extent: DetailFeed.season-extent;
+        reveal-token: DetailFeed.strip-token;
         current: DetailFeed.season-current;
-        seen(first, last) => {
-            DetailFeed.strip-visible(true, first, last);
+        arrange(view, fresh) => {
+            return DetailFeed.strip-arrange(true, view, fresh);
         }
         picked(i) => {
             // 原地切换、不压栈（基线：合集在播放页里切）。
@@ -1198,7 +1254,10 @@ component Intro inherits VerticalLayout {
 // 一组花絮（PV、特别篇…）。
 export struct PgcSectionView {
     title: string,
-    rows: [PartRow],
+    // 这一组的条数与槽位（#938，见 `ChipStrip`）；整条的长度在 `PgcDetail.section-extents`。
+    count: int,
+    slots: [PartRow],
+    spots: [SlotSpot],
     // 正在播的那一集在这一组里的下标；不在这一组为 -1。
     current: int,
 }
@@ -1238,6 +1297,19 @@ export global PgcDetail {
     in property <string> episodes-heading;
     in property <string> episodes-position;
     in property <[PgcSectionView]> sections;
+    // 横条的槽位（#938，见 `ChipStrip`）：选季、正片各一套，花絮每组一套（在
+    // `sections` 里，长度按组放在 `section-extents`）。
+    in property <[PartRow]> season-slots;
+    in property <[SlotSpot]> season-spots;
+    in property <SlotExtent> season-extent;
+    in property <[PartRow]> episode-slots;
+    in property <[SlotSpot]> episode-spots;
+    in property <SlotExtent> episode-extent;
+    in property <[SlotExtent]> section-extents;
+    // 换了一季（各横条整批换了数据）就加一，横条都滚回当前项（`ChipStrip.reveal-token`）。
+    in property <int> strip-token;
+    // 横条的可见区：0 选季、1 正片、2 + k 第 k 组花絮。
+    callback strip-arrange(int, SlotView, bool) -> length;
     // 追番按钮（#905，基线 `subBtn`）：「追番 / 追剧」或「已追番 / 已追剧」；
     // 没登录或追番状态还没查到时不可点（基线 `followStatus == -1`）。
     in property <string> follow-text;
@@ -1454,8 +1526,15 @@ component PgcStrips inherits VerticalLayout {
     spacing: 12px;
     if PgcDetail.seasons.length > 1: ChipStrip {
         heading: "选季";
-        rows: PgcDetail.seasons;
+        count: PgcDetail.seasons.length;
+        slots: PgcDetail.season-slots;
+        spots: PgcDetail.season-spots;
+        extent: PgcDetail.season-extent;
+        reveal-token: PgcDetail.strip-token;
         current: PgcDetail.season-current;
+        arrange(view, fresh) => {
+            return PgcDetail.strip-arrange(0, view, fresh);
+        }
         picked(i) => {
             if i != PgcDetail.season-current {
                 PgcDetail.pick-season(i);
@@ -1467,8 +1546,15 @@ component PgcStrips inherits VerticalLayout {
         zone: root.zone-base < 0 ? -1 : root.zone-base + 2;
         heading: PgcDetail.episodes-heading;
         position: PgcDetail.episodes-position;
-        rows: PgcDetail.episodes;
+        count: PgcDetail.episodes.length;
+        slots: PgcDetail.episode-slots;
+        spots: PgcDetail.episode-spots;
+        extent: PgcDetail.episode-extent;
+        reveal-token: PgcDetail.strip-token;
         current: PgcDetail.episode-current;
+        arrange(view, fresh) => {
+            return PgcDetail.strip-arrange(1, view, fresh);
+        }
         picked(i) => {
             if i != PgcDetail.episode-current {
                 PgcDetail.pick-episode(-1, i);
@@ -1479,8 +1565,15 @@ component PgcStrips inherits VerticalLayout {
     for sec[k] in PgcDetail.sections: ChipStrip {
         zone: k == 0 && root.zone-base >= 0 ? root.zone-base + 1 : -1;
         heading: sec.title;
-        rows: sec.rows;
+        count: sec.count;
+        slots: sec.slots;
+        spots: sec.spots;
+        extent: PgcDetail.section-extents[k];
+        reveal-token: PgcDetail.strip-token;
         current: sec.current;
+        arrange(view, fresh) => {
+            return PgcDetail.strip-arrange(2 + k, view, fresh);
+        }
         picked(i) => {
             if i != sec.current {
                 PgcDetail.pick-episode(k, i);
@@ -1514,10 +1607,14 @@ component PartsStrip inherits ChipStrip {
     // 每 P 带封面（#894）：该 P 首帧，退到稿件封面。
     covers: true;
     heading: "选集（\{DetailFeed.parts.length}）";
-    rows: DetailFeed.parts;
+    count: DetailFeed.parts.length;
+    slots: DetailFeed.part-slots;
+    spots: DetailFeed.part-spots;
+    extent: DetailFeed.part-extent;
+    reveal-token: DetailFeed.strip-token;
     current: DetailFeed.current-part;
-    seen(first, last) => {
-        DetailFeed.strip-visible(false, first, last);
+    arrange(view, fresh) => {
+        return DetailFeed.strip-arrange(false, view, fresh);
     }
     picked(i) => {
         DetailFeed.select-part(i);
@@ -1637,10 +1734,8 @@ component OfflineList inherits VerticalLayout {
 component RelatedRow inherits Rectangle {
     in property <VideoCard> item;
     in property <bool> compact: true;
-    // 封面随内容区宽度缩放（#757 第 1 项）：手机参考 390 时 156（稿是 120，
-    // 所有者嫌一行太矮，#757 第 14 项加高到约 88），桌面跟右栏宽走（右栏 336
-    // 时 128）。高按 `Design.cover-aspect`（16:10，#757 第 20 项）。
-    property <length> cover-w: compact ? Design.fluid(0.4, 132px, 220px) : DetailSize.related-col * 128 / 336;
+    // 封面宽由 `RelatedList` 给（它要按行高排槽位）。
+    in property <length> cover-w;
     property <length> cover-h: self.cover-w * Design.cover-aspect;
     // 封面与文字的间距：手机 10、桌面 12（设计稿）。
     property <length> gap: compact ? 10px : 12px;
@@ -1727,8 +1822,19 @@ component RelatedRow inherits Rectangle {
 
 // 「接下来播放」（设计稿的叫法；内容就是相关推荐）：标题 16 / 22，下面每行
 // 间隔 12（标题到首行 34）。
-component RelatedList inherits VerticalLayout {
+//
+// 行只摆可见区附近那几条（#938，`SlotArea`）：每行一样高，高度交给 `fixed-size`，
+// 行间距 12 在 Rust 的 `Config` 里。
+export component RelatedList inherits VerticalLayout {
     in property <bool> compact: true;
+    // 外层滚动区露出来的那一块（同 `SlotArea.viewport`）。
+    in property <MediaViewport> viewport;
+    // 同 `SlotArea.moved`：外层滚动区要把滚动位置加上它。
+    callback moved(length);
+    // 封面随内容区宽度缩放（#757 第 1 项）：手机参考 390 时 156（稿是 120，
+    // 所有者嫌一行太矮，#757 第 14 项加高到约 88），桌面跟右栏宽走（右栏 336
+    // 时 128）。高按 `Design.cover-aspect`（16:10，#757 第 20 项）。
+    property <length> cover-w: compact ? Design.fluid(0.4, 132px, 220px) : DetailSize.related-col * 128 / 336;
     spacing: 12px;
     padding-bottom: 24px;
     alignment: start;
@@ -1760,9 +1866,27 @@ component RelatedList inherits VerticalLayout {
         vertical-alignment: center;
     }
 
-    for item in DetailFeed.related: RelatedRow {
-        item: item;
-        compact: root.compact;
+    // 没有条目时不占地方，免得多出一截行间距。
+    if DetailFeed.related.length > 0: SlotArea {
+        viewport: root.viewport;
+        extent: DetailFeed.related-extent;
+        fixed-size: root.cover-w * Design.cover-aspect;
+        arrange(view, fresh) => {
+            return DetailFeed.related-arrange(view, fresh);
+        }
+        moved(distance) => {
+            root.moved(distance);
+        }
+        for item[i] in DetailFeed.related-slots: RelatedRow {
+            property <SlotSpot> spot: DetailFeed.related-spots[i];
+            x: 0px;
+            y: spot.main;
+            width: parent.width;
+            visible: spot.index >= 0;
+            item: item;
+            compact: root.compact;
+            cover-w: root.cover-w;
+        }
     }
 }
 
@@ -2271,11 +2395,13 @@ export component DetailPage inherits Rectangle {
                                     }
                                 }
 
-                                if DetailFeed.parts.length > 1: PartsStrip {
+                                // 横条只建当前那套布局的（#938）：一条横条在 Rust 那边只有一套
+                                // 槽位，两套布局各摆一份的话两边报的可见区会互相打架。
+                                if wide && DetailFeed.parts.length > 1: PartsStrip {
                                     zone: 2;
                                 }
 
-                                if DetailFeed.pgc: PgcStrips {
+                                if wide && DetailFeed.pgc: PgcStrips {
                                     zone-base: 0;
                                 }
 
@@ -2286,7 +2412,8 @@ export component DetailPage inherits Rectangle {
                                 if DetailFeed.offline: OfflineList { }
                                 if !DetailFeed.offline: TabPane {
                                     offset: wide-swipe.active-offset;
-                                    if root.tab == 0: Intro {
+                                    // 简介里有播放列表与合集两条横条，同上只建当前那套。
+                                    if root.tab == 0 && wide: Intro {
                                         padding-top: 4px;
                                         zone-base: 0;
                                         expand <=> root.expand;
@@ -2335,11 +2462,16 @@ export component DetailPage inherits Rectangle {
                         padding-top: 16px;
                         padding-bottom: 32px;
                         alignment: start;
-                        GlassCard {
+                        // 相关推荐只建当前那套布局的（#938，同横条）。
+                        if wide: GlassCard {
                             pad: 16px;
                             RelatedList {
                                 compact: false;
                                 padding-bottom: 0px;
+                                viewport: MediaAnimation.clip-area(root.visible && wide && DetailFeed.show-related, side-col.absolute-position.x, side-col.absolute-position.y, side-col.visible-width, side-col.visible-height);
+                                moved(distance) => {
+                                    side-col.content-y -= distance;
+                                }
                             }
                         }
                     }
@@ -2424,11 +2556,11 @@ export component DetailPage inherits Rectangle {
                                         }
                                     }
 
-                                    if DetailFeed.parts.length > 1: PartsStrip {
+                                    if !wide && DetailFeed.parts.length > 1: PartsStrip {
                                         zone: 5;
                                     }
 
-                                    if DetailFeed.pgc: PgcStrips {
+                                    if !wide && DetailFeed.pgc: PgcStrips {
                                         zone-base: 3;
                                     }
 
@@ -2439,17 +2571,21 @@ export component DetailPage inherits Rectangle {
                                     if DetailFeed.offline: OfflineList { }
                                     if !DetailFeed.offline: TabPane {
                                         offset: narrow-swipe.active-offset;
-                                        if root.tab == 0: Intro {
+                                        if root.tab == 0 && !wide: Intro {
                                             padding-bottom: 20px;
                                             zone-base: 3;
                                             expand <=> root.expand;
                                         }
-                                        if root.tab == 0 && DetailFeed.show-related: VerticalLayout {
+                                        if root.tab == 0 && !wide && DetailFeed.show-related: VerticalLayout {
                                             padding-bottom: 32px;
                                             GlassCard {
                                                 RelatedList {
                                                     compact: true;
                                                     padding-bottom: 0px;
+                                                    viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height);
+                                                    moved(distance) => {
+                                                        single.content-y -= distance;
+                                                    }
                                                 }
                                             }
                                         }

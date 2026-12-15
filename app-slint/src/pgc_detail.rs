@@ -34,7 +34,7 @@
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -51,7 +51,10 @@ use tokio::runtime::Handle;
 use crate::covers::Covers;
 use crate::retry::LoadError;
 use crate::session::Session;
-use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, PgcBriefView, PgcDetail, PgcSectionView};
+use crate::slots::SlotList;
+use crate::{
+    AppWindow, DetailFeed, FeedPhase, PartRow, PgcBriefView, PgcDetail, PgcSectionView, SlotExtent,
+};
 
 /// 缓存最近几季，返回时直接摆。
 const CACHE: usize = 8;
@@ -90,9 +93,16 @@ struct State {
     pending: (Option<i64>, Option<i64>, Option<u64>),
     /// 播放器正在播的 `(bvid, cid)`。
     playing: Option<(String, i64)>,
-    episodes: Rc<VecModel<PartRow>>,
-    seasons: Rc<VecModel<PartRow>>,
+    /// 正片与选季横条的数据与槽位（#938，见 `ChipStrip`）。
+    episodes: Rc<SlotList<PartRow>>,
+    seasons: Rc<SlotList<PartRow>>,
     sections: Rc<VecModel<PgcSectionView>>,
+    /// 花絮每组一条横条，与 `sections` 同序；`PgcDetail.strip-arrange` 的回调也拿着它。
+    section_lists: Rc<RefCell<Vec<Rc<SlotList<PartRow>>>>>,
+    /// 各组横条的总长，与 `sections` 同序（`PgcDetail.section-extents`）。
+    section_extents: Rc<VecModel<SlotExtent>>,
+    /// 横条整批换数据的次数（`PgcDetail.strip-token`）：换季、重摆时横条滚回当前项。
+    strip_token: Cell<i32>,
     /// 课程简介图（基线 `_buildBrief`）。
     brief: Rc<VecModel<PgcBriefView>>,
     /// 追番状态 `(季 id, 已追, 细分状态)`；细分 -1 是没查到（按钮不可点）。
@@ -110,12 +120,43 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<PgcDetail>();
-    let episodes = Rc::new(VecModel::<PartRow>::default());
-    ui.set_episodes(episodes.clone().into());
-    let seasons = Rc::new(VecModel::<PartRow>::default());
-    ui.set_seasons(seasons.clone().into());
+    let weak = app.as_weak();
+    let episodes = crate::detail::strip_list(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<PgcDetail>().set_episode_extent(extent);
+        }
+    });
+    ui.set_episodes(episodes.source());
+    ui.set_episode_slots(episodes.rows(0));
+    ui.set_episode_spots(episodes.spots(0));
+    let weak = app.as_weak();
+    let seasons = crate::detail::strip_list(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<PgcDetail>().set_season_extent(extent);
+        }
+    });
+    ui.set_seasons(seasons.source());
+    ui.set_season_slots(seasons.rows(0));
+    ui.set_season_spots(seasons.spots(0));
     let sections = Rc::new(VecModel::<PgcSectionView>::default());
     ui.set_sections(sections.clone().into());
+    let section_lists: Rc<RefCell<Vec<Rc<SlotList<PartRow>>>>> = Rc::default();
+    let section_extents = Rc::new(VecModel::<SlotExtent>::default());
+    ui.set_section_extents(section_extents.clone().into());
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    {
+        let (seasons, episodes, lists) = (seasons.clone(), episodes.clone(), section_lists.clone());
+        ui.on_strip_arrange(move |strip, view, fresh| {
+            let list = match strip {
+                0 => Some(seasons.clone()),
+                1 => Some(episodes.clone()),
+                k => usize::try_from(k - 2)
+                    .ok()
+                    .and_then(|k| lists.borrow().get(k).cloned()),
+            };
+            list.map_or(0., |list| list.arrange(&view, fresh))
+        });
+    }
     let brief = Rc::new(VecModel::<PgcBriefView>::default());
     ui.set_brief(brief.clone().into());
     ui.on_pick_episode(|section, index| {
@@ -147,6 +188,9 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         episodes,
         seasons,
         sections,
+        section_lists,
+        section_extents,
+        strip_token: Cell::new(0),
         brief,
         follow: None,
     }));
@@ -512,6 +556,8 @@ fn fill_page(s: &State, app: &AppWindow, d: &PgcSeasonDetail, season_id: i64) {
             .unwrap_or(-1),
     );
     s.episodes.set_vec(episode_rows(&d.episodes));
+    s.strip_token.set(s.strip_token.get().wrapping_add(1));
+    ui.set_strip_token(s.strip_token.get());
     ui.set_episodes_position(
         match pgc_play::update_label(d.new_ep_desc.as_deref(), d.new_ep_title.as_deref()) {
             UpdateLabel::Serial {
@@ -525,16 +571,38 @@ fn fill_page(s: &State, app: &AppWindow, d: &PgcSeasonDetail, season_id: i64) {
         }
         .into(),
     );
+    // 花絮每组一套槽位（#938）。旧的整个换掉：组数、每组的内容都跟着季变。
+    s.section_extents
+        .set_vec(vec![SlotExtent::default(); d.sections.len()]);
+    let lists: Vec<Rc<SlotList<PartRow>>> = (0..d.sections.len())
+        .map(|k| {
+            let extents = Rc::downgrade(&s.section_extents);
+            crate::detail::strip_list(move |extent| {
+                if let Some(extents) = extents.upgrade()
+                    && k < extents.row_count()
+                {
+                    extents.set_row_data(k, extent);
+                }
+            })
+        })
+        .collect();
+    for (list, sec) in lists.iter().zip(&d.sections) {
+        list.set_vec(episode_rows(&sec.episodes));
+    }
     s.sections.set_vec(
         d.sections
             .iter()
-            .map(|sec| PgcSectionView {
+            .zip(&lists)
+            .map(|(sec, list)| PgcSectionView {
                 title: sec.title.clone().unwrap_or_default().into(),
-                rows: ModelRc::new(VecModel::from(episode_rows(&sec.episodes))),
+                count: i32::try_from(sec.episodes.len()).unwrap_or(i32::MAX),
+                slots: list.rows(0),
+                spots: list.spots(0),
                 current: -1,
             })
             .collect::<Vec<_>>(),
     );
+    *s.section_lists.borrow_mut() = lists;
 
     let feed = app.global::<DetailFeed>();
     feed.set_title(title.into());

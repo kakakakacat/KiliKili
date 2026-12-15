@@ -19,6 +19,8 @@ import { EmptyState, Footer } from "fav_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView, TextEdit, Button } from "std-widgets.slint";
 import { EmotePanel, ReportRow } from "reply_write.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 通知消息里的一行「标题 / 内容」。
 export struct ChatNotifyLine {
@@ -74,7 +76,16 @@ export global WhisperChat {
     in property <bool> live;
     // 有对方 mid 才有输入区（基线 `mid != null`；UP 主小助手进来没有）。
     in property <bool> can-send;
+    // 全部消息，界面只用它的长度；摆出来的是下面两池槽位（#938，见 virtual_list.slint）。
     in property <[ChatRow]> items;
+    // 0 气泡（正文 / 图片 / 分享卡 / 专栏卡），1 占整行的卡片与提示条。
+    in property <[ChatRow]> bubble-slots;
+    in property <[SlotSpot]> bubble-spots;
+    in property <[ChatRow]> card-slots;
+    in property <[SlotSpot]> card-spots;
+    in property <SlotExtent> slot-extent;
+    callback arrange(SlotView, bool) -> length;
+    callback sized(SlotSize, bool);
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -1042,34 +1053,131 @@ component BusyLayer inherits Rectangle {
     }
 }
 
-// 消息列表：新的在下。内容变高（往上翻页、图片卡的图回来）时保持离底部的
-// 距离不变，所以首屏落在最底下、翻页后停在原处。
-component ChatList inherits Rectangle {
+// 消息只摆可见区附近的几条（#938）。条目组件会换上别的数据接着用，回调一律用
+// `spot.index`。两池：气泡与整行卡片结构差得多，混在一池里换数据时要拆建一半元素。
+component ChatSlots inherits SlotArea {
+    in property <length> avail;
+    extent: WhisperChat.slot-extent;
+    arrange(view, fresh) => {
+        return WhisperChat.arrange(view, fresh);
+    }
+    for row[i] in WhisperChat.bubble-slots: ChatItem {
+        property <SlotSpot> spot: WhisperChat.bubble-spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        item: row;
+        avail: root.avail;
+        open(k) => {
+            WhisperChat.open(spot.index, k);
+        }
+        link(u) => {
+            WhisperChat.link(spot.index, u);
+        }
+        menu => {
+            WhisperChat.menu(spot.index);
+        }
+        init => {
+            WhisperChat.sized(measured, true);
+        }
+        changed measured => {
+            WhisperChat.sized(measured, false);
+        }
+    }
+    for row[i] in WhisperChat.card-slots: ChatItem {
+        property <SlotSpot> spot: WhisperChat.card-spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        item: row;
+        avail: root.avail;
+        open(k) => {
+            WhisperChat.open(spot.index, k);
+        }
+        link(u) => {
+            WhisperChat.link(spot.index, u);
+        }
+        menu => {
+            WhisperChat.menu(spot.index);
+        }
+        init => {
+            WhisperChat.sized(measured, true);
+        }
+        changed measured => {
+            WhisperChat.sized(measured, false);
+        }
+    }
+}
+
+// 消息列表：新的在下。贴着底部时内容变高（新消息、图片卡的图回来、条目量到真实
+// 高度）就跟到底，所以首屏落在最底下；没贴底时不打扰。往上翻出更早的一页由 Rust
+// 插在最前（`SlotList::prepend`），插入量经 `moved` 补进滚动位置，看着的那条不动。
+// 导出给 `qa/chat_slots.rs` 直接摆，页面里照旧只在 `WhisperDetailPage` 用。
+export component ChatList inherits Rectangle {
+    in property <bool> page-active;
+    // 滚动位置与可滚距离，测试读写用。
+    in-out property <length> scroll-y <=> sv.content-y;
+    out property <length> scroll-extent: root.extent;
     property <bool> show-list: WhisperChat.phase == FeedPhase.ready && WhisperChat.items.length > 0;
     property <bool> show-footer: WhisperChat.footer == FooterPhase.loading || WhisperChat.footer == FooterPhase.error;
     property <length> head: show-footer ? 40px : 0px;
     property <length> pad: Inbox.gutter;
     property <length> inner-w: max(1px, root.width - 2 * pad);
-    property <length> list-h: show-list ? head + col.preferred-height + 2 * pad : 0px;
-    // 键盘弹出和横竖屏切换同样会改变可滚距离。按距离差补偿，
-    // 让贴底的用户仍看到最新消息，正在翻历史时保留离底部的距离。
+    property <length> list-h: show-list ? head + slots.height + 2 * pad : 0px;
     property <length> extent: max(0px, list-h - sv.visible-height);
-    property <length> last-extent;
     property <int> token: WhisperChat.scroll-token;
+    // 贴着底部。只在滚动位置变了时重算：内容变高的那一刻滚动位置还没跟上，
+    // 按那时的距离算会误判成「已经离开底部」。
+    property <bool> stick: true;
+    property <length> last-head;
+    property <length> last-visible;
+
+    function pin() {
+        sv.content-y = -root.extent;
+        root.stick = true;
+    }
 
     changed token => {
-        sv.content-y = -root.extent;
-        root.last-extent = root.extent;
+        root.pin();
     }
 
-    changed extent => {
-        sv.content-y = clamp(sv.content-y + root.last-extent - root.extent, -root.extent, 0px);
-        root.last-extent = root.extent;
-    }
-
+    // 内容变高变矮：贴底的跟到底；没贴底的不动，上方条目的变化由 `moved` 补。
     changed list-h => {
+        if root.stick {
+            root.pin();
+        } else if sv.content-y < -root.extent {
+            sv.content-y = -root.extent;
+        }
         maybe-load-more();
     }
+
+    // 顶上「加载中 / 失败」那一行出现、消失时列表整体上下挪，滚动位置跟着补。
+    changed head => {
+        if root.stick {
+            root.pin();
+        } else {
+            sv.content-y = clamp(sv.content-y - (root.head - root.last-head), -root.extent, 0px);
+        }
+        root.last-head = root.head;
+    }
+
+    // 键盘弹出和横竖屏切换改变可见高度：贴底的仍看最新消息，正在翻历史时保留
+    // 离底部的距离（同改虚拟化之前）。
+    changed visible-h => {
+        if root.stick {
+            root.pin();
+        } else {
+            sv.content-y = clamp(sv.content-y + root.visible-h - root.last-visible, -root.extent, 0px);
+        }
+        root.last-visible = root.visible-h;
+    }
+    property <length> visible-h: sv.visible-height;
 
     function maybe-load-more() {
         if show-list && WhisperChat.footer == FooterPhase.idle && -sv.content-y <= root.height / 2 {
@@ -1109,28 +1217,24 @@ component ChatList inherits Rectangle {
                 WhisperChat.retry();
             }
         }
-        col := VerticalLayout {
+        slots := ChatSlots {
             x: (root.width - root.inner-w) / 2;
             y: root.pad + root.head;
             width: root.inner-w;
-            height: self.preferred-height;
-            spacing: 12px;
-            for item[i] in (show-list ? WhisperChat.items : []): ChatItem {
-                item: item;
-                avail: root.inner-w;
-                open(k) => {
-                    WhisperChat.open(i, k);
-                }
-                link(u) => {
-                    WhisperChat.link(i, u);
-                }
-                menu => {
-                    WhisperChat.menu(i);
+            avail: root.inner-w;
+            visible: show-list;
+            viewport: MediaAnimation.clip-area(root.page-active && show-list, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+            moved(distance) => {
+                if root.stick {
+                    root.pin();
+                } else {
+                    sv.content-y = clamp(sv.content-y - distance, -root.extent, 0px);
                 }
             }
         }
 
         changed content-y => {
+            root.stick = -sv.content-y >= root.extent - 1px;
             maybe-load-more();
         }
     }
@@ -1219,6 +1323,7 @@ export component WhisperDetailPage inherits MessageCanvas {
         body := Rectangle {
             vertical-stretch: 1;
             ChatList {
+                page-active: root.visible;
                 x: 0;
                 y: 0;
                 width: body.width;

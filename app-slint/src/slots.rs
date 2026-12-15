@@ -42,6 +42,10 @@ pub struct SlotList<T: Clone + 'static> {
     publish: Box<dyn Fn(SlotExtent)>,
     /// 有槽位刚建出来：它报的高度还没算上 `if` / `for` 里的内容，等一轮再排。
     settling: Cell<bool>,
+    /// 收到过能用的可见区。`SlotArea` 建出来时在 `init` 里报的那一次可能落空：
+    /// 常驻页面在窗口 `new()` 里就建好了，那时宿主还没装上 `arrange` 回调。之后
+    /// 可见区不变就不会再报，所以没收到过时数据一变就请界面重报。
+    arranged: Cell<bool>,
 }
 
 impl<T: Clone + 'static> SlotList<T> {
@@ -61,6 +65,7 @@ impl<T: Clone + 'static> SlotList<T> {
             extent: RefCell::default(),
             publish: Box::new(publish),
             settling: Cell::new(false),
+            arranged: Cell::new(false),
         }
     }
 
@@ -109,6 +114,25 @@ impl<T: Clone + 'static> SlotList<T> {
         self.insert(self.source.row_count(), row);
     }
 
+    /// 一次接上好几条：只排一次（逐条 `push` 的话每条都要重排一遍）。
+    pub fn extend(&self, rows: impl IntoIterator<Item = T>) {
+        let at = self.source.row_count();
+        let rows: Vec<T> = rows.into_iter().collect();
+        if rows.is_empty() {
+            return;
+        }
+        let kinds: Vec<usize> = rows.iter().map(|r| self.kind(r)).collect();
+        self.source.extend(rows);
+        self.core.borrow_mut().splice(at, 0, &kinds, Hold::Flow);
+        self.relayout();
+    }
+
+    /// 整个换掉（刷新、重摆）。槽位一起丢掉，同 [`Self::clear`]。
+    pub fn set_vec(&self, rows: Vec<T>) {
+        self.clear();
+        self.extend(rows);
+    }
+
     pub fn insert(&self, index: usize, row: T) {
         let kind = self.kind(&row);
         self.source.insert(index, row);
@@ -140,6 +164,7 @@ impl<T: Clone + 'static> SlotList<T> {
         if view.extent <= 0. {
             return 0.;
         }
+        self.arranged.set(true);
         if !fresh && self.settling.take() {
             // 这一轮里别的槽位可能还没来得及报真实高度，推到下一轮。
             self.request_arrange();
@@ -257,6 +282,9 @@ impl<T: Clone + 'static> SlotList<T> {
         };
         if let Some(extent) = changed {
             (self.publish)(extent);
+        }
+        if !self.arranged.get() && self.source.row_count() > 0 {
+            self.request_arrange();
         }
     }
 }

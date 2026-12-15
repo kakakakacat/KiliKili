@@ -1130,6 +1130,9 @@ export component SpacePage inherits Rectangle {
                             view: SpaceDyn.space;
                             card-tab: SpaceDyn.space-tab;
                             which: 0;
+                            moved(distance) => {
+                                sv.content-y -= distance;
+                            }
                         }
                     }
 

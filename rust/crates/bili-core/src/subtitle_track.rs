@@ -196,6 +196,12 @@ impl VideoClock {
         Some(self.base_ms + elapsed * self.rate)
     }
 
+    /// 当前倍速（换算「视频里还有多久」到墙钟用）。
+    #[must_use]
+    pub fn rate(&self) -> f64 {
+        self.rate
+    }
+
     /// 在播：静止时不用为字幕连续重画。
     #[must_use]
     pub fn playing(&self) -> bool {

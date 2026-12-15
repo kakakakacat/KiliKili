@@ -18,7 +18,8 @@
 //! - **弹幕 / 空降片段**：读条目目录里的 `danmaku.pb` 与 `entry.json` 的
 //!   `segments`，不走网络。
 //! - **字幕**：`entry.json` 的 `subtitles`，默认关（基线
-//!   `vttSubtitlesIndex = 0`），从播放器底栏的「字幕」菜单选。
+//!   `vttSubtitlesIndex = 0`），从播放器底栏的「字幕」菜单选；选中后由出帧
+//!   流水线自己画（#889，`player/subtitles.rs`）。
 //! - **音量均衡**：基线只在 Android 上生效（`enableAudioNormalization`），
 //!   同样只在 Android 构建带上。
 //!
@@ -39,6 +40,7 @@ use bili_api::download::entry_cid;
 use bili_api::download::offline::{self, OfflineSubtitle, Step};
 use bili_core::display_format;
 use bili_core::download_plan::entry_quality_badge;
+use bili_core::subtitle_track::SubtitleTrack;
 use bili_domain::download as rules;
 use bili_domain::play_queue::PlayRepeat;
 use bili_domain::player::MediaSource;
@@ -366,19 +368,21 @@ pub fn select_subtitle(i: i32) {
     };
     let (generation, rt, sub) = job;
     let Some(sub) = sub else {
-        crate::player::show_subtitle(0, "", None);
+        crate::player::show_subtitle(0, None);
         return;
     };
     rt.spawn(async move {
-        let vtt = std::fs::read_to_string(&sub.path)
+        // 字幕自己画（#889）：读出条目、建好时间轴再交回 UI 线程。
+        let track = std::fs::read_to_string(&sub.path)
             .map_err(|e| e.to_string())
-            .and_then(|raw| offline::subtitle_vtt(&raw));
+            .and_then(|raw| offline::subtitle_cues(&raw))
+            .map(|cues| Arc::new(SubtitleTrack::new(&cues)));
         let _ = slint::invoke_from_event_loop(move || {
             if with_state(|s| s.generation) != Some(generation) {
                 return;
             }
-            match vtt {
-                Ok(text) => crate::player::show_subtitle(i, &sub.title, Some(&text)),
+            match track {
+                Ok(track) => crate::player::show_subtitle(i, Some(track)),
                 Err(e) => eprintln!("[offline] 读字幕失败（{}）：{e}", sub.path.display()),
             }
         });

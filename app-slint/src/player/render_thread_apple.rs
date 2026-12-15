@@ -30,7 +30,7 @@ pub(super) struct Inputs {
     pub has_source: bool,
     /// 放大类着色器挂在 mpv 上（插帧的槽要按窗口放大）。
     pub upscale_shaders: bool,
-    /// 弹幕的显示条件（播放器就绪、画中画没要求藏）满足时的摆放参数。
+    /// 播放器就绪时叠加层（弹幕、字幕）的摆放参数；弹幕另看 `danmaku`。
     pub overlay: Option<OverlayParams>,
     pub draw_allowed: bool,
     pub max_fps: f32,
@@ -43,6 +43,8 @@ pub(super) struct OverlayParams {
     pub scale: f32,
     /// 播放区（纹理）的逻辑高度；叠加层竖直居中于其中（见 `danmaku_overlay::place`）。
     pub surface_height: f32,
+    /// 画弹幕（画中画要求藏弹幕时不画）；字幕不受它管（#889）。
+    pub danmaku: bool,
 }
 
 pub(super) enum InterpMsg {
@@ -141,6 +143,11 @@ impl Handle {
         crate::danmaku_overlay::install_feed(Box::new(move || {
             wake_shared.dirty.store(true, Ordering::Release);
             wake_shared.wake();
+        }));
+        let subtitle_shared = Arc::clone(&shared);
+        crate::subtitle_overlay::install_wake(Box::new(move || {
+            subtitle_shared.dirty.store(true, Ordering::Release);
+            subtitle_shared.wake();
         }));
         Ok(Self {
             shared,
@@ -351,17 +358,19 @@ impl Render {
         }
         let player = self.player.clone()?;
         let overlay = inputs.overlay.and_then(|o| {
-            let feed = crate::danmaku_overlay::read_feed()?;
-            let offset_y = if feed.view_height > 0.0 {
-                (o.surface_height - feed.view_height) / 2.0
-            } else {
-                0.0
-            };
-            Some(pipeline::Overlay {
-                scene: feed.scene(Instant::now()),
-                scale: o.scale,
-                offset_y,
-            })
+            let now = Instant::now();
+            let danmaku = o
+                .danmaku
+                .then(crate::danmaku_overlay::read_feed)
+                .flatten()
+                .map(|feed| (feed.scene(now), feed.view_height));
+            pipeline::Overlay::new(
+                danmaku,
+                crate::subtitle_overlay::read_feed(),
+                now,
+                o.scale,
+                o.surface_height,
+            )
         });
         self.pipe.frame(pipeline::FrameInput {
             player: &player,

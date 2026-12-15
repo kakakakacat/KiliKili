@@ -3,8 +3,9 @@
 //!
 //! 取哪几条、怎么排都在 Rust 库里（`bili_api::subtitle::fetch_tracks`）；这里只管
 //! 什么时候取、把名字填进底栏「字幕」菜单（与离线播放共用，#652）、选中后取
-//! JSON 转 WebVTT 交给 mpv。有字幕就默认挂排好序的第一条（#826，所有者要求；
-//! 基线默认不显示、按「字幕偏好」挂，这个偏好已删）。
+//! JSON 建时间轴交给字幕宿主（`subtitles.rs`，#889：自己画，不再转 WebVTT 交给
+//! mpv）。有字幕就默认挂排好序的第一条（#826，所有者要求；基线默认不显示、按
+//! 「字幕偏好」挂，这个偏好已删）。
 //!
 //! 开关是全局的（#863，所有者要求）：菜单里关掉 / 选一条会记进设置
 //! [`KEY_ENABLED`]，之后的视频照此决定是否自动挂，不再每个视频单独控制。
@@ -17,6 +18,7 @@ use std::sync::Arc;
 use bili_api::http::TransportConfig;
 use bili_api::subtitle::OnlineTracks;
 use bili_api::transport_reqwest::ReqwestTransport;
+use bili_core::subtitle_track::SubtitleTrack;
 use bili_domain::download_update::LocalSubtitle;
 
 use crate::session::Session;
@@ -29,8 +31,6 @@ struct State {
     generation: u64,
     rt: Option<tokio::runtime::Handle>,
     tracks: Vec<LocalSubtitle>,
-    /// 要自动挂的那条，等播放器就绪再挂：mpv 没载入文件时 `sub-add` 会失败。
-    pending: Option<i32>,
 }
 
 crate::ui_local::ui_local! {
@@ -39,7 +39,6 @@ crate::ui_local::ui_local! {
             generation: 0,
             rt: None,
             tracks: Vec::new(),
-            pending: None,
         })
     };
 }
@@ -54,15 +53,7 @@ pub fn close() {
     STATE.with_borrow_mut(|s| {
         s.generation += 1;
         s.tracks.clear();
-        s.pending = None;
     });
-}
-
-/// 播放器进入就绪（`super` 的快照处理调）：有等着自动挂的字幕就挂上。
-pub fn on_ready() {
-    if let Some(i) = STATE.with_borrow_mut(|s| s.pending.take()) {
-        select(i);
-    }
 }
 
 /// 开始播一条在线视频后取字幕列表，默认挂上第一条。
@@ -70,7 +61,6 @@ pub fn open(rt: &tokio::runtime::Handle, session: Arc<Session>, bvid: String, ci
     let generation = STATE.with_borrow_mut(|s| {
         s.generation += 1;
         s.tracks.clear();
-        s.pending = None;
         s.rt = Some(rt.clone());
         s.generation
     });
@@ -137,13 +127,10 @@ fn loaded(generation: u64, result: Result<OnlineTracks, String>) {
     if !crate::store::current_settings().bool(KEY_ENABLED) {
         return;
     }
-    // 默认挂第一条：列表已按基线排好（中文在前、人工在 AI 前）。
-    let index = 1;
-    if super::is_ready() {
-        select(index);
-    } else {
-        STATE.with_borrow_mut(|s| s.pending = Some(index));
-    }
+    // 默认挂第一条：列表已按基线排好（中文在前、人工在 AI 前）。字幕自己画
+    // （#889），不用再等播放器就绪：时钟要等到第一个播放快照才有位置，在那
+    // 之前什么都不画。
+    select(1);
 }
 
 /// 菜单里的名字：服务端给的语言名（播放信息那一路已带「（AI）」），没有时退回语言代码。
@@ -166,7 +153,7 @@ pub fn select(i: i32) {
     });
     let (generation, rt, track) = job;
     let Some(track) = track else {
-        super::show_subtitle(0, "", None);
+        super::show_subtitle(0, None);
         return;
     };
     let (Some(rt), Some(url)) = (rt, track.url.clone()) else {
@@ -174,13 +161,16 @@ pub fn select(i: i32) {
     };
     let name = title(&track);
     rt.spawn(async move {
-        let vtt = bili_api::subtitle::fetch_vtt(&TransportConfig::default(), &url).await;
+        // 几千条的排序与建索引放在后台做，UI 线程只接现成的。
+        let track = bili_api::subtitle::fetch_cues(&TransportConfig::default(), &url)
+            .await
+            .map(|cues| Arc::new(SubtitleTrack::new(&cues)));
         let _ = slint::invoke_from_event_loop(move || {
             if STATE.with_borrow(|s| s.generation) != generation {
                 return;
             }
-            match vtt {
-                Ok(text) => super::show_subtitle(i, &name, Some(&text)),
+            match track {
+                Ok(track) => super::show_subtitle(i, Some(track)),
                 Err(e) => eprintln!("[subtitle] 取字幕失败（{name}）：{e}"),
             }
         });

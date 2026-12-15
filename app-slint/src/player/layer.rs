@@ -271,9 +271,11 @@ pub(super) fn sync_inputs(c: &mut Core) {
     if t.handle.render_ready() {
         crate::ios_host::pip_ensure();
     }
-    let shown = p.get_phase() == PlayerPhase::Ready && !p.get_pip_hide_danmaku();
+    let shown = p.get_phase() == PlayerPhase::Ready;
+    // 画中画只藏弹幕，字幕照画（#889：字幕画进输出帧，小窗里也要看得到）。
+    let danmaku = !p.get_pip_hide_danmaku();
     #[cfg(target_os = "ios")]
-    let shown = shown && !crate::ios_host::pip_active();
+    let danmaku = danmaku && !crate::ios_host::pip_active();
     t.handle.set_inputs(Inputs {
         #[cfg(target_os = "macos")]
         draw_allowed: !t.background,
@@ -293,6 +295,7 @@ pub(super) fn sync_inputs(c: &mut Core) {
         overlay: shown.then_some(OverlayParams {
             scale,
             surface_height: c.surface_logical.1,
+            danmaku,
         }),
     });
     if t.handle.render_ready() {

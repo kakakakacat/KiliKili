@@ -24,14 +24,18 @@ use std::sync::Arc;
 
 use glow::HasContext;
 
+use super::pipeline::Overlay;
 use crate::danmaku_overlay::raster::Worker;
-use crate::danmaku_overlay::{self as overlay, Scene, SpriteCache, SpriteKey, SpriteSize};
+use crate::danmaku_overlay::{self as overlay, SpriteCache, SpriteKey, SpriteSize};
+use crate::subtitle_overlay::{self as subtitle, Shown, SubtitleFeed, SubtitleKey};
 
 /// 弹幕小图纹理总共最多占多少字节。一屏满弹幕（几百条、2–3 倍缩放）十几 MB，
 /// 留出同内容马上又来的余量。
 const BUDGET_BYTES: usize = 48 << 20;
 /// 连续多少帧没画到就删（60 Hz 下约 5 秒）。
 const IDLE_FRAMES: u64 = 300;
+/// 字幕小图：同时只显示一句，留几句给来回 seek（#889）。
+const SUBTITLE_BUDGET_BYTES: usize = 16 << 20;
 
 const VERTEX: &str = r"
 uniform vec4 rect;
@@ -73,6 +77,18 @@ pub(super) struct DanmakuGl {
     failed: bool,
     cache: SpriteCache<SpriteKey, glow::Texture>,
     worker: Worker<SpriteKey>,
+    /// 字幕（#889）：小图缓存与光栅化线程，和弹幕分开，长句排版不卡弹幕。
+    subtitle_cache: SpriteCache<SubtitleKey, glow::Texture>,
+    subtitle_worker: Worker<SubtitleKey>,
+    /// 上一次合成时显示的字幕（`None` = 没挂字幕）与它的小图键。
+    subtitle_shown: Option<Shown>,
+    subtitle_key: Option<(Shown, u32, SubtitleKey)>,
+    /// 这一帧的字幕时钟在走：显示内容会随时间变，渲染线程要按 vsync 检查。
+    subtitle_ticking: bool,
+    /// 「回调内」出帧：字幕下一次变化还有多久（定时重画用）。Apple 两端没有
+    /// 「回调内」出帧，不读它。
+    #[cfg_attr(any(target_os = "ios", target_os = "macos"), allow(dead_code))]
+    subtitle_next: Option<std::time::Duration>,
     frame: u64,
     /// 上一次合成贴了几张；从有到无时还要再合成一次，把残留擦掉。
     drawn: usize,
@@ -95,7 +111,13 @@ impl DanmakuGl {
             gpu: None,
             failed: false,
             cache: SpriteCache::new(BUDGET_BYTES, IDLE_FRAMES),
-            worker: Worker::new(wake, collection),
+            worker: Worker::new(wake.clone(), collection.clone()),
+            subtitle_cache: SpriteCache::new(SUBTITLE_BUDGET_BYTES, IDLE_FRAMES),
+            subtitle_worker: Worker::new(wake, collection),
+            subtitle_shown: None,
+            subtitle_key: None,
+            subtitle_ticking: false,
+            subtitle_next: None,
             frame: 0,
             drawn: 0,
             revision: None,
@@ -129,7 +151,8 @@ impl DanmakuGl {
 
     /// 上下文要销毁了（仍是 current 的）：纹理与程序一起删，新上下文上重建。
     pub(super) fn detach_gl(&mut self) {
-        let textures = self.cache.drain();
+        let mut textures = self.cache.drain();
+        textures.extend(self.subtitle_cache.drain());
         if let Some(gpu) = self.gpu.take() {
             // SAFETY: 对象都是在这个上下文上建的。
             unsafe {
@@ -147,7 +170,8 @@ impl DanmakuGl {
     /// 弹幕不显示了（关了、画中画藏弹幕、离开播放）：纹理留在缓存里没意义，
     /// 删掉。上下文 current。
     pub(super) fn release(&mut self) {
-        let textures = self.cache.drain();
+        let mut textures = self.cache.drain();
+        textures.extend(self.subtitle_cache.drain());
         if let Some(gpu) = &self.gpu {
             // SAFETY: 纹理都是在这个上下文上建的。
             unsafe {
@@ -163,16 +187,44 @@ impl DanmakuGl {
         self.drawn = 0;
         self.revision = None;
         self.animating = false;
+        self.subtitle_shown = None;
+        self.subtitle_key = None;
+        self.subtitle_ticking = false;
+        self.subtitle_next = None;
     }
 
     /// 每帧开头：这一帧若没走到合成（提前返回），就不再要求连续重画。
     pub(super) fn begin_frame(&mut self) {
         self.animating = false;
+        self.subtitle_ticking = false;
+        self.subtitle_next = None;
     }
 
-    /// 这一帧合成时弹幕在动：还要接着重画。
+    /// 这一帧要画的叠加层（流水线每帧开头交过来，不管最后合不合成）：记下
+    /// 字幕时钟在不在走。
+    pub(super) fn observe(&mut self, overlay: &Overlay) {
+        let feed = overlay.subtitle.as_ref();
+        self.subtitle_ticking = feed.is_some_and(SubtitleFeed::ticking);
+        self.subtitle_next = feed.and_then(|f| f.next_change_in(overlay.now));
+    }
+
+    /// 还要接着按 vsync 出帧：弹幕在动，或字幕时钟在走（字幕不一定每帧都变，
+    /// 但没有视频新帧时——静止画面——要靠这个才能按时换句；不变的那些帧
+    /// `needs_compose` 返回 false，不做 GPU 工作）。
     pub(super) fn animating(&self) -> bool {
+        self.animating || self.subtitle_ticking
+    }
+
+    /// 弹幕在动（「回调内」出帧的 60 Hz 封顶只管它）。
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    pub(super) fn danmaku_animating(&self) -> bool {
         self.animating
+    }
+
+    /// 「回调内」出帧：字幕下一次换句还有多久。
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    pub(super) fn subtitle_wake_in(&self) -> Option<std::time::Duration> {
+        self.subtitle_next
     }
 
     /// 离上一次合成过了多久。
@@ -182,25 +234,33 @@ impl DanmakuGl {
     }
 
     /// 视频没有新帧时，这一帧还要不要重新合成。
-    pub(super) fn needs_compose(&self, scene: &Scene) -> bool {
-        self.revision != Some(scene.revision)
-            || overlay::animating(scene)
-            || self.worker.has_ready()
-            || (self.drawn > 0 && !scene.items.iter().any(|i| overlay::alive(i, scene.now_ms)))
+    pub(super) fn needs_compose(&self, o: &Overlay) -> bool {
+        let danmaku = match &o.scene {
+            Some(scene) => {
+                self.revision != Some(scene.revision)
+                    || overlay::animating(scene)
+                    || self.worker.has_ready()
+                    || (self.drawn > 0
+                        && !scene.items.iter().any(|i| overlay::alive(i, scene.now_ms)))
+            }
+            // 弹幕刚关（或画中画藏起）：上一帧还贴着的要擦掉。
+            None => self.drawn > 0 || self.revision.is_some(),
+        };
+        let shown = o.subtitle.as_ref().map(|f| f.frame(o.now));
+        danmaku || shown != self.subtitle_shown || self.subtitle_worker.has_ready()
     }
 
-    /// 底图 `base` 拷进 `fbo`（`size` 像素），再贴这一刻的弹幕。`scale`：逻辑 →
-    /// 物理像素；`offset_y`：叠加层顶边在纹理里的位置（逻辑像素，见
-    /// `danmaku_overlay::place`）。
+    /// 底图 `base` 拷进 `fbo`（`size` 像素），再贴这一刻的弹幕与字幕（字幕在
+    /// 弹幕之上）。`o.scale`：逻辑 → 物理像素；`o.offset_y`：叠加层顶边在纹理里
+    /// 的位置（逻辑像素，见 `danmaku_overlay::place`）。
     pub(super) fn compose(
         &mut self,
         fbo: i32,
         size: (u32, u32),
         base: glow::Texture,
-        scene: &Scene,
-        scale: f32,
-        offset_y: f32,
+        o: &Overlay,
     ) -> Result<(), String> {
+        let (scale, offset_y) = (o.scale, o.offset_y);
         let Some(gpu) = self.gpu.as_ref() else {
             return Err("弹幕的 GL 侧还没建".to_owned());
         };
@@ -219,34 +279,100 @@ impl DanmakuGl {
                 Err(e) => eprintln!("[danmaku] 上传弹幕纹理失败：{e}"),
             }
         }
-        let mut quads = Vec::new();
-        for item in scene.items.iter() {
-            if !overlay::alive(item, scene.now_ms) {
-                continue;
-            }
-            let key = SpriteKey::new(item, scene.style, scale);
-            match self.cache.get(&key, frame) {
-                Some((&texture, sprite)) => {
-                    if let Some(rect) =
-                        overlay::place(item, scene.now_ms, sprite, scale, offset_y, size)
+        for (key, bitmap) in self.subtitle_worker.take_ready() {
+            // SAFETY: 上下文 current（调用方保证）。
+            match unsafe { gpu.upload(&bitmap.pixels, bitmap.size) } {
+                Ok(texture) => {
+                    if let Some(old) = self.subtitle_cache.insert(key, texture, bitmap.size, frame)
                     {
-                        quads.push(Quad { texture, rect });
+                        // SAFETY: 同上。
+                        unsafe { gpu.gl.delete_texture(old) };
                     }
                 }
-                None => self.worker.request(&key),
+                Err(e) => eprintln!("[subtitle] 上传字幕纹理失败：{e}"),
             }
         }
+        let mut quads = Vec::new();
+        if let Some(scene) = &o.scene {
+            for item in scene.items.iter() {
+                if !overlay::alive(item, scene.now_ms) {
+                    continue;
+                }
+                let key = SpriteKey::new(item, scene.style, scale);
+                match self.cache.get(&key, frame) {
+                    Some((&texture, sprite)) => {
+                        if let Some(rect) =
+                            overlay::place(item, scene.now_ms, sprite, scale, offset_y, size)
+                        {
+                            quads.push(Quad { texture, rect });
+                        }
+                    }
+                    None => self.worker.request(&key),
+                }
+            }
+        }
+        let danmaku_quads = quads.len();
+        // 字幕最后贴，压在弹幕上面。
+        self.subtitle_shown = o.subtitle.as_ref().map(|feed| {
+            let shown = feed.frame(o.now);
+            if let Some(key) = subtitle_key_for(&mut self.subtitle_key, feed, &shown, scale) {
+                match self.subtitle_cache.get(&key, frame) {
+                    Some((&texture, sprite)) => {
+                        if let Some(rect) =
+                            subtitle::place(&feed.style, feed.view, sprite, scale, offset_y)
+                        {
+                            quads.push(Quad { texture, rect });
+                        }
+                    }
+                    None => self.subtitle_worker.request(&key),
+                }
+            }
+            shown
+        });
         // SAFETY: 上下文 current，`fbo` 与 `base` 由 `VideoSurface` 建、尺寸一致。
         let result = unsafe { gpu.draw(fbo, size, base, &quads) };
-        for t in self.cache.evict(frame) {
+        for t in self
+            .cache
+            .evict(frame)
+            .into_iter()
+            .chain(self.subtitle_cache.evict(frame))
+        {
             // SAFETY: 同上。
             unsafe { gpu.gl.delete_texture(t) };
         }
-        self.drawn = quads.len();
-        self.revision = Some(scene.revision);
-        self.animating = overlay::animating(scene);
+        self.drawn = danmaku_quads;
+        self.revision = o.scene.as_ref().map(|s| s.revision);
+        self.animating = o.scene.as_ref().is_some_and(overlay::animating);
         result
     }
+}
+
+/// 这一刻字幕小图的键；没有要显示的句子时 `None`。同一句（同版本、同几条、
+/// 同缩放）复用上一次的键（`last`），不必每次合成都拼文字。
+fn subtitle_key_for(
+    last: &mut Option<(Shown, u32, SubtitleKey)>,
+    feed: &SubtitleFeed,
+    shown: &Shown,
+    scale: f32,
+) -> Option<SubtitleKey> {
+    if shown.cues.is_empty() {
+        return None;
+    }
+    if let Some((s, bits, key)) = last.as_ref()
+        && s == shown
+        && *bits == scale.to_bits()
+    {
+        return Some(key.clone());
+    }
+    let text = feed.track.text(&shown.cues);
+    let key = SubtitleKey::new(
+        text.into(),
+        &feed.style,
+        feed.style.wrap_width(feed.view.0),
+        scale,
+    );
+    *last = Some((shown.clone(), scale.to_bits(), key.clone()));
+    Some(key)
 }
 
 impl Gpu {

@@ -175,6 +175,8 @@ static int g_paused = 0;
 
 static AVSampleBufferDisplayLayer *g_layer;
 static AVPictureInPictureController *g_pip;
+/// 退后台时能不能自动进小窗；控制器装好之前报来的也要记住。
+static BOOL g_pip_auto = NO;
 static KkPipDelegate *g_pip_delegate;
 
 /// 装好画中画。PiP 要求源层挂在可见的视图树里，所以显示层放在根视图的左下角、
@@ -199,8 +201,9 @@ int kk_ios_pip_setup(KkPipPlayingFn playing, KkPipActiveFn active) {
                                                                            playbackDelegate:g_pip_delegate];
     g_pip = [[AVPictureInPictureController alloc] initWithContentSource:src];
     g_pip.delegate = g_pip_delegate;
-    // 上滑回桌面时自动进小窗——这是用户真正会走的路径。
-    g_pip.canStartPictureInPictureAutomaticallyFromInline = YES;
+    // 上滑回桌面时自动进小窗——这是用户真正会走的路径。只在正在播放、开了
+    // 「后台画中画」时打开（#928），由 kk_ios_pip_set_auto 跟着播放状态切。
+    g_pip.canStartPictureInPictureAutomaticallyFromInline = g_pip_auto;
     return 0;
 }
 
@@ -210,6 +213,11 @@ void kk_ios_pip_timeline(double position, double duration, int paused) {
     g_duration = duration;
     g_paused = paused;
     if (changed && g_pip) [g_pip invalidatePlaybackState];
+}
+
+void kk_ios_pip_set_auto(int on) {
+    g_pip_auto = on ? YES : NO;
+    if (g_pip) g_pip.canStartPictureInPictureAutomaticallyFromInline = g_pip_auto;
 }
 
 int kk_ios_pip_active(void) { return g_pip && g_pip.isPictureInPictureActive; }

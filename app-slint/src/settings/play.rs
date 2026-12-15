@@ -307,6 +307,8 @@ fn max_volume_changed() {
 
 /// 基线 Android 上打开「后台画中画」而「后台音频服务」关着时提示。
 fn pip_changed() {
+    // 正在播放时切开关立即生效，不用等下一次播放状态变化（#928）。
+    crate::system_ui::refresh_pip();
     if !HostPlatform::current().android {
         return;
     }

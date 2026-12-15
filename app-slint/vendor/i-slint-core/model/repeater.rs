@@ -1060,6 +1060,9 @@ impl<C: RepeatedItemTree + 'static> Repeater<C> {
         listview_height: LogicalLength,
     ) -> bool {
         self.data().project_ref().is_dirty.set(false);
+        // KiliKili 补丁（#935）：`ensure_updated` 读 `is_dirty`，这里上游只写不读。窗口靠
+        // 「遍历读过的属性」判断要不要再走，不登记的话行增删会漏。
+        self.data().project_ref().is_dirty.register_as_dependency();
 
         let model = self.model();
         let row_count = model.row_count();
@@ -1086,6 +1089,11 @@ impl<C: RepeatedItemTree + 'static> Repeater<C> {
             inner.layout_state = layout_state;
             // A request made while the layout ran, from a row's init code, wins.
             inner.scroll_to_row = inner.scroll_to_row.take().or(scroll_to_row);
+            // KiliKili 补丁（#935）：还没走完的滚动请求靠每帧再排一次推进，它的阶段不在
+            // 属性里；登记当前时刻，时钟一走就重走。
+            if inner.scroll_to_row.is_some() {
+                crate::animations::current_tick();
+            }
         }
 
         if changed {

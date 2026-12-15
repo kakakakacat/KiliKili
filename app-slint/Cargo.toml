@@ -34,6 +34,8 @@ bili-store = { path = "../rust/crates/bili-store" }
 # 播放器的 GPU 插帧（#219）：档位、回退、音画延迟与 GLSL 块匹配都在这里，
 # 宿主只喂平台读数、让 mpv 画进它给的槽。
 player-interp = { path = "../rust/crates/player-interp" }
+# 列表虚拟化：位置计算与槽位回收（#935），接线在 `src/slots.rs`。
+virtual-list = { path = "../rust/crates/virtual-list" }
 
 # 按 Unicode 断行机会拆分评论片段；字宽仍由 Slint 实测。
 unicode-linebreak = "0.1.5"
@@ -216,10 +218,14 @@ incremental = true
 
 # Slint 1.19.1 的 Flickable 不给甩动速度封顶，用力一甩能滑出好几屏（Flutter 与
 # 原生 Android 都封在 8000 px/s）。上游没有属性可调，只能补源码：
-# vendor/i-slint-core 是 crates.io 上 1.19.1 的原样拷贝，只改了
-# items/flickable.rs 里标着「KiliKili 补丁」的两处，以及 window.rs 的
-# `set_text_input_focused`（#868：输入框之间换焦点时不先收键盘）。升级 Slint 时
-# 先看上游修了没有：修了就删掉对应补丁（全修了就删掉这一段与 vendor/ 目录）；
-# 没修就把新版拷进来重打这几处补丁（搜「KiliKili 补丁」）。
+# vendor/i-slint-core 是 crates.io 上 1.19.1 的原样拷贝，只改了标着
+# 「KiliKili 补丁」的几处：
+# - items/flickable.rs 两处：甩动速度封顶；
+# - window.rs 的 `set_text_input_focused`（#868）：输入框之间换焦点时不先收键盘；
+# - window.rs 的 `ensure_tree_instantiated`（#935）：没有东西要更新时不再遍历整棵
+#   界面树，连带 properties.rs 的 `evaluate_keeping_changes` 与 model/repeater.rs
+#   里 ListView 的两处依赖登记，这三个文件的要一起搬。
+# 升级 Slint 时先看上游修了没有：修了就删掉对应补丁（全修了就删掉这一段与 vendor/
+# 目录）；没修就把新版拷进来重打这几处补丁（搜「KiliKili 补丁」）。
 [patch.crates-io]
 i-slint-core = { path = "vendor/i-slint-core" }

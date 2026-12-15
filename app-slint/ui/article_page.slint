@@ -739,7 +739,7 @@ export component ArticlePage inherits Rectangle {
                         }
 
                         // 宽窄两套布局都常驻，评论只建当前那套（#782）。
-                        if !root.wide: ReplyList { host: "article"; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                        if !root.wide: ReplyList { host: "article"; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } }
 
                         // 给悬浮底栏留出位置：栏高 52 加上下边距。
                         Rectangle {
@@ -801,7 +801,7 @@ export component ArticlePage inherits Rectangle {
                     side-content := VerticalLayout {
                         width: side.width;
                         alignment: start;
-                        if root.wide: ReplyList { host: "article"; media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height); }
+                        if root.wide: ReplyList { host: "article"; media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height); moved(distance) => { side.content-y -= distance; } }
 
                         Rectangle {
                             height: 64px;

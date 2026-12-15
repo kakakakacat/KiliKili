@@ -2292,7 +2292,7 @@ export component DetailPage inherits Rectangle {
                                         expand <=> root.expand;
                                     }
                                     // 宽窄两套布局都常驻，评论只建当前那套（#782）。
-                                    if root.tab == 1 && wide: ReplyList { host: "video"; thread-inline: false; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); }
+                                    if root.tab == 1 && wide: ReplyList { host: "video"; thread-inline: false; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); moved(distance) => { main-col.content-y -= distance; } }
                                 }
                             }
 
@@ -2453,7 +2453,7 @@ export component DetailPage inherits Rectangle {
                                                 }
                                             }
                                         }
-                                        if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                                        if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } }
                                         // 给底部浮动输入条让位（手机档，#769）。
                                         if root.tab == 1 && !wide && Theme.touch: Rectangle { height: 72px; }
                                     }

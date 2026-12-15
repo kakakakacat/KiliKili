@@ -20,6 +20,7 @@ import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ReplyWrite } from "reply_write.slint";
 import { Design, Motion } from "design.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 配图的结构搬到了看图层（#799），这里照旧转出，各页面的 import 不用改。
 import { ReplyPicture, ImageViewer } from "image_viewer.slint";
@@ -69,13 +70,21 @@ export global ReplyFeed {
     in property <string> error;
     in property <FooterPhase> footer;
     in property <string> footer-error;
+    // 全部根评论。只用来看有没有、有几条；摆出来的是下面的槽位（#935）。
     in property <[ReplyRow]> items;
+    // 槽位：可见区里的那几条、各自的位置、整列的长度（ui/virtual_list.slint）。
+    in property <[ReplyRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     // 换视频 / 换排序时加一，列表滚回顶部。
     in-out property <int> scroll-token;
 
     in property <bool> thread-open;
     in property <ReplyRow> thread-root;
     in property <[ReplyRow]> thread-items;
+    in property <[ReplyRow]> thread-slots;
+    in property <[SlotSpot]> thread-spots;
+    in property <SlotExtent> thread-slot-extent;
     in property <FeedPhase> thread-phase: FeedPhase.loading;
     in property <string> thread-error;
     in property <FooterPhase> thread-footer;
@@ -105,6 +114,9 @@ export global ReplyFeed {
     callback close-thread();
     callback thread-more();
     callback link(string);
+    // 槽位的可见区与实测高度。第一个参数同 `ReplyItem.list`：0 根评论、1 楼中楼。
+    callback arrange(int, SlotView, bool) -> length;
+    callback sized(int, SlotSize, bool);
 }
 
 // 评论配图：九宫格缩略图。
@@ -631,6 +643,42 @@ export component ReplySortBar inherits HorizontalLayout {
     }
 }
 
+// 一列评论：只摆可见区附近的几条（#935）。
+component ReplySlots inherits SlotArea {
+    // 0 根评论列表、1 楼中楼。
+    in property <int> list;
+    in property <int> count;
+    in property <[ReplyRow]> slots;
+    in property <[SlotSpot]> spots;
+    arrange(view, fresh) => {
+        return ReplyFeed.arrange(root.list, view, fresh);
+    }
+    for row[i] in root.slots: ReplyItem {
+        property <SlotSpot> spot: root.spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        list: root.list;
+        index: spot.index;
+        show-previews: root.list == 0;
+        divider: spot.index < root.count - 1;
+        open-thread => {
+            ReplyFeed.open-thread(spot.index);
+        }
+        init => {
+            ReplyFeed.sized(root.list, measured, true);
+        }
+        changed measured => {
+            ReplyFeed.sized(root.list, measured, false);
+        }
+    }
+}
+
 // 根评论列表或一楼的楼中楼。放在外面的 ScrollView 里，自己不滚——详情页
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
@@ -645,6 +693,9 @@ export component ReplyList inherits VerticalLayout {
     // 摆它的页面，与 `ReplyFeed.host` 相同时才建列表（#782）。
     in property <string> host;
     property <bool> owned: ReplyFeed.host == root.host;
+    // 可见区上方的评论量到了真实高度，下面整体挪了这么多。摆它的页面要把滚动位置
+    // 跟着挪（`content-y -= distance`），看着的内容才不跳（#935）。
+    callback moved(length);
     alignment: start;
 
     if owned && (!ReplyFeed.thread-open || !root.thread-inline): VerticalLayout {
@@ -688,14 +739,15 @@ export component ReplyList inherits VerticalLayout {
             }
         }
 
-        for item[i] in ReplyFeed.items: ReplyItem {
-                media-viewport: root.media-viewport;
-            item: item;
+        ReplySlots {
+            viewport: root.media-viewport;
             list: 0;
-            index: i;
-            divider: i < ReplyFeed.items.length - 1;
-            open-thread => {
-                ReplyFeed.open-thread(i);
+            count: ReplyFeed.items.length;
+            slots: ReplyFeed.slots;
+            spots: ReplyFeed.spots;
+            extent: ReplyFeed.slot-extent;
+            moved(distance) => {
+                root.moved(distance);
             }
         }
 
@@ -763,13 +815,16 @@ export component ReplyList inherits VerticalLayout {
             }
         }
 
-        for item[i] in ReplyFeed.thread-items: ReplyItem {
-                media-viewport: root.media-viewport;
-            item: item;
+        ReplySlots {
+            viewport: root.media-viewport;
             list: 1;
-            index: i;
-            divider: i < ReplyFeed.thread-items.length - 1;
-            show-previews: false;
+            count: ReplyFeed.thread-items.length;
+            slots: ReplyFeed.thread-slots;
+            spots: ReplyFeed.thread-spots;
+            extent: ReplyFeed.thread-slot-extent;
+            moved(distance) => {
+                root.moved(distance);
+            }
         }
 
         if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0: Footer {
@@ -835,13 +890,16 @@ export component ReplyThreadBody inherits Flickable {
             }
         }
 
-        for item[i] in ReplyFeed.thread-items: ReplyItem {
-            media-viewport: root.media-viewport;
-            item: item;
+        ReplySlots {
+            viewport: root.media-viewport;
             list: 1;
-            index: i;
-            show-previews: false;
-            divider: i < ReplyFeed.thread-items.length - 1;
+            count: ReplyFeed.thread-items.length;
+            slots: ReplyFeed.thread-slots;
+            spots: ReplyFeed.thread-spots;
+            extent: ReplyFeed.thread-slot-extent;
+            moved(distance) => {
+                root.content-y -= distance;
+            }
         }
 
         if ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0: Footer {

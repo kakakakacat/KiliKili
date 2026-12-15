@@ -49,6 +49,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPicture, ReplyPreview, ReplyRow};
 
 /// 视频稿件的评论区类型（基线 `ReplyType.video`）。
@@ -66,6 +67,12 @@ const FACE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
 
 /// 表情边长的基准：`size` 为 1 时 20 逻辑像素（基线 `emote.size * 20.0`）。
 const EMOTE_UNIT: f32 = 20.0;
+
+/// 没量过的评论先按多高占位，逻辑像素（两三行正文的一条大约这么高）。
+const ROW_ESTIMATE: f32 = 150.0;
+
+/// 可见区上下各多摆多远，逻辑像素：约两条，滚进来之前先量好高度。
+const ROW_OVERSCAN: f32 = 300.0;
 
 /// 正文里一个可点的地方点下去干什么。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,7 +120,7 @@ struct State {
     started: bool,
     generation: u64,
     main: Paging,
-    items: Rc<VecModel<ReplyRow>>,
+    items: Rc<SlotList<ReplyRow>>,
     /// 与 `items` 一一对应的评论本身（rpid `int` 装不下；写操作要原样的
     /// 实体改计数、重排一行，#386）。
     ents: Vec<ReplyEntity>,
@@ -121,7 +128,7 @@ struct State {
     thread: Option<i64>,
     thread_generation: u64,
     thread_paging: Paging,
-    thread_items: Rc<VecModel<ReplyRow>>,
+    thread_items: Rc<SlotList<ReplyRow>>,
     /// 与 `thread_items` 一一对应。
     thread_ents: Vec<ReplyEntity>,
     /// 楼中楼顶部的楼主。
@@ -144,12 +151,42 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     })
 }
 
+/// 一列评论的数据与槽位（#935）。只有一种条目：配图与预览是可选部分，不另分池。
+fn slot_list(
+    app: &AppWindow,
+    publish: fn(&ReplyFeed, crate::SlotExtent),
+) -> Rc<SlotList<ReplyRow>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        virtual_list::Config::measured(ROW_ESTIMATE, ROW_OVERSCAN),
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                publish(&app.global::<ReplyFeed>(), extent);
+            }
+        },
+    ))
+}
+
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let items = Rc::new(VecModel::<ReplyRow>::default());
-    let thread_items = Rc::new(VecModel::<ReplyRow>::default());
+    let items = slot_list(app, |ui, extent| ui.set_slot_extent(extent));
+    let thread_items = slot_list(app, |ui, extent| ui.set_thread_slot_extent(extent));
     let ui = app.global::<ReplyFeed>();
-    ui.set_items(ModelRc::from(items.clone()));
-    ui.set_thread_items(ModelRc::from(thread_items.clone()));
+    ui.set_items(items.source());
+    ui.set_slots(items.rows(0));
+    ui.set_spots(items.spots(0));
+    ui.set_thread_items(thread_items.source());
+    ui.set_thread_slots(thread_items.rows(0));
+    ui.set_thread_spots(thread_items.spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，不能要求 STATE 没被借着。
+    let lists = [items.clone(), thread_items.clone()];
+    let pick = move |list: i32| lists[usize::from(list == 1)].clone();
+    ui.on_arrange({
+        let pick = pick.clone();
+        move |list, view, fresh| pick(list).arrange(&view, fresh)
+    });
+    ui.on_sized(move |list, sized, fresh| pick(list).sized(&sized, fresh));
     ui.on_activate(activate);
     ui.on_set_hot(set_hot);
     ui.on_expand(expand);
@@ -259,7 +296,7 @@ fn reset_main(s: &mut State) {
     s.generation += 1;
     s.main_error_code = None;
     s.main = Paging::default();
-    s.items.set_vec(Vec::new());
+    s.items.clear();
     s.ents.clear();
     s.links.clear();
     close_thread_in(s);
@@ -516,7 +553,7 @@ fn open_thread(index: i32) {
         s.thread_ents.clear();
         s.thread_generation += 1;
         s.thread_paging = Paging::default();
-        s.thread_items.set_vec(Vec::new());
+        s.thread_items.clear();
         let app = s.window.upgrade()?;
         let ui = app.global::<ReplyFeed>();
         ui.set_thread_root(root);
@@ -552,7 +589,7 @@ fn close_thread_in(s: &mut State) {
     s.thread = None;
     s.thread_generation += 1;
     s.thread_paging = Paging::default();
-    s.thread_items.set_vec(Vec::new());
+    s.thread_items.clear();
     s.thread_ents.clear();
     s.thread_root = None;
     if let Some(app) = s.window.upgrade() {
@@ -647,7 +684,7 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
         let now = clock();
         if first {
             // 刷新成功后替换旧页；首屏失败仍可沿用原内容。
-            s.thread_items.set_vec(Vec::new());
+            s.thread_items.clear();
             s.thread_ents.clear();
             // 楼主那条用服务端这次给的（计数、内容可能比列表里的新）。
             let mut root = row(s, &page.root, now, true);

@@ -507,7 +507,7 @@ export component MusicDetailPage inherits Rectangle {
                         spacing: 8px;
                         InfoCard { }
                         if MusicFeed.has-chart: HeatChart { }
-                        ReplyList { host: "music"; media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); }
+                        ReplyList { host: "music"; media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); moved(distance) => { list.content-y -= distance; } }
                         Rectangle {
                             height: 64px;
                         }

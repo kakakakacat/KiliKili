@@ -1,0 +1,11 @@
+[package]
+name = "virtual-list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "列表虚拟化：位置计算与按类型回收槽位。不依赖任何 UI 框架。"
+
+[lints]
+workspace = true

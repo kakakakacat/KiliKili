@@ -1430,6 +1430,16 @@ impl<const NEEDS_SET_DIRTY: bool, DirtyHandler: PropertyDirtyHandler>
         r
     }
 
+    /// KiliKili 补丁（#935）：同 [`Self::evaluate_as_dependency_root`]，但脏标记在求值
+    /// **之前**清。原版在求值之后清，求值途中改到已登记属性的那次变脏会被一起抹掉；
+    /// 实例化遍历会边走边改（init 回调、ListView 写 `content-y`），抹掉就是漏更新。
+    pub(crate) fn evaluate_keeping_changes<R>(self: Pin<&Self>, f: impl FnOnce() -> R) -> R {
+        unsafe { *self.holder.dep_nodes.get() = Default::default() };
+        self.holder.dirty.set(false);
+        let holder_ptr = &raw const self.holder as *const BindingHolder;
+        current_binding_storage::set(Some(holder_ptr), f)
+    }
+
     /// Call [`Self::evaluate`] if and only if it is dirty.
     /// But register a dependency in any case.
     pub fn evaluate_if_dirty<R>(self: Pin<&Self>, f: impl FnOnce() -> R) -> Option<R> {

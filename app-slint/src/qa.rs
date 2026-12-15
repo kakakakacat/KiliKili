@@ -6,6 +6,7 @@
 
 mod bottom_sheet;
 mod dyn_slots;
+mod feed_grid;
 mod hero_banner;
 mod home_refresh;
 mod login_panel;

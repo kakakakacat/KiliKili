@@ -226,36 +226,6 @@ impl FeedList {
             .set_vec(rows.iter().skip(banner).cloned().collect());
         self.all.set_vec(rows);
     }
-
-    pub fn insert(&self, index: usize, row: VideoCard) {
-        let skip = self.skip.get();
-        if index < skip {
-            // 插进轮播里会把一张挤进网格，少见，整个重排。
-            let mut rows: Vec<VideoCard> = self.all.iter().collect();
-            rows.insert(index.min(rows.len()), row);
-            self.set_vec(rows);
-            return;
-        }
-        self.all.insert(index, row.clone());
-        self.grid.insert(index - skip, row);
-    }
-
-    pub fn remove(&self, index: usize) -> VideoCard {
-        let skip = self.skip.get();
-        if index < skip {
-            let mut rows: Vec<VideoCard> = self.all.iter().collect();
-            let row = rows.remove(index);
-            self.skip.set(skip - 1);
-            self.set_vec(rows);
-            return row;
-        }
-        self.grid.remove(index - skip);
-        self.all.remove(index)
-    }
-
-    pub fn clear(&self) {
-        self.set_vec_with_banner(Vec::new(), 0);
-    }
 }
 
 /// 让只认 `Model` 的地方（`feeds::set_cover` 等）也能直接写；写进来的同样同步到网格。

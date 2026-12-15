@@ -7,6 +7,7 @@
 mod bottom_sheet;
 mod chat_slots;
 mod dyn_slots;
+mod dyn_up_slots;
 mod emote_slots;
 mod hero_banner;
 mod home_refresh;
@@ -22,6 +23,7 @@ mod session_slots;
 mod slot_axes;
 mod slots;
 mod space_slots;
+mod strip_slots;
 mod tree_walk;
 mod window_backing;
 

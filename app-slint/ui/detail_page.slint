@@ -184,6 +184,8 @@ export global DetailFeed {
     in property <[PartRow]> season-slots;
     in property <[SlotSpot]> season-spots;
     in property <SlotExtent> season-extent;
+    // 分 P 与合集整批换了数据就加一，横条滚回当前项（`ChipStrip.reveal-token`）。
+    in property <int> strip-token;
     // 横条（分 P：`season` 为 false；合集：true）的可见区。Rust 排完顺手把摆出来那几张
     // 附近的封面补上（#894）。
     callback strip-arrange(bool /* season */, SlotView, bool) -> length;
@@ -594,6 +596,11 @@ export component ChipStrip inherits VerticalLayout {
     in property <int> zone: -1;
     // 封面卡（`CoverChip`，合集 #769、分 P #894）还是文字小卡。
     in property <bool> covers;
+    // 整批换了数据（换视频、换季）时 Rust 加一：条数与当前项都没变也要滚回当前项。
+    // 槽位模型换数据时对象不变，`changed` 认不出来，所以另给一个号。
+    in property <int> reveal-token;
+    // 横条拖到了哪（qa/strip_slots.rs 用它滚）。
+    in-out property <length> scroll <=> strip.content-x;
     callback picked(int);
     // 可见区变了：交给这条横条在 Rust 那边的 `SlotList::arrange`。
     callback arrange(SlotView, bool) -> length;
@@ -709,6 +716,9 @@ export component ChipStrip inherits VerticalLayout {
         strip.reveal();
     }
     changed count => {
+        strip.reveal();
+    }
+    changed reveal-token => {
         strip.reveal();
     }
 }
@@ -1221,6 +1231,7 @@ component Intro inherits VerticalLayout {
         slots: DetailFeed.season-slots;
         spots: DetailFeed.season-spots;
         extent: DetailFeed.season-extent;
+        reveal-token: DetailFeed.strip-token;
         current: DetailFeed.season-current;
         arrange(view, fresh) => {
             return DetailFeed.strip-arrange(true, view, fresh);
@@ -1295,6 +1306,8 @@ export global PgcDetail {
     in property <[SlotSpot]> episode-spots;
     in property <SlotExtent> episode-extent;
     in property <[SlotExtent]> section-extents;
+    // 换了一季（各横条整批换了数据）就加一，横条都滚回当前项（`ChipStrip.reveal-token`）。
+    in property <int> strip-token;
     // 横条的可见区：0 选季、1 正片、2 + k 第 k 组花絮。
     callback strip-arrange(int, SlotView, bool) -> length;
     // 追番按钮（#905，基线 `subBtn`）：「追番 / 追剧」或「已追番 / 已追剧」；
@@ -1517,6 +1530,7 @@ component PgcStrips inherits VerticalLayout {
         slots: PgcDetail.season-slots;
         spots: PgcDetail.season-spots;
         extent: PgcDetail.season-extent;
+        reveal-token: PgcDetail.strip-token;
         current: PgcDetail.season-current;
         arrange(view, fresh) => {
             return PgcDetail.strip-arrange(0, view, fresh);
@@ -1536,6 +1550,7 @@ component PgcStrips inherits VerticalLayout {
         slots: PgcDetail.episode-slots;
         spots: PgcDetail.episode-spots;
         extent: PgcDetail.episode-extent;
+        reveal-token: PgcDetail.strip-token;
         current: PgcDetail.episode-current;
         arrange(view, fresh) => {
             return PgcDetail.strip-arrange(1, view, fresh);
@@ -1554,6 +1569,7 @@ component PgcStrips inherits VerticalLayout {
         slots: sec.slots;
         spots: sec.spots;
         extent: PgcDetail.section-extents[k];
+        reveal-token: PgcDetail.strip-token;
         current: sec.current;
         arrange(view, fresh) => {
             return PgcDetail.strip-arrange(2 + k, view, fresh);
@@ -1595,6 +1611,7 @@ component PartsStrip inherits ChipStrip {
     slots: DetailFeed.part-slots;
     spots: DetailFeed.part-spots;
     extent: DetailFeed.part-extent;
+    reveal-token: DetailFeed.strip-token;
     current: DetailFeed.current-part;
     arrange(view, fresh) => {
         return DetailFeed.strip-arrange(false, view, fresh);

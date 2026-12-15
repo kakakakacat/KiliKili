@@ -140,6 +140,15 @@ pub(crate) fn strip_list(publish: impl Fn(SlotExtent) + 'static) -> Rc<SlotList<
     ))
 }
 
+/// 分 P 与合集横条整批换了数据：横条滚回当前项。条数与当前项都没变时 `ChipStrip`
+/// 自己认不出来（槽位模型还是那一个），由这里报。
+fn bump_strips(s: &mut State) {
+    s.strip_token = s.strip_token.wrapping_add(1);
+    if let Some(app) = s.window.upgrade() {
+        app.global::<DetailFeed>().set_strip_token(s.strip_token);
+    }
+}
+
 /// 眼下摆出来的是第几张到第几张（含预留区）；一张都没摆时为 `None`。
 fn shown_range(list: &SlotList<PartRow>) -> Option<(i64, i64)> {
     list.spots(0)
@@ -216,6 +225,8 @@ struct State {
     parts: Strip,
     /// 合集横条（#769 起带封面）。
     season: Strip,
+    /// 分 P 与合集整批换数据的次数（`DetailFeed.strip-token`）。
+    strip_token: i32,
     /// 快照裁出的分 P 封面（#898），按 cid 留着：退回看过的视频不必再取。
     /// 每张只有一格大小；条数超过 [`SHOT_CACHE`] 时整个清掉。
     shot_covers: HashMap<i64, crate::covers::Pixels>,
@@ -361,6 +372,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         related,
         parts,
         season,
+        strip_token: 0,
         shot_covers: HashMap::new(),
         current: String::new(),
         generation: 0,
@@ -956,6 +968,7 @@ fn show(entry: &Entry) {
         ui.set_season_title(d.season_title.clone().into());
         s.season.set(&d.season, "");
         ui.set_season_current(d.season_current);
+        bump_strips(s);
         ui.set_season_position(d.season_position.clone().into());
         ui.set_cover(Image::default());
         ui.set_up_face(Image::default());
@@ -1208,6 +1221,7 @@ pub fn enter_offline() {
         s.related.set_vec(Vec::new());
         s.parts.set(&[], "");
         s.season.set(&[], "");
+        bump_strips(s);
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();
@@ -1244,6 +1258,7 @@ pub fn enter_pgc() {
         s.related.set_vec(Vec::new());
         s.parts.set(&[], "");
         s.season.set(&[], "");
+        bump_strips(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<DetailFeed>();
             ui.set_offline(false);

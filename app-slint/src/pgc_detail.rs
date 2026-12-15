@@ -34,7 +34,7 @@
 //!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动。
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -101,6 +101,8 @@ struct State {
     section_lists: Rc<RefCell<Vec<Rc<SlotList<PartRow>>>>>,
     /// 各组横条的总长，与 `sections` 同序（`PgcDetail.section-extents`）。
     section_extents: Rc<VecModel<SlotExtent>>,
+    /// 横条整批换数据的次数（`PgcDetail.strip-token`）：换季、重摆时横条滚回当前项。
+    strip_token: Cell<i32>,
     /// 课程简介图（基线 `_buildBrief`）。
     brief: Rc<VecModel<PgcBriefView>>,
     /// 追番状态 `(季 id, 已追, 细分状态)`；细分 -1 是没查到（按钮不可点）。
@@ -188,6 +190,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         sections,
         section_lists,
         section_extents,
+        strip_token: Cell::new(0),
         brief,
         follow: None,
     }));
@@ -553,6 +556,8 @@ fn fill_page(s: &State, app: &AppWindow, d: &PgcSeasonDetail, season_id: i64) {
             .unwrap_or(-1),
     );
     s.episodes.set_vec(episode_rows(&d.episodes));
+    s.strip_token.set(s.strip_token.get().wrapping_add(1));
+    ui.set_strip_token(s.strip_token.get());
     ui.set_episodes_position(
         match pgc_play::update_label(d.new_ep_desc.as_deref(), d.new_ep_title.as_deref()) {
             UpdateLabel::Serial {

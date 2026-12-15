@@ -36,6 +36,7 @@ slint::slint! {
         in property <bool> chip-covers;
         out property <length> chip-step: chips.step;
         out property <length> chip-height: chips.height;
+        in-out property <length> chip-scroll <=> chips.scroll;
         out property <length> play-height: play.height;
         out property <length> related-height: related.height;
         in-out property <length> related-scroll <=> related-view.content-y;
@@ -51,6 +52,7 @@ slint::slint! {
             slots: DetailFeed.part-slots;
             spots: DetailFeed.part-spots;
             extent: DetailFeed.part-extent;
+            reveal-token: DetailFeed.strip-token;
             current: root.chip-current;
             arrange(view, fresh) => {
                 return DetailFeed.strip-arrange(false, view, fresh);
@@ -505,6 +507,42 @@ fn chip_strip_follows_current_and_answers_for_the_chip_on_screen() {
             page.check_chips(current);
         }
     }
+}
+
+#[test]
+fn chip_strip_returns_to_current_when_the_batch_changes() {
+    i_slint_backend_testing::init_no_event_loop();
+    let page = page(300, true);
+    page.app.set_chip_current(120);
+    settle();
+    page.check_chips(120);
+    // 用户把横条拖到了别处。
+    page.app.set_chip_scroll(-3_000.);
+    settle();
+    // 换视频：条数与当前项都没变，只换了数据。光换数据不动（槽位模型还是那一个），
+    // Rust 报了整批换过（`strip-token`）才滚回当前项。
+    page.chips.set_vec(
+        (0..300)
+            .map(|i| PartRow {
+                title: format!("另一条的第 {i} 集").into(),
+                ..Default::default()
+            })
+            .collect(),
+    );
+    settle();
+    close(-page.app.get_chip_scroll(), 3_000., "没报之前不动");
+    page.app.global::<DetailFeed>().set_strip_token(1);
+    settle();
+    close(
+        -page.app.get_chip_scroll(),
+        page.chip_scroll(120),
+        "滚回当前项",
+    );
+    page.check_chips(120);
+    assert_eq!(
+        page.chips.row_data(120).map(|r| r.title.to_string()),
+        Some("另一条的第 120 集".to_owned())
+    );
 }
 
 #[test]

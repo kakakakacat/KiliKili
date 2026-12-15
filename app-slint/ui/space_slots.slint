@@ -1,0 +1,49 @@
+// 空间页一带封面网格的槽位占位（#938）。哪几张摆出来、摆在哪由 Rust 的 `SlotList` 算
+// （src/slots.rs，空间页各处的接线见 src/space.rs 的 `grid_slots`），这里只把封面网格
+// （`GridMetrics` 的版式）换算成核心认的列数与格高。
+//
+// 封面网格的列间距、行间距随宽度变（桌面档 / 触屏档），核心 `Config` 的间距是定值，所以
+// 那边设 0，间距算进格子里：每列宽「格宽 + 列间距」、每行高「格高 + 行间距」。占位因此比
+// 网格宽出一个列间距（最右一列多出来的那截），看不见，不影响什么。
+//
+// 用法：占位放在原来第一张卡的左上角，`for` 写在使用处——
+//
+//   grid := CoverSlots {
+//       w: 网格整体的宽度（含两边留白）;
+//       x: self.pad;
+//       y: 原来网格的顶 + self.top;
+//       viewport / extent / arrange / moved 照 virtual_list.slint;
+//       for row[i] in Xxx.slots: XxxTile {
+//           property <SlotSpot> spot: Xxx.spots[i];
+//           x: spot.cross + grid.margin;
+//           y: spot.main;
+//           width: grid.cell-w;
+//           height: grid.cell-h;
+//           visible: spot.index >= 0;
+//           clicked => { Xxx.clicked(spot.index); }
+//       }
+//   }
+import { GridMetrics } from "fav_page.slint";
+import { SlotArea } from "virtual_list.slint";
+
+export component CoverSlots inherits SlotArea {
+    // 网格整体的宽度（含两边留白），同 `GridMetrics.w`。
+    in property <length> w;
+    out property <bool> flat: m.flat;
+    // 网格左右留白：占位的 x。
+    out property <length> pad: m.pad;
+    // 第一行上方的留白：原来卡片的 y 都从这里起。
+    out property <length> top: m.top;
+    // 卡片在格子里的缩进与大小（同原来 `m.cell-w - 2 * m.margin`）。
+    out property <length> margin: m.margin;
+    out property <length> cell-w: m.cell-w - 2 * m.margin;
+    out property <length> cell-h: m.cell-h - 2 * m.margin;
+
+    m := GridMetrics {
+        w: root.w;
+    }
+
+    width: m.avail + m.gap-x;
+    lanes: m.cols;
+    fixed-size: m.cell-h + m.gap-y;
+}

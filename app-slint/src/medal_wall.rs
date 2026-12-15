@@ -21,12 +21,13 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::image_url;
 use bili_domain::live::{LiveMedalWall, LiveMedalWallItem};
 use bili_domain::space_rank::{self, MedalWallOpen};
-use slint::{Color, ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{Color, ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, MedalWallRow, SpaceMedalWall};
 
 /// 记住最近几个人的勋章墙。
@@ -41,7 +42,8 @@ struct State {
     /// 正摆着（或正在取）谁的；0 为关着。
     current: i64,
     generation: u64,
-    rows: Rc<VecModel<MedalWallRow>>,
+    /// 勋章墙的行（#938 虚拟化，见 [`crate::space::grid_slots`]）。
+    rows: Rc<SlotList<MedalWallRow>>,
 }
 
 crate::ui_local::ui_local! {
@@ -54,9 +56,21 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let rows = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let rows = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceMedalWall>().set_slot_extent(extent);
+        }
+    });
     let ui = app.global::<SpaceMedalWall>();
-    ui.set_items(ModelRc::from(rows.clone()));
+    ui.set_items(rows.source());
+    ui.set_slots(rows.rows(0));
+    ui.set_spots(rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let rows = rows.clone();
+        move |view, fresh| rows.arrange(&view, fresh)
+    });
     ui.on_close(close);
     ui.on_clicked(|i| clicked(i, false));
     ui.on_avatar(|i| clicked(i, true));

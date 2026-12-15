@@ -21,6 +21,7 @@ mod search_page;
 mod session_slots;
 mod slot_axes;
 mod slots;
+mod space_slots;
 mod tree_walk;
 mod window_backing;
 

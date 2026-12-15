@@ -9,9 +9,10 @@ use bili_core::display_format;
 use bili_core::image_url;
 use bili_core::live_message::SuperChatCountdown;
 use bili_domain::live_danmaku::{LiveSuperChat, LiveSuperChatUser};
-use slint::{Color, Image, Model, SharedString, VecModel};
+use slint::{Color, Image, SharedString};
 
 use crate::LiveScCard;
+use crate::slots::SlotList;
 
 /// `#rrggbb` → 颜色（基线 `ColourUtils.parseColor`，补不透明）。基线解析失败时
 /// 整张卡抛异常不显示；这里退回 `fallback`，免得一条坏数据弄丢整张卡。
@@ -126,7 +127,7 @@ pub(super) fn paint_card(card: &mut LiveScCard, url: &str, image: &Image) -> boo
     changed
 }
 
-pub(super) fn paint_model(model: &VecModel<LiveScCard>, url: &str, image: &Image) {
+pub(super) fn paint_model(model: &SlotList<LiveScCard>, url: &str, image: &Image) {
     for i in 0..model.row_count() {
         if let Some(mut card) = model.row_data(i)
             && paint_card(&mut card, url, image)

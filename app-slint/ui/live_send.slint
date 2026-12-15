@@ -9,6 +9,8 @@ import { Design } from "design.slint";
 import { Spinner } from "std-widgets.slint";
 import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 表情面板的一格。
 export struct LiveEmoteCell {
@@ -44,6 +46,12 @@ export global LiveSend {
     in property <string> emote-error;
     in property <[LiveEmotePack]> packs;
     in-out property <int> pack;
+    // 当前这一包的表情格只摆可见区附近的几格（#938，做法见 virtual_list.slint）：
+    // Rust 在换包时把这一包的格子换进来，`emote-slots` / `emote-spots` 是槽位与位置。
+    in property <[LiveEmoteCell]> emote-slots;
+    in property <[SlotSpot]> emote-spots;
+    in property <SlotExtent> emote-extent;
+    callback emote-arrange(SlotView, bool) -> length;
     // 底栏点赞累计的次数（基线 `likeClickTime`）；0 不显示。
     in property <int> like-count;
 
@@ -88,7 +96,9 @@ component SendIcon inherits Rectangle {
 }
 
 // 直播表情面板（基线 `LiveEmotePanel`）：上面一页表情格，下面一排组图标。
-component EmoteGrid inherits Rectangle {
+export component EmoteGrid inherits Rectangle {
+    // 表情格的滚动位置（qa 测试按它算格子在窗口里的位置）。
+    in-out property <length> scroll-y <=> grid-view.content-y;
     property <int> pack: LiveSend.pack;
     property <bool> has-pack: pack >= 0 && pack < LiveSend.packs.length;
     property <length> cell-w: has-pack ? LiveSend.packs[pack].cell-w : 40px;
@@ -98,7 +108,6 @@ component EmoteGrid inherits Rectangle {
     property <length> inner: max(1px, root.width - 24px);
     property <int> cols: max(1, ceil((inner + 8px) / (cell-w + 8px)));
     property <length> col-w: (inner - (cols - 1) * 8px) / cols;
-    property <int> count: has-pack ? LiveSend.packs[pack].items.length : 0;
     border-width: 0;
     background: transparent;
 
@@ -139,29 +148,50 @@ component EmoteGrid inherits Rectangle {
         }
     }
 
-    if LiveSend.emote-phase == 1 && has-pack: Flickable {
+    // 行距、列距 8 写在 Rust 的 `virtual_list::Config` 里（src/live_room/send.rs），
+    // 与这里算列数、列宽用的 8 是同一个数。
+    // 刻意不用 `if`：滚动位置要能从外面读写（见 `scroll-y`）；藏着时可见区报 0。
+    grid-view := Flickable {
+        visible: LiveSend.emote-phase == 1 && root.has-pack;
         x: 0;
         y: 0;
         width: root.width;
         height: root.height - 41px;
-        content-height: ceil(count / cols) * (cell-h + 8px) + 16px;
-        for e[i] in LiveSend.packs[pack].items: Rectangle {
-            x: 12px + mod(i, cols) * (col-w + 8px);
-            y: 12px + floor(i / cols) * (cell-h + 8px);
-            width: col-w;
-            height: cell-h;
-            border-radius: 6px;
-            background: cell-touch.has-hover ? Design.hover : transparent;
-            Image {
-                source: e.image;
-                width: min(parent.width - 12px, LiveSend.packs[pack].img-w);
-                height: min(parent.height - 12px, LiveSend.packs[pack].img-h);
-                image-fit: contain;
+        content-height: grid.height + 24px;
+        grid := SlotArea {
+            x: 12px;
+            y: 12px;
+            width: root.inner;
+            viewport: MediaAnimation.clip-area(grid-view.visible, grid-view.absolute-position.x, grid-view.absolute-position.y, grid-view.width, grid-view.height);
+            extent: LiveSend.emote-extent;
+            lanes: root.cols;
+            fixed-size: root.cell-h;
+            arrange(view, fresh) => {
+                return LiveSend.emote-arrange(view, fresh);
             }
+            moved(distance) => {
+                grid-view.content-y -= distance;
+            }
+            for e[i] in LiveSend.emote-slots: Rectangle {
+                property <SlotSpot> spot: LiveSend.emote-spots[i];
+                x: spot.cross;
+                y: spot.main;
+                width: spot.cross-size;
+                height: grid.fixed-size;
+                visible: spot.index >= 0;
+                border-radius: 6px;
+                background: cell-touch.has-hover ? Design.hover : transparent;
+                Image {
+                    source: e.image;
+                    width: min(parent.width - 12px, LiveSend.packs[pack].img-w);
+                    height: min(parent.height - 12px, LiveSend.packs[pack].img-h);
+                    image-fit: contain;
+                }
 
-            cell-touch := TouchArea {
-                clicked => {
-                    LiveSend.emote-pick(pack, i);
+                cell-touch := TouchArea {
+                    clicked => {
+                        LiveSend.emote-pick(pack, spot.index);
+                    }
                 }
             }
         }

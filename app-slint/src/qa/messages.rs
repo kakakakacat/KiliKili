@@ -1,11 +1,13 @@
 //! 使用真实页面和本地样例，避免发送私信或写入账号设置。
 #![allow(clippy::expect_used)]
+use crate::slots::SlotList;
 use crate::{
     AppWindow, ChatRow, Contact, FeedPhase, FollowCard, KeywordBlock, LikeRow, LikeUserRow,
     MsgFeed, MsgFeedRow, MsgLike, MsgSetting, MsgSettingRow, ReplyTextSpan, SessionCard,
     SessionMenuItem, SysMsgRow, Whisper, WhisperChat, WhisperSetting,
 };
 use slint::{ComponentHandle, ModelRc, VecModel, language::ColorScheme};
+use std::rc::Rc;
 use std::time::Duration;
 
 fn text(value: &str) -> ModelRc<ReplyTextSpan> {
@@ -13,6 +15,26 @@ fn text(value: &str) -> ModelRc<ReplyTextSpan> {
         text: value.into(),
         ..Default::default()
     }]))
+}
+
+/// 列表改成只摆可见区的槽位之后（#938），截图要把数据装进 `SlotList`、接上排版回调；
+/// 光给全部数据的模型，界面上一条也不摆。
+fn slots<T: Clone + 'static>(
+    app: &AppWindow,
+    config: virtual_list::Config,
+    kinds: usize,
+    kind_of: fn(&T) -> usize,
+    publish: fn(&AppWindow, crate::SlotExtent),
+    rows: Vec<T>,
+) -> Rc<SlotList<T>> {
+    let weak = app.as_weak();
+    let list = Rc::new(SlotList::new(config, kinds, kind_of, move |extent| {
+        if let Some(app) = weak.upgrade() {
+            publish(&app, extent);
+        }
+    }));
+    list.extend(rows);
+    list
 }
 
 fn populate(app: &AppWindow) {
@@ -61,8 +83,28 @@ fn populate(app: &AppWindow) {
             ..Default::default()
         })
         .collect::<Vec<_>>();
-    inbox.set_items(ModelRc::new(VecModel::from(items)));
-    inbox.set_sec_items(inbox.get_items());
+    let sessions = |publish: fn(&AppWindow, crate::SlotExtent)| {
+        slots(
+            app,
+            virtual_list::Config {
+                sizing: virtual_list::Sizing::Fixed(72.),
+                ..virtual_list::Config::measured(72., 216.)
+            },
+            1,
+            |_| 0,
+            publish,
+            items.clone(),
+        )
+    };
+    let main = sessions(|app, extent| app.global::<Whisper>().set_slot_extent(extent));
+    let sec = sessions(|app, extent| app.global::<Whisper>().set_sec_slot_extent(extent));
+    inbox.set_items(main.source());
+    inbox.set_slots(main.rows(0));
+    inbox.set_spots(main.spots(0));
+    inbox.set_sec_items(sec.source());
+    inbox.set_sec_slots(sec.rows(0));
+    inbox.set_sec_spots(sec.spots(0));
+    inbox.on_arrange(move |l, view, fresh| if l == 1 { &sec } else { &main }.arrange(&view, fresh));
     inbox.set_sec_phase(FeedPhase::Ready);
     inbox.set_sec_title("未关注人消息".into());
     let chat = app.global::<WhisperChat>();
@@ -70,78 +112,167 @@ fn populate(app: &AppWindow) {
     chat.set_name(names[0].into());
     chat.set_can_send(true);
     chat.set_phase(FeedPhase::Ready);
-    chat.set_items(ModelRc::new(VecModel::from(vec![
-        ChatRow {
-            time: "18:26".into(),
-            owner: true,
-            text: text("上次说的那条海边小路，终于找到啦。"),
-            ..Default::default()
+    let messages = slots(
+        app,
+        virtual_list::Config {
+            spacing: 12.,
+            ..virtual_list::Config::measured(80., 300.)
         },
-        ChatRow {
-            time: "18:30".into(),
-            text: text("是沿着电车轨道走的那条吗？"),
-            ..Default::default()
-        },
-        ChatRow {
-            time: "18:35".into(),
-            owner: true,
-            text: text("对！刚好赶上了最后一班车。"),
-            ..Default::default()
-        },
-        ChatRow {
-            time: "18:42".into(),
-            text: text("海边那段晚霞，拍得太好看了！"),
-            ..Default::default()
-        },
-    ])));
+        2,
+        |r: &ChatRow| usize::from(!(r.kind <= 2 || r.kind == 4)),
+        |app, extent| app.global::<WhisperChat>().set_slot_extent(extent),
+        vec![
+            ChatRow {
+                time: "18:26".into(),
+                owner: true,
+                text: text("上次说的那条海边小路，终于找到啦。"),
+                ..Default::default()
+            },
+            ChatRow {
+                time: "18:30".into(),
+                text: text("是沿着电车轨道走的那条吗？"),
+                ..Default::default()
+            },
+            ChatRow {
+                time: "18:35".into(),
+                owner: true,
+                text: text("对！刚好赶上了最后一班车。"),
+                ..Default::default()
+            },
+            ChatRow {
+                time: "18:42".into(),
+                text: text("海边那段晚霞，拍得太好看了！"),
+                ..Default::default()
+            },
+        ],
+    );
+    chat.set_items(messages.source());
+    chat.set_bubble_slots(messages.rows(0));
+    chat.set_bubble_spots(messages.spots(0));
+    chat.set_card_slots(messages.rows(1));
+    chat.set_card_spots(messages.spots(1));
+    let sized = messages.clone();
+    chat.on_arrange(move |view, fresh| messages.arrange(&view, fresh));
+    chat.on_sized(move |size, fresh| sized.sized(&size, fresh));
     let feed = app.global::<MsgFeed>();
     feed.set_reply_phase(FeedPhase::Ready);
     feed.set_at_phase(FeedPhase::Ready);
-    feed.set_reply_items(ModelRc::new(VecModel::from(vec![MsgFeedRow {
-        face: face.clone(),
-        title: text("阿澈 回复了我的评论"),
-        content: text("这个机位真的太美了，想去看看！"),
-        target: "我：傍晚六点的光刚刚好。".into(),
-        fresh: true,
-        has_content: true,
-        time: "今天 18:30".into(),
-        ..Default::default()
-    }])));
-    feed.set_at_items(ModelRc::new(VecModel::from(vec![MsgFeedRow {
-        face: face.clone(),
-        title: text("阿澈 在评论中 @了我"),
-        content: text("@一颗柚子 一起去看海吧！"),
-        fresh: true,
-        has_content: true,
-        time: "今天 18:30".into(),
-        ..Default::default()
-    }])));
+    let measured = virtual_list::Config::measured(110., 300.);
+    let replies = slots(
+        app,
+        measured,
+        1,
+        |_| 0,
+        |app, extent| app.global::<MsgFeed>().set_reply_slot_extent(extent),
+        vec![MsgFeedRow {
+            face: face.clone(),
+            title: text("阿澈 回复了我的评论"),
+            content: text("这个机位真的太美了，想去看看！"),
+            target: "我：傍晚六点的光刚刚好。".into(),
+            fresh: true,
+            has_content: true,
+            time: "今天 18:30".into(),
+            ..Default::default()
+        }],
+    );
+    let ats = slots(
+        app,
+        measured,
+        1,
+        |_| 0,
+        |app, extent| app.global::<MsgFeed>().set_at_slot_extent(extent),
+        vec![MsgFeedRow {
+            face: face.clone(),
+            title: text("阿澈 在评论中 @了我"),
+            content: text("@一颗柚子 一起去看海吧！"),
+            fresh: true,
+            has_content: true,
+            time: "今天 18:30".into(),
+            ..Default::default()
+        }],
+    );
+    feed.set_reply_items(replies.source());
+    feed.set_reply_slots(replies.rows(0));
+    feed.set_reply_spots(replies.spots(0));
+    feed.set_at_items(ats.source());
+    feed.set_at_slots(ats.rows(0));
+    feed.set_at_spots(ats.spots(0));
+    let feeds = [replies, ats];
+    let sized = feeds.clone();
+    feed.on_arrange(move |l, view, fresh| feeds[usize::from(l == 1)].arrange(&view, fresh));
+    feed.on_sized(move |l, size, fresh| sized[usize::from(l == 1)].sized(&size, fresh));
     let like = app.global::<MsgLike>();
     like.set_phase(FeedPhase::Ready);
-    like.set_items(ModelRc::new(VecModel::from(vec![LikeRow {
-        face0: face.clone(),
-        face1: face.clone(),
-        face_count: 2,
-        title: text("阿澈 等 12 人赞了我的视频"),
-        fresh: true,
-        subtitle: "海边慢车｜在日落前抵达".into(),
-        time: "今天 18:30".into(),
-        ..Default::default()
-    }])));
+    let likes = slots(
+        app,
+        virtual_list::Config::measured(100., 300.),
+        1,
+        |_| 0,
+        |app, extent| app.global::<MsgLike>().set_slot_extent(extent),
+        vec![LikeRow {
+            face0: face.clone(),
+            face1: face.clone(),
+            face_count: 2,
+            title: text("阿澈 等 12 人赞了我的视频"),
+            fresh: true,
+            subtitle: "海边慢车｜在日落前抵达".into(),
+            time: "今天 18:30".into(),
+            ..Default::default()
+        }],
+    );
     like.set_detail_phase(FeedPhase::Ready);
     like.set_detail_card("海边慢车｜在日落前抵达".into());
-    like.set_detail_items(ModelRc::new(VecModel::from(vec![LikeUserRow {
-        face: face.clone(),
-        name: "阿澈".into(),
-        time: "今天 18:30".into(),
-    }])));
+    let users = slots(
+        app,
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(69.),
+            ..virtual_list::Config::measured(69., 300.)
+        },
+        1,
+        |_| 0,
+        |app, extent| app.global::<MsgLike>().set_detail_slot_extent(extent),
+        vec![LikeUserRow {
+            face: face.clone(),
+            name: "阿澈".into(),
+            time: "今天 18:30".into(),
+        }],
+    );
     like.set_sys_phase(FeedPhase::Ready);
-    like.set_sys_items(ModelRc::new(VecModel::from(vec![SysMsgRow {
-        title: "视频审核通过".into(),
-        content: text("你投稿的视频已通过审核。"),
-        time: "今天 18:30".into(),
-        fresh: true,
-    }])));
+    let notices = slots(
+        app,
+        virtual_list::Config::measured(130., 300.),
+        1,
+        |_| 0,
+        |app, extent| app.global::<MsgLike>().set_sys_slot_extent(extent),
+        vec![SysMsgRow {
+            title: "视频审核通过".into(),
+            content: text("你投稿的视频已通过审核。"),
+            time: "今天 18:30".into(),
+            fresh: true,
+        }],
+    );
+    like.set_items(likes.source());
+    like.set_slots(likes.rows(0));
+    like.set_spots(likes.spots(0));
+    like.set_detail_items(users.source());
+    like.set_detail_slots(users.rows(0));
+    like.set_detail_spots(users.spots(0));
+    like.set_sys_items(notices.source());
+    like.set_sys_slots(notices.rows(0));
+    like.set_sys_spots(notices.spots(0));
+    {
+        let (likes, users, notices) = (likes.clone(), users.clone(), notices.clone());
+        like.on_arrange(move |l, view, fresh| match l {
+            1 => users.arrange(&view, fresh),
+            2 => notices.arrange(&view, fresh),
+            _ => likes.arrange(&view, fresh),
+        });
+    }
+    like.on_sized(move |l, size, fresh| match l {
+        1 => users.sized(&size, fresh),
+        2 => notices.sized(&size, fresh),
+        _ => likes.sized(&size, fresh),
+    });
     let setting = app.global::<WhisperSetting>();
     setting.set_user_phase(1);
     setting.set_ss_phase(1);

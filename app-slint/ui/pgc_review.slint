@@ -17,6 +17,8 @@ import { EmptyState, Footer } from "fav_page.slint";
 import { Tab } from "history_page.slint";
 import { IconButton } from "popular_page.slint";
 import { FadeIn } from "pop_in.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct PgcReviewRow {
     face: image,
@@ -47,7 +49,11 @@ export global PgcReview {
     // 「N条点评」；空串不画。
     in property <string> count-label;
     in property <string> sort-label;
+    // 当前标签的全部点评，界面只用长度；摆出来的是 `slots`（#938，做法见 virtual_list.slint）。
     in property <[PgcReviewRow]> rows;
+    in property <[PgcReviewRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -92,6 +98,8 @@ export global PgcReview {
     callback more();
     callback retry();
     callback refresh();
+    callback arrange(SlotView, bool) -> length;
+    callback sized(SlotSize, bool);
 }
 
 // 赞 / 踩按钮：图标 + 可选的数字。
@@ -470,6 +478,40 @@ component PostSheet inherits Rectangle {
     }
 }
 
+// 只摆可见区附近的几条。条目会被换上别的数据接着用，回调一律用 `spot.index`。
+export component ReviewSlots inherits SlotArea {
+    extent: PgcReview.slot-extent;
+    arrange(view, fresh) => {
+        return PgcReview.arrange(view, fresh);
+    }
+    for row[i] in PgcReview.slots: VerticalLayout {
+        property <SlotSpot> spot: PgcReview.spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        ReviewItem {
+            item: row;
+            index: spot.index;
+            long: PgcReview.long;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.outline.with-alpha(0.1);
+        }
+
+        init => {
+            PgcReview.sized(measured, true);
+        }
+        changed measured => {
+            PgcReview.sized(measured, false);
+        }
+    }
+}
+
 // 番剧点评（基线 `PgcReviewPage`）。
 export component PgcReviewPage inherits Rectangle {
     callback back();
@@ -574,16 +616,10 @@ export component PgcReviewPage inherits Rectangle {
                         x: (body.width - root.col-w) / 2;
                         width: root.col-w;
                         alignment: start;
-                        for r[i] in PgcReview.rows: VerticalLayout {
-                            ReviewItem {
-                                item: r;
-                                index: i;
-                                long: PgcReview.long;
-                            }
-
-                            Rectangle {
-                                height: 1px;
-                                background: Theme.outline.with-alpha(0.1);
+                        ReviewSlots {
+                            viewport: MediaAnimation.clip-area(root.visible && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                            moved(distance) => {
+                                list.content-y -= distance;
                             }
                         }
                         Footer {

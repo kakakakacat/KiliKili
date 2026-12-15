@@ -55,12 +55,13 @@ use bili_domain::im_list::{
 };
 use bili_domain::msg::MsgFeedUnread;
 use bili_domain::msg_nav;
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, DotItem, FeedPhase, FooterPhase, SessionCard, SessionMenuItem, Whisper};
 
 /// 消息页的页号（`app.slint` 的 `page`）。
@@ -100,7 +101,7 @@ pub fn badge_settings_changed() {
 struct List {
     page_type: i32,
     items: Vec<ImSession>,
-    cards: Rc<VecModel<SessionCard>>,
+    cards: Rc<SlotList<SessionCard>>,
     offsets: Vec<SessionOffset>,
     end: bool,
     phase: FeedPhase,
@@ -117,11 +118,11 @@ struct List {
 }
 
 impl List {
-    fn new(page_type: i32) -> Self {
+    fn new(page_type: i32, cards: Rc<SlotList<SessionCard>>) -> Self {
         Self {
             page_type,
             items: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards,
             offsets: Vec::new(),
             end: false,
             phase: FeedPhase::Loading,
@@ -141,11 +142,10 @@ impl List {
         let generation = self.generation + 1;
         let scroll_token = self.scroll_token.wrapping_add(1);
         let cards = self.cards.clone();
-        *self = Self::new(page_type);
+        *self = Self::new(page_type, cards);
         self.generation = generation;
         self.scroll_token = scroll_token;
-        cards.set_vec(Vec::new());
-        self.cards = cards;
+        self.cards.clear();
     }
 }
 
@@ -218,6 +218,21 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_menu_close(close_menu);
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    let cards = [
+        slot_list(app, |ui, extent| ui.set_slot_extent(extent)),
+        slot_list(app, |ui, extent| ui.set_sec_slot_extent(extent)),
+    ];
+    ui.set_items(cards[0].source());
+    ui.set_slots(cards[0].rows(0));
+    ui.set_spots(cards[0].spots(0));
+    ui.set_sec_items(cards[1].source());
+    ui.set_sec_slots(cards[1].rows(0));
+    ui.set_sec_spots(cards[1].spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let cards = cards.clone();
+        move |l, view, fresh| cards[list_index(l)].arrange(&view, fresh)
+    });
 
     detail::install(app, rt.clone(), covers.clone(), session.clone());
     setting::install(app, rt.clone(), covers.clone(), session.clone());
@@ -229,7 +244,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         rt,
         session,
         covers,
-        lists: [List::new(page_type::HOME), List::new(page_type::HOME)],
+        lists: cards.map(|cards| List::new(page_type::HOME, cards)),
         menu: None,
         confirm: None,
         badge: None,
@@ -240,6 +255,33 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     }));
     publish_login();
     check_badge(true);
+}
+
+/// 没量过的行先按多高占位；界面随即报来真实行高（`Inbox.row`，随字号档变）。
+const ROW_HEIGHT: f32 = 72.;
+
+/// 可见区上下各多摆多远，逻辑像素：约三行。
+const ROW_OVERSCAN: f32 = 216.;
+
+/// 一列会话的数据与槽位（#938）。每行一样高，只有一种条目。
+fn slot_list(
+    app: &AppWindow,
+    publish: fn(&Whisper, crate::SlotExtent),
+) -> Rc<SlotList<SessionCard>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(ROW_HEIGHT),
+            ..virtual_list::Config::measured(ROW_HEIGHT, ROW_OVERSCAN)
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                publish(&app.global::<Whisper>(), extent);
+            }
+        },
+    ))
 }
 
 fn list_index(l: i32) -> usize {
@@ -652,16 +694,15 @@ fn loaded(l: usize, generation: u64, fresh: bool, result: Result<ImSessionPage, 
             Ok(page) => {
                 if fresh {
                     list.items.clear();
-                    list.cards.set_vec(Vec::new());
+                    list.cards.clear();
                     // 基线 `customHandleResponse`：刷新时换「⋮」菜单与 outside 按钮。
                     list.dots = page.three_dot_items;
                     list.outside = page.outside_items;
                 }
                 let from = list.cards.row_count();
                 let (now, off) = clock();
-                for item in &page.sessions {
-                    list.cards.push(card(item, now, off));
-                }
+                list.cards
+                    .extend(page.sessions.iter().map(|item| card(item, now, off)));
                 list.items.extend(page.sessions);
                 list.offsets = page.offsets;
                 list.end = !page.has_more;
@@ -770,7 +811,7 @@ fn publish(s: &State, l: usize) {
     };
     let ui = app.global::<Whisper>();
     let list = &s.lists[l];
-    let items = ModelRc::from(list.cards.clone());
+    let items = list.cards.source();
     let error: SharedString = list.error.as_str().into();
     let footer_error: SharedString = list.footer_error.as_str().into();
     if l == 0 {
@@ -1316,7 +1357,7 @@ fn delete_list(l: usize) {
         Box::new(move |s| {
             let list = &mut s.lists[l];
             list.items.clear();
-            list.cards.set_vec(Vec::new());
+            list.cards.clear();
             list.end = true;
             list.footer = FooterPhase::Idle;
             list.phase = FeedPhase::Ready;

@@ -39,6 +39,10 @@ export struct PgcCard {
     meta: string,
     cover: image,
     cover-url: string,
+    // 点卡片进番剧详情播放页（#904，基线 `viewPgc(seasonId, epId)`）：推荐只有季
+    // id，时间表另带分集 id；没有为 0。
+    season-id: int,
+    ep-id: int,
 }
 
 export struct TimelineDayView {
@@ -78,6 +82,8 @@ export global PgcFeed {
     callback timeline-day(int, int);
     // 「推荐」右边的「查看更多」：打开索引页（#657）。
     callback open-index(int);
+    // 点卡片（季 id, 分集 id）：进番剧详情播放页（#904）。
+    callback open(int, int);
 }
 
 // 卡片尺寸，照 `PgcPage`：网格单列最宽 smallCardWidth × 0.6，封面 3:4，
@@ -111,7 +117,7 @@ component Badge inherits Rectangle {
 // 两档外观的做法与 CoverCard 相同（#346），见那边的注释。
 export component PgcCoverCard inherits Rectangle {
     in property <PgcCard> item;
-    // 点卡片（索引页用，#657）；首页的卡片不接。
+    // 点卡片（索引页用，#657）。
     callback clicked();
     in property <bool> skeleton;
     in property <bool> flat;
@@ -470,6 +476,9 @@ component Timeline inherits Rectangle {
                     width: root.card-w;
                     height: root.card-h;
                     item: ep;
+                    clicked => {
+                        PgcFeed.open(ep.season-id, ep.ep-id);
+                    }
                 }
             }
             // 选中的那天没有更新时（接口确实会给空的一天，未登录时今天常常
@@ -594,6 +603,9 @@ export component PgcPage inherits PullToRefresh {
             y: grid-top + floor(k / cols) * row-h;
             width: cell-w;
             height: cell-h;
+            clicked => {
+                PgcFeed.open(item.season-id, item.ep-id);
+            }
         }
 
         if tab.phase == FeedPhase.loading: Rectangle {

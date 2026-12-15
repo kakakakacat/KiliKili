@@ -14,7 +14,7 @@
 //!   成功且有已读位点就标记已读，失败只提示。回到消息页时刷新会话列表（基线
 //!   `onReturn`），未读随之清掉。
 //! - **会话设置**（#558）在 [`super::setting`]。
-//! - **还没迁移的去处**（点了提示）：看大图、番剧播放。直播卡
+//! - **还没迁移的去处**（点了提示）：看大图。番剧卡进番剧详情播放页（#904）。直播卡
 //!   进直播间（#566）。
 //! - **发送与消息菜单**（#557）在 [`send`]。
 //!
@@ -820,7 +820,8 @@ fn open_target(t: &MsgTarget) {
                 crate::article::open(bili_domain::article::ArticleKind::Read, id);
             }
         }
-        MsgTargetKind::Pgc => not_migrated("番剧播放"),
+        // 基线 `viewPgc(epId: content['id'])`（#904）。
+        MsgTargetKind::Pgc => crate::nav::open_pgc(None, t.num_id, None),
         MsgTargetKind::LiveRoom => {
             if let Some(room) = t.num_id {
                 crate::live_room::open_live_room(room);

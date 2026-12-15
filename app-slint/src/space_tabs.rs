@@ -965,19 +965,29 @@ fn open_fav(g: i32, i: i32) {
 /// 追番 / 课堂 / 小店第 `i` 项。
 fn clicked(i: i32) {
     let Ok(i) = usize::try_from(i) else { return };
-    let Some((kind, url)) = with_state(|s| {
+    let Some((kind, url, season)) = with_state(|s| {
         let list = current_ref(s)?;
         let url = match list.kind {
             Kind::Shop => list.shop.get(i)?.card_url.clone(),
             _ => None,
         };
-        Some((list.kind, url))
+        let season = match list.kind {
+            Kind::Bangumi => list
+                .pgc
+                .get(i)?
+                .param
+                .as_deref()
+                .and_then(|p| p.parse().ok()),
+            _ => None,
+        };
+        Some((list.kind, url, season))
     })
     .flatten() else {
         return;
     };
     match kind {
-        Kind::Bangumi => not_migrated("番剧播放"),
+        // 基线 `viewPgc(seasonId: item.param)`（#904）。
+        Kind::Bangumi => crate::nav::open_pgc(season, None, None),
         Kind::Cheese => not_migrated("课程播放"),
         Kind::Shop => open_url(url),
         Kind::Favorite => {}

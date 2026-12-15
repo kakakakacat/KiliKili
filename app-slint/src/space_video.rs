@@ -24,7 +24,7 @@
 //!   否则以它为游标重取（带上它本身），之后可「加载上一页」。
 //! - **播放全部 / 继续播放**：按 `space_play_all` 的参数交给 [`crate::play_all`]
 //!   （`type = 1`，`biz_id` 是 UP 主 mid）。
-//! - **点开一张**：普通视频进详情页；番剧 / 课堂还没迁移，先提示。长按存封面、
+//! - **点开一张**：普通视频进详情页；番剧进番剧详情播放页（#904），课堂还没迁移，先提示。长按存封面、
 //!   右下角菜单没有做。
 //!
 //! 调试：`KK_NAV=…:space=<mid>,…:space-tab=n,…:space-video-sub=n|space-video-sort|
@@ -1421,7 +1421,7 @@ fn play_all(target: Target) {
 }
 
 /// 点开第 `i` 张（基线 `VideoCardHMemberVideo._open`）：番剧 / 课堂按 `uri` 进
-/// 番剧页（还没迁移），其余要有 BV 号与 cid 才进详情页。
+/// 番剧页（#904；课堂还没迁移），其余要有 BV 号与 cid 才进详情页。
 fn clicked(target: Target, i: i32) {
     if target == Target::Tab {
         let group = with_state(|s| {
@@ -1446,9 +1446,16 @@ fn clicked(target: Target, i: i32) {
         return;
     };
     let pgc = item.is_pgc == Some(true) || item.is_pugv == Some(true);
-    if pgc && item.uri.as_ref().is_some_and(|u| !u.is_empty()) {
-        toast("「番剧播放」还没迁移到这个版本");
-        return;
+    // 基线 `viewPgcFromUri(uri, isPgc:)`（#904）：番剧进番剧页，课堂还没迁。
+    if pgc && let Some(uri) = item.uri.as_deref().filter(|u| !u.is_empty()) {
+        if item.is_pgc == Some(true) {
+            if crate::nav::open_pgc_uri(uri, None) {
+                return;
+            }
+        } else {
+            toast("「课堂」还没迁移到这个版本");
+            return;
+        }
     }
     if let (Some(bvid), Some(_)) = (item.bvid.as_deref(), item.cid) {
         crate::nav::open_video(bvid);

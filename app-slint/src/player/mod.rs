@@ -750,8 +750,8 @@ fn redraw(c: &Core) {
 /// 详情页摆出详情时登记的取流线索。只记最近一条：取流时 BV 号对得上才用。
 struct DetailHint {
     bvid: String,
-    /// 「这条 BV 其实是番剧 / 影视的哪一集」（#867，详情的 `redirect_url`）：
-    /// 取流时带上 `ep_id`，UGC 接口拒绝就改按 PGC 取。
+    /// 番剧 / 影视的分集 id（番剧详情播放页 #903 登记）。普通视频详情带
+    /// `redirect_url` 的，#904 起直接换成番剧页，不再从这里兜底（#867）。
     ep_id: Option<i64>,
     /// 详情的 `is_upower_exclusive`（#888）：试看时据此提示「充电专属」。
     upower_exclusive: Option<bool>,
@@ -759,13 +759,12 @@ struct DetailHint {
     season_id: Option<i64>,
 }
 
-/// 详情页登记这条 BV 的取流线索（番剧分集 #867、是否充电专属 #888）。
-/// 必须在开播之前调。
-pub fn note_detail(bvid: &str, ep_id: Option<i64>, upower_exclusive: Option<bool>) {
+/// 详情页登记这条 BV 的取流线索（是否充电专属 #888）。必须在开播之前调。
+pub fn note_detail(bvid: &str, upower_exclusive: Option<bool>) {
     with_core(|c| {
         c.detail_hint = Some(DetailHint {
             bvid: bvid.to_owned(),
-            ep_id,
+            ep_id: None,
             upower_exclusive,
             season_id: None,
         });

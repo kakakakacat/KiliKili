@@ -13,7 +13,7 @@
 //!   标签上的数），没字返回。
 //! - **视频**：每页 20 条；标签写「视频 <总数>」；空页或条数够了总数即到底
 //!   （总数缺省按 0）。首页失败或为空时同各列表页先自动重试（#376）。点开：
-//!   视频进详情页；番剧、课堂还没迁移，先提示。再点一次当前标签回到顶部。
+//!   视频进详情页；番剧进番剧详情播放页（#904），课堂还没迁移，先提示。再点一次当前标签回到顶部。
 //! - **动态**（#499）：取数、翻页与卡片在 [`crate::space_dyn`]；提交、清空、换人时
 //!   这里通知它，它把每页的总数写回标签（「动态 N」）。
 //!
@@ -517,7 +517,10 @@ fn clicked(i: i32) {
                 crate::nav::open_video(&b);
             }
         }
-        SpaceSearchOpen::Pgc => toast("番剧播放"),
+        // 基线 `viewPgcFromUri(redirectUrl)`（#904）。
+        SpaceSearchOpen::Pgc => {
+            crate::nav::open_pgc_uri(item.redirect_url.as_deref().unwrap_or_default(), None);
+        }
         SpaceSearchOpen::Pugv => toast("课堂"),
     }
 }

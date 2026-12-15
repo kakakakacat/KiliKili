@@ -1417,10 +1417,14 @@ fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
         return;
     }
     match target.kind {
-        // 番剧稿件（`try_pgc`）基线先按链接试番剧页，失败再进视频页；番剧页还没
-        // 迁，直接进视频页。
+        // 番剧稿件（`try_pgc`）基线先按链接试番剧页（#904），认不出再进视频页。
         DynOpenKind::Video => {
-            if let Some(bvid) = target.bvid {
+            let pgc = target.try_pgc
+                && target
+                    .url
+                    .as_deref()
+                    .is_some_and(|u| crate::nav::open_pgc_uri(u, None));
+            if !pgc && let Some(bvid) = target.bvid {
                 crate::nav::open_video(&bvid);
             }
         }
@@ -1448,7 +1452,8 @@ fn open_detail(t: i32, i: i32, orig: bool, force_detail: bool) {
                 crate::article::open(bili_domain::article::ArticleKind::Opus, &id);
             }
         }
-        DynOpenKind::PgcEp => toast("「番剧播放」还没迁移到这个版本"),
+        // 基线 `viewPgc(epId:)`（#904）。
+        DynOpenKind::PgcEp => crate::nav::open_pgc(None, target.ep_id, None),
         DynOpenKind::Pugv => toast("「课程」还没迁移到这个版本"),
         DynOpenKind::LiveRoom => {
             if let Some(room) = target.room_id {

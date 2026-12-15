@@ -98,6 +98,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             crate::match_info::open(cid);
         }
     });
+    ui.on_open_pgc(|season| {
+        if let Ok(id) = season.trim().parse::<i64>() {
+            crate::nav::open_pgc(Some(id), None, None);
+        }
+    });
     ui.on_open_live(|room| {
         if let Ok(room) = room.trim().parse::<i64>() {
             crate::live_room::open_live_room(room);
@@ -488,6 +493,8 @@ struct Row {
     room: String,
     /// 点击进比赛详情的比赛 id（#656）：只有综合页的赛事卡有。
     contest: String,
+    /// 点击进番剧详情播放页的季 id（#904）：只有番剧 / 影视结果有。
+    season: String,
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
@@ -584,6 +591,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
         }
         rows.push(match entry {
             SearchAllEntry::Esport(event) => Row {
+                season: String::new(),
                 contest: event.id.map(|id| id.to_string()).unwrap_or_default(),
                 title: event
                     .season
@@ -611,6 +619,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 room: String::new(),
             },
             SearchAllEntry::Activity(activity) => Row {
+                season: String::new(),
                 contest: String::new(),
                 title: activity.title.clone().unwrap_or_default(),
                 subtitle: activity.author.clone().unwrap_or_default(),
@@ -627,6 +636,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                     .unwrap_or_default(),
             },
             SearchAllEntry::User(user) => Row {
+                season: String::new(),
                 contest: String::new(),
                 title: user.uname.clone().unwrap_or_default(),
                 subtitle: user.usign.clone().unwrap_or_default(),
@@ -678,6 +688,7 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
     // 进直播间，缺房间号时什么也不做，不进视频页。
     let live = v.item_type.as_deref() == Some("live_room");
     Row {
+        season: String::new(),
         contest: String::new(),
         title: v.title.clone(),
         subtitle: v.owner.name.clone().unwrap_or_default(),
@@ -700,6 +711,8 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
 
 fn pgc_row(v: &SearchPgcItem) -> Row {
     Row {
+        // 基线 `viewPgc(seasonId: item.seasonId)`（#904）。
+        season: v.season_id.map(|id| id.to_string()).unwrap_or_default(),
         contest: String::new(),
         title: v.title.clone(),
         subtitle: v.index_show.clone().unwrap_or_default(),
@@ -714,6 +727,7 @@ fn pgc_row(v: &SearchPgcItem) -> Row {
 
 fn live_row(v: &SearchLiveItem) -> Row {
     Row {
+        season: String::new(),
         contest: String::new(),
         title: v.title.clone(),
         subtitle: v.uname.clone().unwrap_or_default(),
@@ -736,6 +750,7 @@ fn live_row(v: &SearchLiveItem) -> Row {
 
 fn user_row(v: &SearchUserItem) -> Row {
     Row {
+        season: String::new(),
         contest: String::new(),
         title: v.uname.clone().unwrap_or_default(),
         subtitle: v.usign.clone().unwrap_or_default(),
@@ -754,6 +769,7 @@ fn user_row(v: &SearchUserItem) -> Row {
 
 fn article_row(v: &SearchArticleItem) -> Row {
     Row {
+        season: String::new(),
         contest: String::new(),
         title: v.title.clone(),
         subtitle: v.category_name.clone().unwrap_or_default(),
@@ -813,6 +829,7 @@ fn finish(job: Job, result: Result<Fetched, LoadError>) {
                         bvid: r.bvid.into(),
                         mid: r.mid.into(),
                         room: r.room.into(),
+                        season: r.season.into(),
                         contest: r.contest.into(),
                     }
                 }));

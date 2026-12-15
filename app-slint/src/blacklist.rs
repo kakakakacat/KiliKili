@@ -40,10 +40,11 @@ use bili_domain::mine;
 use bili_domain::reply_filter::ReplyFilterSettings;
 use bili_domain::user_list::{BlackList, BlackListItem};
 use bili_domain::video_feed::FeedFilterSettings;
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
+use crate::follow::UserSlots;
 use crate::session::{Session, api};
 use crate::store::Store;
 use crate::{AppWindow, Blacklist, FeedPhase, FollowCard, FooterPhase};
@@ -161,7 +162,8 @@ struct State {
     store: Rc<Store>,
     tab: i32,
     items: Vec<BlackListItem>,
-    cards: Rc<VecModel<FollowCard>>,
+    /// 在线标签的行，界面只实例化可见区附近的几行（#938）。
+    cards: UserSlots,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -224,6 +226,11 @@ pub fn install(
     ui.on_prompt_cancel(close_prompt);
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    let cards = UserSlots::new();
+    ui.set_slots(cards.set());
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = cards.shared();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
 
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -233,7 +240,7 @@ pub fn install(
         store,
         tab: 0,
         items: Vec::new(),
-        cards: Rc::new(VecModel::default()),
+        cards,
         phase: FeedPhase::Loading,
         error: String::new(),
         footer: FooterPhase::Idle,
@@ -436,9 +443,7 @@ fn loaded(generation: u64, fresh: bool, result: Result<BlackList, DomainError>) 
                 }
                 let from = s.cards.row_count();
                 let offset = utc_offset();
-                for i in &page.list {
-                    s.cards.push(card(i, offset));
-                }
+                s.cards.extend(page.list.iter().map(|i| card(i, offset)));
                 // 取到的人并进本地集合（见模块文档）。
                 let mids: Vec<i64> = page.list.iter().filter_map(|i| i.mid).collect();
                 edit_local(s, |set| merge(set, mids));
@@ -475,7 +480,7 @@ fn publish(s: &State) {
         return;
     };
     let ui = app.global::<Blacklist>();
-    ui.set_items(ModelRc::from(s.cards.clone()));
+    ui.set_items(s.cards.source());
     ui.set_phase(s.phase);
     ui.set_refreshing(s.loading && s.footer != FooterPhase::Loading);
     ui.set_error(s.error.as_str().into());

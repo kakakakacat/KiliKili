@@ -7,6 +7,8 @@ import { ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { SubPageBar } from "popular_page.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 export struct DeviceRow {
     name: string,
@@ -24,6 +26,10 @@ export struct LogRow {
 
 export global UserLogs {
     in property <[DeviceRow]> devices;
+    // 设备与日志行的槽位（#938）：只摆可见区附近的几行；`devices` / `rows` 只用来数条数。
+    in property <[DeviceRow]> device-slots;
+    in property <[SlotSpot]> device-spots;
+    in property <SlotExtent> device-extent;
     in property <FeedPhase> device-phase: FeedPhase.loading;
     in property <string> device-error;
 
@@ -32,6 +38,9 @@ export global UserLogs {
     // 三列的宽度比例（基线的 Expanded.flex）。
     in property <[int]> flex: [1, 1, 1];
     in property <[LogRow]> rows;
+    in property <[LogRow]> row-slots;
+    in property <[SlotSpot]> row-spots;
+    in property <SlotExtent> row-extent;
     in property <FeedPhase> log-phase: FeedPhase.loading;
     in property <string> log-error;
 
@@ -40,6 +49,9 @@ export global UserLogs {
     // 打开第 n 种日志：0 登录记录、1 硬币记录、2 经验记录。
     callback open-log(int);
     callback refresh-log();
+    // 0 设备、1 日志行。
+    callback arrange(int, SlotView, bool) -> length;
+    callback sized(int, SlotSize, bool);
 }
 
 // 加载中 / 失败 / 空态（同 FeedGrid 的状态块）。
@@ -118,42 +130,65 @@ export component LoginDevicesPage inherits Rectangle {
                     list := VerticalLayout {
                         x: (parent.visible-width - parent.w) / 2;
                         width: parent.w;
-                        for d[i] in UserLogs.devices: VerticalLayout {
-                            if i > 0: Rectangle {
-                                height: 1px;
-                                background: root.divider;
+                        SlotArea {
+                            viewport: MediaAnimation.clip-area(root.visible, device-list.absolute-position.x, device-list.absolute-position.y, device-list.visible-width, device-list.visible-height);
+                            extent: UserLogs.device-extent;
+                            arrange(view, fresh) => {
+                                return UserLogs.arrange(0, view, fresh);
                             }
-                            // dense ListTile：左右 16，上下 8。
-                            HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 16px;
-                                padding-top: 8px;
-                                padding-bottom: 8px;
-                                spacing: 16px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 2px;
-                                    Text {
-                                        text: d.name;
-                                        font-size: 14px;
-                                        color: Theme.on-surface;
-                                        wrap: word-wrap;
+                            moved(distance) => {
+                                device-list.content-y -= distance;
+                            }
+                            for d[i] in UserLogs.device-slots: VerticalLayout {
+                                property <SlotSpot> spot: UserLogs.device-spots[i];
+                                property <SlotSize> measured: { index: spot.index, size: self.height };
+                                y: spot.main;
+                                width: parent.width;
+                                height: self.preferred-height;
+                                visible: spot.index >= 0;
+                                init => {
+                                    UserLogs.sized(0, measured, true);
+                                }
+                                changed measured => {
+                                    UserLogs.sized(0, measured, false);
+                                }
+                                // 行与行之间的分隔线（第一行上面没有）。槽位会换着摆，不用 `if`。
+                                Rectangle {
+                                    height: spot.index > 0 ? 1px : 0px;
+                                    background: root.divider;
+                                }
+                                // dense ListTile：左右 16，上下 8。
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+                                    spacing: 16px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text {
+                                            text: d.name;
+                                            font-size: 14px;
+                                            color: Theme.on-surface;
+                                            wrap: word-wrap;
+                                        }
+
+                                        Text {
+                                            text: d.detail;
+                                            font-size: 13px;
+                                            color: Theme.outline;
+                                            wrap: word-wrap;
+                                        }
                                     }
 
-                                    Text {
-                                        text: d.detail;
+                                    if d.current: Text {
+                                        text: "(本机)";
                                         font-size: 13px;
                                         color: Theme.outline;
-                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                        width: self.preferred-width;
                                     }
-                                }
-
-                                if d.current: Text {
-                                    text: "(本机)";
-                                    font-size: 13px;
-                                    color: Theme.outline;
-                                    vertical-alignment: center;
-                                    width: self.preferred-width;
                                 }
                             }
                         }
@@ -244,7 +279,7 @@ export component LogTablePage inherits Rectangle {
                 }
             }
 
-            if UserLogs.log-phase == FeedPhase.ready && UserLogs.rows.length > 0: ScrollView {
+            if UserLogs.log-phase == FeedPhase.ready && UserLogs.rows.length > 0: log-list := ScrollView {
                 x: 0;
                 y: 0;
                 width: body.width;
@@ -268,14 +303,36 @@ export component LogTablePage inherits Rectangle {
                         }
                     }
                     Rectangle { height: 1px; background: root.divider; }
-                    for r[i] in UserLogs.rows: VerticalLayout {
-                        if i > 0: Rectangle { height: 1px; background: root.divider; }
-                        LogLine {
-                            line: r;
-                            divider: root.divider;
+                    // 每行连着它下面那条分隔线一起摆，最后一行的就是表格的底边。
+                    SlotArea {
+                        viewport: MediaAnimation.clip-area(root.visible, log-list.absolute-position.x, log-list.absolute-position.y, log-list.visible-width, log-list.visible-height);
+                        extent: UserLogs.row-extent;
+                        arrange(view, fresh) => {
+                            return UserLogs.arrange(1, view, fresh);
+                        }
+                        moved(distance) => {
+                            log-list.content-y -= distance;
+                        }
+                        for r[i] in UserLogs.row-slots: VerticalLayout {
+                            property <SlotSpot> spot: UserLogs.row-spots[i];
+                            property <SlotSize> measured: { index: spot.index, size: self.height };
+                            y: spot.main;
+                            width: parent.width;
+                            height: self.preferred-height;
+                            visible: spot.index >= 0;
+                            init => {
+                                UserLogs.sized(1, measured, true);
+                            }
+                            changed measured => {
+                                UserLogs.sized(1, measured, false);
+                            }
+                            LogLine {
+                                line: r;
+                                divider: root.divider;
+                            }
+                            Rectangle { height: 1px; background: root.divider; }
                         }
                     }
-                    Rectangle { height: 1px; background: root.divider; }
                 }
             }
         }

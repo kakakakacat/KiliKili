@@ -20,6 +20,8 @@ import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 // 主播标签里的一行（基线 `LiveSearchUserItem`）。
 export struct LiveSearchUser {
@@ -52,6 +54,10 @@ export global LiveSearch {
 
     // 主播。
     in property <[LiveSearchUser]> users;
+    // 主播列表的槽位（#938）；`users` 只用来数条数。
+    in property <[LiveSearchUser]> user-slots;
+    in property <[SlotSpot]> user-spots;
+    in property <SlotExtent> user-extent;
     in property <FeedPhase> user-phase: FeedPhase.loading;
     in property <string> user-error;
     in property <FooterPhase> user-footer;
@@ -69,6 +75,7 @@ export global LiveSearch {
     // 参数是标签（0 正在直播、1 主播）。
     callback load-more(int);
     callback retry(int);
+    callback arrange-users(SlotView, bool) -> length;
 }
 
 // 主播一行（基线 `LiveSearchUserItem`：左 15、头像 42、间距 10）。
@@ -153,6 +160,8 @@ component UserGrid inherits PullToRefresh {
     in property <FooterPhase> footer;
     in property <string> footer-error;
     in property <int> scroll-token;
+    // 页面露着（#938）：藏起来时可见区报 0，列表保持原样。
+    in property <bool> active: true;
     callback tapped(int);
     callback load-more();
     callback retry();
@@ -217,19 +226,31 @@ component UserGrid inherits PullToRefresh {
                 root.retry();
             }
         }
-        if show-list: Rectangle {
+        // 只摆可见区附近的几格（#938），滑出去的格子换上新数据接着用。
+        if show-list: SlotArea {
             x: 0;
             y: 0;
             width: root.width;
-            height: rows * cell-h;
-            for item[i] in root.items: UserRow {
-                x: mod(i, root.cols) * root.cell-w;
-                y: floor(i / root.cols) * root.cell-h;
-                width: root.cell-w;
+            viewport: MediaAnimation.clip-area(root.active && root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: LiveSearch.user-extent;
+            lanes: root.cols;
+            fixed-size: root.cell-h;
+            arrange(view, fresh) => {
+                return LiveSearch.arrange-users(view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+            for item[i] in LiveSearch.user-slots: UserRow {
+                property <SlotSpot> spot: LiveSearch.user-spots[i];
+                x: spot.cross;
+                y: spot.main;
+                width: spot.cross-size;
                 height: root.cell-h;
+                visible: spot.index >= 0;
                 item: item;
                 clicked => {
-                    root.tapped(i);
+                    root.tapped(spot.index);
                 }
             }
         }
@@ -394,6 +415,7 @@ export component LiveSearchPage inherits Rectangle {
             }
 
             UserGrid {
+                active: root.visible;
                 x: 0;
                 y: tab-bar.height;
                 width: parent.width;

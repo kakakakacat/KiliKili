@@ -8,7 +8,8 @@ import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
-import { FollowCard, UserRow, UserGrid, TopBar } from "follow_page.slint";
+import { FollowCard, UserRow, UserGrid, UserSlots, UserSlotSet, TopBar } from "follow_page.slint";
+import { SlotView } from "virtual_list.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export global Blacklist {
@@ -18,6 +19,8 @@ export global Blacklist {
     in property <[string]> local-mids;
 
     in property <[FollowCard]> items;
+    // 在线黑名单的槽位（#938）；`items` 只用来数条数。
+    in property <UserSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -44,6 +47,7 @@ export global Blacklist {
     callback prompt-cancel();
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 本地集合里的一个 mid（基线 `SearchText`）：点去个人空间，长按 / 右键移除。
@@ -242,6 +246,7 @@ export component BlacklistPage inherits Rectangle {
             }
 
             grid := UserGrid {
+                active: root.visible;
                 available: true;
                 refreshing: Blacklist.refreshing;
                 refresh => { Blacklist.refresh(); }
@@ -262,16 +267,25 @@ export component BlacklistPage inherits Rectangle {
                 retry => {
                     Blacklist.retry();
                 }
-                for item[index] in Blacklist.items: UserRow {
-                    item: item;
-                    x: grid.cell-x(index);
-                    y: grid.cell-y(index);
-                    width: grid.cell-w;
-                    clicked => {
-                        Blacklist.clicked(index);
+                UserSlots {
+                    x: 0;
+                    y: 0;
+                    width: grid.width;
+                    viewport: grid.viewport;
+                    lanes: grid.cols;
+                    fixed-size: grid.cell-h;
+                    set: Blacklist.slots;
+                    arrange(view, fresh) => {
+                        return Blacklist.arrange(view, fresh);
                     }
-                    button => {
-                        Blacklist.remove(index);
+                    moved(distance) => {
+                        grid.shift(distance);
+                    }
+                    clicked(i) => {
+                        Blacklist.clicked(i);
+                    }
+                    button(i) => {
+                        Blacklist.remove(i);
                     }
                 }
             }

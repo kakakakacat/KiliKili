@@ -9,6 +9,8 @@ import { BottomSheet } from "bottom_sheet.slint";
 import { Spinner, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { PillButton } from "fav_panel.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 export struct DownloadRow {
     title: string,
@@ -44,6 +46,13 @@ export struct DownloadQuality {
 export global DownloadPanel {
     in property <bool> shown;
     in property <[DownloadRow]> rows;
+    // 槽位（#938）：只摆可见区附近的几行，分两池——一集 / 单 P 的大行、合集里各 P 的
+    // 小卡片。`rows` 只用来数条数。
+    in property <[DownloadRow]> item-slots;
+    in property <[SlotSpot]> item-spots;
+    in property <[DownloadRow]> part-slots;
+    in property <[SlotSpot]> part-spots;
+    in property <SlotExtent> slot-extent;
     in property <length> content-height;
     // 打开时把这一行滚到顶上（基线 `jumpToItem(alignment: 0)`）；-1 不动。
     in property <length> scroll-to: -1px;
@@ -68,6 +77,7 @@ export global DownloadPanel {
     callback cancel-all();
     callback view-cache();
     callback close();
+    callback arrange(SlotView, bool) -> length;
 }
 
 component Badge inherits Rectangle {
@@ -457,26 +467,42 @@ export component DownloadPanelLayer inherits BottomSheet {
             width: sheet.width;
             height: max(0px, sheet.height - head-h - foot-h);
             content-height: DownloadPanel.content-height + 100px;
-            for row[i] in DownloadPanel.rows: Rectangle {
-                y: row.y;
+            // 每行的位置与高度 Rust 早就算好（`row.y` / `row.h`），也照样量给了列表，
+            // 这里不用再报。
+            SlotArea {
+                x: 0;
+                y: 0;
                 width: sheet.width;
-                height: row.h;
-                if !row.part: ItemRow {
-                    width: parent.width;
-                    height: parent.height;
+                viewport: MediaAnimation.clip-area(DownloadPanel.shown, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                extent: DownloadPanel.slot-extent;
+                arrange(view, fresh) => {
+                    return DownloadPanel.arrange(view, fresh);
+                }
+                moved(distance) => {
+                    list.content-y -= distance;
+                }
+                for row[i] in DownloadPanel.item-slots: ItemRow {
+                    property <SlotSpot> spot: DownloadPanel.item-spots[i];
+                    y: spot.main;
+                    width: sheet.width;
+                    height: row.h;
+                    visible: spot.index >= 0;
                     entry: row;
                     clicked => {
                         menu = 0;
-                        DownloadPanel.tap(i);
+                        DownloadPanel.tap(spot.index);
                     }
                 }
-                if row.part: PartRow {
-                    width: parent.width;
-                    height: parent.height;
+                for row[i] in DownloadPanel.part-slots: PartRow {
+                    property <SlotSpot> spot: DownloadPanel.part-spots[i];
+                    y: spot.main;
+                    width: sheet.width;
+                    height: row.h;
+                    visible: spot.index >= 0;
                     entry: row;
                     clicked => {
                         menu = 0;
-                        DownloadPanel.tap(i);
+                        DownloadPanel.tap(spot.index);
                     }
                 }
             }

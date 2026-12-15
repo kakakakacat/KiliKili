@@ -17,6 +17,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 换成玻璃行卡。
 import { HeaderCollapse } from "scroll_header.slint";
 import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Design, Motion, Type } from "design.slint";
@@ -141,11 +142,16 @@ export global ArticleListFeed {
     in property <string> line1;
     in property <string> line2;
     in property <[SpaceHomeCard]> items;
+    // 篇目的槽位（#938）：只摆可见区附近的几行；`items` 只用来数条数。
+    in property <[SpaceHomeCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
 
     callback retry();
     callback open(int);
     callback open-author();
     callback browser();
+    callback arrange(SlotView, bool) -> length;
 }
 
 component Avatar inherits Rectangle {
@@ -979,25 +985,41 @@ export component ArticleListPage inherits Rectangle {
                         alignment: start;
                         Rectangle { height: header-content.preferred-height; }
 
-                        // 一篇一行：玻璃行卡（#840），行与行留 10 的缝。
-                        for item[i] in ArticleListFeed.items: HorizontalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
-                            padding-bottom: 10px;
-                            Rectangle {
-                                height: 98px;
-                                border-radius: 18px;
-                                background: Design.glass-surface;
-                                border-width: 1px;
-                                border-color: Design.glass-edge;
-                                clip: true;
-                                RowTile {
-                                    y: 4px;
-                                    height: parent.height - 8px;
-                                    item: item;
-                                    ratio: 1.6;
-                                    clicked => {
-                                        ArticleListFeed.open(i);
+                        // 一篇一行：玻璃行卡（#840），行与行留 10 的缝（算在行高 108 里，
+                        // 同 src/article.rs 的 `LIST_ROW_HEIGHT`）。只摆可见区附近的几行（#938）。
+                        SlotArea {
+                            viewport: MediaAnimation.clip-area(root.visible && sv.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+                            extent: ArticleListFeed.slot-extent;
+                            arrange(view, fresh) => {
+                                return ArticleListFeed.arrange(view, fresh);
+                            }
+                            moved(distance) => {
+                                sv.content-y -= distance;
+                            }
+                            for item[i] in ArticleListFeed.slots: HorizontalLayout {
+                                property <SlotSpot> spot: ArticleListFeed.spots[i];
+                                y: spot.main;
+                                width: parent.width;
+                                height: 108px;
+                                visible: spot.index >= 0;
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                padding-bottom: 10px;
+                                Rectangle {
+                                    height: 98px;
+                                    border-radius: 18px;
+                                    background: Design.glass-surface;
+                                    border-width: 1px;
+                                    border-color: Design.glass-edge;
+                                    clip: true;
+                                    RowTile {
+                                        y: 4px;
+                                        height: parent.height - 8px;
+                                        item: item;
+                                        ratio: 1.6;
+                                        clicked => {
+                                            ArticleListFeed.open(spot.index);
+                                        }
                                     }
                                 }
                             }

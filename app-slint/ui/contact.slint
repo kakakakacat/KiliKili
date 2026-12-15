@@ -7,12 +7,15 @@ import { Design } from "design.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Motion } from "design.slint";
-import { FollowCard, UserGrid, UserRow } from "follow_page.slint";
+import { FollowCard, UserGrid, UserSlots, UserSlotSet } from "follow_page.slint";
+import { SlotView } from "virtual_list.slint";
 
 export global Contact {
     in property <int> tab;
     // 0 我的关注（单列）。
     in property <[FollowCard]> follow-items;
+    // 两个标签各自的槽位（#938）；`*-items` 只用来数条数。
+    in property <UserSlotSet> follow-slots;
     in property <FeedPhase> follow-phase: FeedPhase.loading;
     in property <string> follow-error;
     in property <FooterPhase> follow-footer;
@@ -20,6 +23,7 @@ export global Contact {
     in property <int> follow-scroll-token;
     // 1 我的粉丝（网格）。
     in property <[FollowCard]> fans-items;
+    in property <UserSlotSet> fans-slots;
     in property <FeedPhase> fans-phase: FeedPhase.loading;
     in property <string> fans-error;
     in property <FooterPhase> fans-footer;
@@ -32,6 +36,8 @@ export global Contact {
     callback load-more(int);
     callback retry(int);
     callback search();
+    // （标签, 可见区, 刚建出来）。
+    callback arrange(int, SlotView, bool) -> length;
 }
 
 export component ContactPage inherits MessageCanvas {
@@ -86,6 +92,7 @@ export component ContactPage inherits MessageCanvas {
         MessageSurface {
             clip: true;
             follow-grid := UserGrid {
+                active: root.visible;
                 visible: Contact.tab == 0;
                 width: parent.width;
                 height: parent.height;
@@ -101,18 +108,28 @@ export component ContactPage inherits MessageCanvas {
                 retry => {
                     Contact.retry(0);
                 }
-                for item[index] in Contact.follow-items: UserRow {
-                    item: item;
-                    x: follow-grid.cell-x(index);
-                    y: follow-grid.cell-y(index);
-                    width: follow-grid.cell-w;
-                    clicked => {
-                        Contact.clicked(0, index);
+                UserSlots {
+                    x: 0;
+                    y: 0;
+                    width: follow-grid.width;
+                    viewport: follow-grid.viewport;
+                    lanes: follow-grid.cols;
+                    fixed-size: follow-grid.cell-h;
+                    set: Contact.follow-slots;
+                    arrange(view, fresh) => {
+                        return Contact.arrange(0, view, fresh);
+                    }
+                    moved(distance) => {
+                        follow-grid.shift(distance);
+                    }
+                    clicked(i) => {
+                        Contact.clicked(0, i);
                     }
                 }
             }
 
             fans-grid := UserGrid {
+                active: root.visible;
                 visible: Contact.tab == 1;
                 width: parent.width;
                 height: parent.height;
@@ -129,13 +146,22 @@ export component ContactPage inherits MessageCanvas {
                 retry => {
                     Contact.retry(1);
                 }
-                for item[index] in Contact.fans-items: UserRow {
-                    item: item;
-                    x: fans-grid.cell-x(index);
-                    y: fans-grid.cell-y(index);
-                    width: fans-grid.cell-w;
-                    clicked => {
-                        Contact.clicked(1, index);
+                UserSlots {
+                    x: 0;
+                    y: 0;
+                    width: fans-grid.width;
+                    viewport: fans-grid.viewport;
+                    lanes: fans-grid.cols;
+                    fixed-size: fans-grid.cell-h;
+                    set: Contact.fans-slots;
+                    arrange(view, fresh) => {
+                        return Contact.arrange(1, view, fresh);
+                    }
+                    moved(distance) => {
+                        fans-grid.shift(distance);
+                    }
+                    clicked(i) => {
+                        Contact.clicked(1, i);
                     }
                 }
             }

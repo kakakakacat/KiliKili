@@ -57,11 +57,16 @@ use bili_domain::user_list::{
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::Covers;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::store::Store;
-use crate::{AppWindow, Contact, Fans, FeedPhase, Follow, FollowCard, FollowSearch, FooterPhase};
+use crate::{
+    AppWindow, Contact, Fans, FeedPhase, Follow, FollowCard, FollowSearch, FooterPhase, SlotExtent,
+    SlotView, UserSlotSet,
+};
 
 mod contact;
 pub use contact::{CONTACT_PAGE, contact_left, open_contact};
@@ -78,9 +83,102 @@ const PAGE_SIZE: i64 = 20;
 /// 排序记在这个设置项里（基线 `FollowOrderType` 下标：0 最近关注、1 最常访问）。
 const KEY_ORDER: &str = bili_domain::settings::keys::FOLLOW_ORDER_TYPE;
 
+/// 一行用户的高（`UserRow` 的 66）。
+const ROW_HEIGHT: f32 = 66.0;
+/// 可见区上下各多摆多远（#938）。
+const ROW_OVERSCAN: f32 = 400.0;
+
+/// 一份用户列表的行（#938）：界面只实例化可见区附近的几行。关注页、关注搜索、粉丝、
+/// 通讯录与黑名单（[`crate::blacklist`]）共用；用法同 `VecModel`（经 `Deref`）。
+pub(crate) struct UserSlots {
+    list: Rc<SlotList<FollowCard>>,
+    /// 只有一项的总长：关注页切标签时连同数据整组换掉（`UserSlotSet.extent`）。
+    extent: Rc<VecModel<SlotExtent>>,
+}
+
+impl UserSlots {
+    pub(crate) fn new() -> Self {
+        let extent = Rc::new(VecModel::from(vec![SlotExtent::default()]));
+        let publish = extent.clone();
+        // 每份列表的 revision 错开一大截：关注页切标签换上另一份时 revision 必然变，
+        // `SlotArea` 才会重报可见区；否则那份列表还停在它上次的滚动位置上。
+        let salt = SALT.with(|n| {
+            let salt = n.get();
+            n.set(salt.wrapping_add(1 << 20));
+            salt
+        });
+        let list = Rc::new(SlotList::new(
+            Config {
+                sizing: Sizing::Fixed(ROW_HEIGHT),
+                lanes: 1,
+                spacing: 0.,
+                cross_spacing: 0.,
+                overscan: ROW_OVERSCAN,
+            },
+            1,
+            |_| 0,
+            move |e: SlotExtent| {
+                publish.set_row_data(
+                    0,
+                    SlotExtent {
+                        revision: e.revision.wrapping_add(salt),
+                        ..e
+                    },
+                );
+            },
+        ));
+        Self { list, extent }
+    }
+
+    /// 交给界面 `UserSlots.set` 的那一组。
+    pub(crate) fn set(&self) -> UserSlotSet {
+        UserSlotSet {
+            rows: self.list.rows(0),
+            spots: self.list.spots(0),
+            extent: self.extent.clone().into(),
+        }
+    }
+
+    /// 给 `arrange` 回调捕获的那一份（回调不经 `with_state`）。
+    pub(crate) fn shared(&self) -> Rc<SlotList<FollowCard>> {
+        self.list.clone()
+    }
+}
+
+impl std::ops::Deref for UserSlots {
+    type Target = SlotList<FollowCard>;
+    fn deref(&self) -> &Self::Target {
+        &self.list
+    }
+}
+
+thread_local! {
+    static SALT: std::cell::Cell<i32> = const { std::cell::Cell::new(1 << 20) };
+    /// 各页眼下摆的是哪一份列表，下标见 [`shown_index`]（#938）。`arrange` 从这里取，
+    /// 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    static SHOWN: RefCell<[Option<Rc<SlotList<FollowCard>>>; 5]> =
+        const { RefCell::new([None, None, None, None, None]) };
+}
+
+fn shown_index(which: Which) -> usize {
+    match which {
+        Which::Tab => 0,
+        Which::Search => 1,
+        Which::Fans => 2,
+        Which::Contact(0) => 3,
+        Which::Contact(_) => 4,
+    }
+}
+
+/// 界面报来可见区：交给那一页眼下摆的列表。
+fn arrange(which: Which, view: &SlotView, fresh: bool) -> f32 {
+    let list = SHOWN.with(|shown| shown.borrow()[shown_index(which)].clone());
+    list.map_or(0., |l| l.arrange(view, fresh))
+}
+
 struct List {
     items: Vec<FollowUser>,
-    cards: Rc<VecModel<FollowCard>>,
+    cards: UserSlots,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -98,7 +196,7 @@ impl List {
     fn new() -> Self {
         Self {
             items: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards: UserSlots::new(),
             phase: FeedPhase::Loading,
             error: String::new(),
             footer: FooterPhase::Idle,
@@ -167,9 +265,7 @@ impl List {
             self.cards.set_vec(Vec::new());
         }
         let from = self.cards.row_count();
-        for u in &list {
-            self.cards.push(card(u, show_button));
-        }
+        self.cards.extend(list.iter().map(|u| card(u, show_button)));
         self.items.extend(list);
         self.page += 1;
         from
@@ -325,6 +421,7 @@ pub fn install(
     ui.on_sheet_choose(sheet_choose);
     ui.on_sheet_close(close_sheet);
     ui.on_clicked(|i| open_space(Which::Tab, i));
+    ui.on_arrange(|view, fresh| arrange(Which::Tab, &view, fresh));
     let same_cards = Rc::new(VecModel::default());
     ui.set_same_items(ModelRc::from(same_cards.clone()));
     ui.on_same_clicked(same_clicked);
@@ -335,6 +432,7 @@ pub fn install(
     ui.on_load_more(|| load(Which::Search, false));
     ui.on_retry(|| retry(Which::Search));
     ui.on_clicked(search_clicked);
+    ui.on_arrange(|view, fresh| arrange(Which::Search, &view, fresh));
 
     let ui = app.global::<Fans>();
     ui.on_refresh(|| {
@@ -347,6 +445,7 @@ pub fn install(
     ui.on_remove(ask_remove);
     ui.on_confirm_accept(confirm_remove);
     ui.on_confirm_cancel(confirm_cancel);
+    ui.on_arrange(|view, fresh| arrange(Which::Fans, &view, fresh));
 
     contact::install(app);
 
@@ -1281,12 +1380,16 @@ fn publish(s: &State, which: Which) {
     let Some(list) = list_ref(s, slot(s, which)) else {
         return;
     };
-    let items = ModelRc::from(list.cards.clone());
+    let items = list.cards.source();
+    let slots = list.cards.set();
+    let shared = list.cards.shared();
+    SHOWN.with(|shown| shown.borrow_mut()[shown_index(which)] = Some(shared));
     match which {
         Which::Tab => {
             let ui = app.global::<Follow>();
             ui.set_refreshing(list.loading && list.footer != FooterPhase::Loading);
             ui.set_items(items);
+            ui.set_slots(slots);
             // 分组还在取：摆骨架。
             ui.set_phase(if s.tags_loading {
                 FeedPhase::Loading
@@ -1300,6 +1403,7 @@ fn publish(s: &State, which: Which) {
         Which::Search => {
             let ui = app.global::<FollowSearch>();
             ui.set_items(items);
+            ui.set_slots(slots);
             ui.set_searched(s.searched);
             ui.set_phase(list.phase);
             ui.set_error(list.error.as_str().into());
@@ -1310,6 +1414,7 @@ fn publish(s: &State, which: Which) {
             let ui = app.global::<Fans>();
             ui.set_refreshing(list.loading && list.footer != FooterPhase::Loading);
             ui.set_items(items);
+            ui.set_slots(slots);
             ui.set_phase(list.phase);
             ui.set_error(list.error.as_str().into());
             ui.set_footer(list.footer);
@@ -1318,6 +1423,7 @@ fn publish(s: &State, which: Which) {
         Which::Contact(0) => {
             let ui = app.global::<Contact>();
             ui.set_follow_items(items);
+            ui.set_follow_slots(slots);
             ui.set_follow_phase(list.phase);
             ui.set_follow_error(list.error.as_str().into());
             ui.set_follow_footer(list.footer);
@@ -1326,6 +1432,7 @@ fn publish(s: &State, which: Which) {
         Which::Contact(_) => {
             let ui = app.global::<Contact>();
             ui.set_fans_items(items);
+            ui.set_fans_slots(slots);
             ui.set_fans_phase(list.phase);
             ui.set_fans_error(list.error.as_str().into());
             ui.set_fans_footer(list.footer);

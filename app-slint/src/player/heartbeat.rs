@@ -4,8 +4,9 @@
 //! 什么时候发、`played_time` 填几在 `bili_domain::heartbeat`；这里只在播放器的
 //! 快照、拖动、换片 / 关闭时问它，要发就发。
 //!
-//! 范围：只给番剧 / 课程详情播放页登记过分集与季的那一集（`note_pgc`）开。基线普通视频
-//! 也走同一个心跳；是否一并打开等所有者在 #883 定（见 #917）。
+//! 范围：普通视频、番剧、课程都发（与基线一致；普通视频是所有者 12-15 在 #883 选的
+//! A）。番剧 / 课程按详情页登记的分集与季（`note_pgc`），其余按普通视频
+//! （`type=3`，只带 bvid 与 cid）。离线播放与直播不发。
 //!
 //! 心跳账号没登录、开了「暂停观看历史」或无痕时整个不发（基线 `enableHeart`）。
 //! 失败只进日志、不重试（ADR-013 上报类的例外：下一次马上就来）。
@@ -37,12 +38,30 @@ pub(super) struct PgcEpisode {
     pub pugv_aid: Option<i64>,
 }
 
-/// 开播（取流之前）：能发就备好这一集的参数，`cid` 等取流回来再补。
+/// 开播（取流之前）：能发就备好这一集的参数，`cid` 等取流回来再补。`ep` 为
+/// `None` 是普通视频（基线 `isUgc` 时 `epid` / `sid` / `sub_type` 都不带）。
 pub(super) fn arm(c: &Core, bvid: &str, ep: Option<&PgcEpisode>) -> Option<Armed> {
-    let ep = ep?;
     if !enabled(c) {
         return None;
     }
+    let Some(ep) = ep else {
+        return Some(Armed {
+            params: HeartBeatParams {
+                aid: None,
+                bvid: Some(bvid.to_owned()),
+                cid: 0,
+                epid: None,
+                season_id: None,
+                sub_type: None,
+                // 基线 `VideoType.ugc` 的编号。
+                video_type: 3,
+                played_time: 0,
+                is_pugv: false,
+            },
+            beat: HeartBeat::default(),
+            last_second: None,
+        });
+    };
     Some(Armed {
         params: HeartBeatParams {
             aid: ep.pugv_aid,
@@ -174,7 +193,8 @@ fn post(
         let req = video_write::heart_beat_request(&params);
         match video_write::send_write(&transport, &ctx, &req).await {
             Ok(()) => eprintln!(
-                "[heartbeat] ep{} cid={} played_time={progress}",
+                "[heartbeat] type={} ep{} cid={} played_time={progress}",
+                params.video_type,
                 params.epid.unwrap_or_default(),
                 params.cid
             ),

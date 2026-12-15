@@ -44,6 +44,7 @@ mod gl;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod gl_desktop;
 mod gl_sync;
+mod heartbeat;
 mod interp;
 #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
 mod layer;
@@ -189,6 +190,8 @@ struct Core {
     local: Option<LocalSource>,
     /// 详情页登记的这条 BV 的取流线索（#867 / #888），见 [`DetailHint`]。
     detail_hint: Option<DetailHint>,
+    /// 这一集的播放进度心跳（#917）；不发时为 `None`。
+    heart: Option<heartbeat::Armed>,
     /// 最近一次交给 [`start`] 的媒体，表面重建后重开用（#448）。
     opened: Option<MediaSource>,
     /// render context 随表面一起销毁过，下次建好后要重开 [`Self::opened`]：
@@ -485,6 +488,7 @@ pub fn install(
             shader_dir: None,
             local: None,
             detail_hint: None,
+            heart: None,
             filter_set: false,
             opened: None,
             reopen: false,
@@ -757,6 +761,8 @@ struct DetailHint {
     upower_exclusive: Option<bool>,
     /// 番剧详情播放页（#903）的季 id：有它就直接按 PGC 取流。
     season_id: Option<i64>,
+    /// 季类型（番剧 1、电影 2…），心跳的 `sub_type`（#917）。
+    kind: Option<i64>,
 }
 
 /// 详情页登记这条 BV 的取流线索（是否充电专属 #888）。必须在开播之前调。
@@ -767,19 +773,22 @@ pub fn note_detail(bvid: &str, upower_exclusive: Option<bool>) {
             ep_id: None,
             upower_exclusive,
             season_id: None,
+            kind: None,
         });
     });
 }
 
 /// 番剧详情播放页（#903）登记这一集：取流直接走 PGC（`/ogv/player/playview`，
-/// 基线 PGC 页的 `videoType == pgc`），带上分集与季 id。必须在开播之前调。
-pub fn note_pgc(bvid: &str, ep_id: i64, season_id: i64) {
+/// 基线 PGC 页的 `videoType == pgc`），带上分集与季 id；播放进度心跳（#917）也按
+/// 它发，`kind` 是季类型。必须在开播之前调。
+pub fn note_pgc(bvid: &str, ep_id: i64, season_id: i64, kind: Option<i64>) {
     with_core(|c| {
         c.detail_hint = Some(DetailHint {
             bvid: bvid.to_owned(),
             ep_id: Some(ep_id),
             upower_exclusive: None,
             season_id: Some(season_id),
+            kind,
         });
     });
 }
@@ -1140,7 +1149,19 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
             .map_or((None, None, None), |h| {
                 (h.ep_id, h.upower_exclusive, h.season_id)
             });
+        let pgc = c
+            .detail_hint
+            .as_ref()
+            .filter(|h| h.bvid == bvid)
+            .and_then(|h| {
+                Some(heartbeat::PgcEpisode {
+                    ep_id: h.ep_id?,
+                    season_id: h.season_id?,
+                    kind: h.kind,
+                })
+            });
         stop_playback(c);
+        c.heart = heartbeat::arm(c, &bvid, pgc.as_ref());
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
         c.progress_key = resume::account_key(c);
@@ -1200,6 +1221,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                     online_subtitle::open(&c.rt, c.session.clone(), bvid.clone(), fetched.cid);
                 }
                 c.playing_cid = fetched.cid;
+                heartbeat::set_cid(c, fetched.cid);
                 c.play_logged_in = fetched.play_logged_in;
                 // 「试看」角标（#882）与试看原因（#888），判定在
                 // `bili_domain::play_preview`。
@@ -1607,6 +1629,8 @@ pub fn logged_in() {
 }
 
 fn stop_playback(c: &mut Core) {
+    // 换片、关闭前补发一次心跳（基线 `VideoDetailController.makeHeartBeat`）。
+    heartbeat::disarm(c, c.last_state == PlaybackState::Ended);
     resume::save(c);
     c.progress_key = None;
     c.suggest_part = false;
@@ -1740,6 +1764,7 @@ fn seek_now(c: &mut Core, position_ms: u64) {
         p.set_position_text(clock(position_ms).into());
     }
     c.gate.bump();
+    heartbeat::on_seek(c, position_ms);
     crate::danmaku::seeked();
     dispatch(c, PlayerCommand::Seek { position_ms });
 }
@@ -2317,11 +2342,25 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             } else if s.state == PlaybackState::Ended {
                 if !c.ended_notified {
                     c.ended_notified = true;
+                    heartbeat::on_completed(c);
                     resume::save(c);
                     slint::Timer::single_shot(std::time::Duration::ZERO, crate::play_all::on_ended);
                 }
             } else if s.state != PlaybackState::Idle {
                 c.ended_notified = false;
+            }
+            if !c.live {
+                let both = |st: PlaybackState| {
+                    matches!(st, PlaybackState::Playing | PlaybackState::Paused)
+                };
+                let toggled = both(c.last_state) && both(s.state) && c.last_state != s.state;
+                heartbeat::on_snapshot(
+                    c,
+                    s.position_ms,
+                    s.state == PlaybackState::Playing,
+                    s.state == PlaybackState::Paused,
+                    toggled,
+                );
             }
             // 「已播放结束」（#864）：离开「已播完」就忘掉上一次的去向。
             c.last_state = s.state;

@@ -585,7 +585,7 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         Some((
             counts,
             ep,
-            season_id,
+            (season_id, detail.kind),
             detail.up.as_ref().and_then(|u| u.mid).unwrap_or(0),
             detail
                 .stat
@@ -599,7 +599,8 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         ))
     })
     .flatten();
-    let Some((counts, ep, season_id, up_mid, reply_count, (bvid, cid), start, reply_tab)) = job
+    let Some((counts, ep, (season_id, kind), up_mid, reply_count, (bvid, cid), start, reply_tab)) =
+        job
     else {
         return;
     };
@@ -630,7 +631,7 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
     }
     if start && let Some(ep_id) = ep.ep_id {
         eprintln!("[pgc] 开播 ss{season_id} ep{ep_id} {bvid} cid={cid} 起播 {start_ms:?}ms");
-        crate::player::note_pgc(&bvid, ep_id, season_id);
+        crate::player::note_pgc(&bvid, ep_id, season_id, kind);
         crate::player::play_at(&bvid, cid, start_ms, false);
     }
     crate::episodes::schedule();

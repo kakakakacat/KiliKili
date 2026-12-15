@@ -22,6 +22,9 @@ import { Badge, Tab } from "history_page.slint";
 import { SubGrid } from "sub_page.slint";
 import { TopBar } from "follow_page.slint";
 import { SpacePostsBody, SpacePosts } from "space_posts.slint";
+import { MediaAnimation, MediaViewport } from "media_image.slint";
+import { SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { CoverSlots } from "space_slots.slint";
 
 // 一张投稿卡（基线 `VideoCardHMemberVideo`）。文案都由 Rust 写好。
 export struct SpaceVideoCard {
@@ -54,7 +57,12 @@ export global SpaceVideo {
     in property <bool> supported;
     // 当前是「全部合集/列表」：`items` 是合集 / 列表卡，顶部那一行不画。
     in property <bool> groups;
+    // 全部卡片。只用来看有几张；摆出来的是下面的槽位（#938）。
     in property <[SpaceVideoCard]> items;
+    // 槽位：可见区里的那几张、各自的位置、整个网格的长度（ui/virtual_list.slint）。
+    in property <[SpaceVideoCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含刷新）；「加载上一页」看 `prev-loading`。
     in property <bool> refreshing;
@@ -72,9 +80,11 @@ export global SpaceVideo {
     // 列表顶部「加载上一页」；`prev-loading` 时写「加载中…」。
     in property <bool> prev-shown;
     in property <bool> prev-loading;
-    // 每加一要滚到第 `jump-index` 张（-1 = 列表开头）。
+    // 每加一要滚到第 `jump-index` 张（-1 = 列表开头）。`jump-y` 是那一张所在行的顶边
+    // 在网格里的位置，由 Rust 按虚拟化核心的排法算（`SlotList::placement`）。
     in property <int> jump-token;
     in property <int> jump-index: -1;
+    in property <length> jump-y;
 
     callback select-sub(int);
     callback sort();
@@ -84,6 +94,8 @@ export global SpaceVideo {
     callback retry();
     callback locate();
     callback load-prev();
+    // 网格的可见区（槽位怎么摆），见 virtual_list.slint。
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 一张卡。
@@ -295,9 +307,15 @@ component ListHeader inherits Rectangle {
 }
 
 // 投稿标签的内容。高度由宽度与条数算出来（`body-h`），不靠布局推；
-// `item-y(i)` 给使用处滚到第 i 张（-1 = 列表开头）。
+// `jump-y()` 给使用处滚到 `SpaceVideo.jump-index` 那张（-1 = 列表开头）。
+//
+// 网格虚拟化（#938）：自己不滚，和空间页的资料卡、标签栏共用外层滚动区。
 export component SpaceVideoBody inherits Rectangle {
     in property <length> w;
+    // 外层滚动区露出来的那一块（`MediaAnimation.clip-area`）。
+    in property <MediaViewport> viewport;
+    // 网格换列数后看着的那一行挪了这么多，外层要跟着挪（`content-y -= distance`）。
+    callback moved(length);
 
     m := GridMetrics {
         w: root.w;
@@ -314,11 +332,11 @@ export component SpaceVideoBody inherits Rectangle {
     out property <length> body-h: SpacePosts.active ? tabs-h + posts.body-h
         : show-list ? list-y + grid-h + 48px + 100px : tabs-h + 280px;
 
-    pure public function item-y(i: int) -> length {
-        if i < 0 {
+    pure public function jump-y() -> length {
+        if SpaceVideo.jump-index < 0 {
             return tabs-h;
         }
-        return list-y + floor(i / m.cols) * row-h;
+        return list-y + SpaceVideo.jump-y;
     }
 
     if SpaceVideo.subs.length > 1: Rectangle {
@@ -351,6 +369,10 @@ export component SpaceVideoBody inherits Rectangle {
         height: self.body-h;
         w: root.w;
         visible: SpacePosts.active;
+        viewport: MediaAnimation.clip-area(SpacePosts.active, root.viewport.x, root.viewport.y, root.viewport.width, root.viewport.height);
+        moved(distance) => {
+            root.moved(distance);
+        }
     }
 
     if !SpaceVideo.supported && !SpacePosts.active: Text {
@@ -440,23 +462,42 @@ export component SpaceVideoBody inherits Rectangle {
         }
     }
 
+    // 网格（#938 虚拟化）。刻意不包在 `if show-list` 里：定位（`jump-y`）要用核心按
+    // 列数排出的位置，列数是这个占位报过去的；包在 `if` 里的话，第一次定位与首屏卡片
+    // 同一轮到达，那时占位还没建出来、核心还不知道列数。不显示时只是藏起来。
+    grid := CoverSlots {
+        w: root.w;
+        x: self.pad;
+        y: list-y + self.top;
+        visible: show-list;
+        viewport: root.viewport;
+        extent: SpaceVideo.slot-extent;
+        arrange(view, fresh) => {
+            return SpaceVideo.arrange(view, fresh);
+        }
+        moved(distance) => {
+            root.moved(distance);
+        }
+        for c[i] in SpaceVideo.slots: VideoTile {
+            property <SlotSpot> spot: SpaceVideo.spots[i];
+            x: spot.cross + grid.margin;
+            y: spot.main;
+            width: grid.cell-w;
+            height: grid.cell-h;
+            visible: spot.index >= 0;
+            item: c;
+            flat: grid.flat;
+            clicked => {
+                SpaceVideo.clicked(spot.index);
+            }
+        }
+    }
+
     if show-list: Rectangle {
         x: 0;
         y: list-y;
         width: root.w;
         height: grid-h + 48px;
-        for c[i] in SpaceVideo.items: VideoTile {
-            x: m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin;
-            y: m.top + floor(i / m.cols) * row-h;
-            width: m.cell-w - 2 * m.margin;
-            height: m.cell-h - 2 * m.margin;
-            item: c;
-            flat: m.flat;
-            clicked => {
-                SpaceVideo.clicked(i);
-            }
-        }
-
         Footer {
             x: 0;
             y: grid-h;
@@ -501,7 +542,11 @@ export component LocateButton inherits Rectangle {
 // `Target::Detail`）。
 export global SpaceSeason {
     in property <string> title;
+    // 全部卡片，只用来看有几张；摆出来的是槽位（#938，同 `SpaceVideo`）。
     in property <[SpaceVideoCard]> items;
+    in property <[SpaceVideoCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含已有卡片时的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -520,6 +565,7 @@ export global SpaceSeason {
     callback load-more();
     callback retry();
     callback refresh();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export component SpaceSeasonPage inherits Rectangle {
@@ -564,15 +610,29 @@ export component SpaceSeasonPage inherits Rectangle {
             retry => {
                 SpaceSeason.retry();
             }
-            for c[i] in SpaceSeason.items: VideoTile {
-                item: c;
-                flat: grid.flat;
-                x: grid.cell-x(i);
-                y: grid.cell-y(i);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    SpaceSeason.clicked(i);
+            // 网格虚拟化（#938）。`SubGrid` 的滚动区铺满它自己，可见区就取它的方框；
+            // 滚动位置在 `SubGrid` 里面够不着，换列数后不跟着挪（同改之前）。
+            slots := CoverSlots {
+                w: grid.width;
+                x: self.pad;
+                y: self.top;
+                viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.width, grid.height);
+                extent: SpaceSeason.slot-extent;
+                arrange(view, fresh) => {
+                    return SpaceSeason.arrange(view, fresh);
+                }
+                for c[i] in SpaceSeason.slots: VideoTile {
+                    property <SlotSpot> spot: SpaceSeason.spots[i];
+                    x: spot.cross + slots.margin;
+                    y: spot.main;
+                    width: slots.cell-w;
+                    height: slots.cell-h;
+                    visible: spot.index >= 0;
+                    item: c;
+                    flat: slots.flat;
+                    clicked => {
+                        SpaceSeason.clicked(spot.index);
+                    }
                 }
             }
         }

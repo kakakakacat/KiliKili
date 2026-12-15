@@ -35,6 +35,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, GuardRow, SpaceGuard, SpaceUpower, UpowerRow};
 
 /// 充电排行页的页号（`app.slint` 的 `page`）。
@@ -72,7 +73,8 @@ struct Upower {
     tabs: Vec<UpowerTab>,
     labels: Vec<String>,
     current: usize,
-    rows: Rc<VecModel<UpowerRow>>,
+    /// 排行（#938 虚拟化，见 [`crate::space::grid_slots`]）。
+    rows: Rc<SlotList<UpowerRow>>,
     scroll_token: i32,
 }
 
@@ -80,8 +82,10 @@ struct Guard {
     mid: i64,
     tops: Vec<GuardItem>,
     items: Vec<GuardItem>,
+    /// 前三名那一排，条数固定，没虚拟化。
     top_rows: Rc<VecModel<GuardRow>>,
-    rows: Rc<VecModel<GuardRow>>,
+    /// 其余舰长（#938 虚拟化，见 [`crate::space::grid_slots`]）。
+    rows: Rc<SlotList<GuardRow>>,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -113,9 +117,21 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let up_rows = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let up_rows = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceUpower>().set_slot_extent(extent);
+        }
+    });
     let ui = app.global::<SpaceUpower>();
-    ui.set_items(ModelRc::from(up_rows.clone()));
+    ui.set_items(up_rows.source());
+    ui.set_slots(up_rows.rows(0));
+    ui.set_spots(up_rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let rows = up_rows.clone();
+        move |view, fresh| rows.arrange(&view, fresh)
+    });
     ui.on_refresh(|| upower_load(true));
     ui.on_retry(|| upower_load(true));
     ui.on_select_tab(|i| upower_select(usize::try_from(i).unwrap_or(0)));
@@ -123,10 +139,21 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_charge(upower_charge);
 
     let top_rows = Rc::new(VecModel::default());
-    let guard_rows = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let guard_rows = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceGuard>().set_slot_extent(extent);
+        }
+    });
     let ui = app.global::<SpaceGuard>();
     ui.set_tops(ModelRc::from(top_rows.clone()));
-    ui.set_items(ModelRc::from(guard_rows.clone()));
+    ui.set_items(guard_rows.source());
+    ui.set_slots(guard_rows.rows(0));
+    ui.set_spots(guard_rows.spots(0));
+    ui.on_arrange({
+        let rows = guard_rows.clone();
+        move |view, fresh| rows.arrange(&view, fresh)
+    });
     ui.on_refresh(|| guard_load(true));
     ui.on_load_more(|| guard_load(false));
     ui.on_retry(guard_retry);
@@ -586,9 +613,7 @@ fn guard_loaded(generation: u64, fresh: bool, result: Result<MemberGuardPage, Lo
                     g.rows.set_vec(Vec::new());
                 }
                 let from = g.rows.row_count();
-                for item in &p.items {
-                    g.rows.push(guard_row(item));
-                }
+                g.rows.extend(p.items.iter().map(guard_row));
                 g.items.extend(p.items);
                 g.end = end;
                 g.page += 1;
@@ -614,15 +639,27 @@ fn guard_loaded(generation: u64, fresh: bool, result: Result<MemberGuardPage, Lo
     });
 }
 
+/// 前三名或列表的第 `row` 行。
+fn guard_row_at(s: &State, top: bool, row: usize) -> Option<GuardRow> {
+    if top {
+        s.guard.top_rows.row_data(row)
+    } else {
+        s.guard.rows.row_data(row)
+    }
+}
+
+fn guard_set_row(s: &State, top: bool, row: usize, r: GuardRow) {
+    if top {
+        s.guard.top_rows.set_row_data(row, r);
+    } else {
+        s.guard.rows.set_row_data(row, r);
+    }
+}
+
 /// 取 `top`（前三名）或列表第 `from..to` 行的头像与头像框。
 fn guard_images(s: &State, top: bool, from: usize, to: usize) {
-    let model = if top {
-        &s.guard.top_rows
-    } else {
-        &s.guard.rows
-    };
     for row in from..to {
-        let Some(r) = model.row_data(row) else {
+        let Some(r) = guard_row_at(s, top, row) else {
             continue;
         };
         for pendant in [false, true] {
@@ -632,12 +669,7 @@ fn guard_images(s: &State, top: bool, from: usize, to: usize) {
                 r.face_url.to_string()
             };
             fetch_image(s, url, move |s, url, image| {
-                let model = if top {
-                    &s.guard.top_rows
-                } else {
-                    &s.guard.rows
-                };
-                let Some(mut r) = model.row_data(row) else {
+                let Some(mut r) = guard_row_at(s, top, row) else {
                     return;
                 };
                 if pendant && r.pendant_url.as_str() == url {
@@ -647,7 +679,7 @@ fn guard_images(s: &State, top: bool, from: usize, to: usize) {
                 } else {
                     return;
                 }
-                model.set_row_data(row, r);
+                guard_set_row(s, top, row, r);
             });
         }
     }

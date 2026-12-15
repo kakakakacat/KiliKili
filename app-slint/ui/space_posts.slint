@@ -13,6 +13,8 @@ import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Footer, EmptyState } from "fav_page.slint";
 import { RowTile, SpaceHomeCard } from "space_home.slint";
 import { FadeIn } from "pop_in.slint";
+import { MediaViewport } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 一张图文卡（基线 `SpaceOpusItemGrpc`）。位置与各段高度由 Rust 按宽度算好。
 export struct SpaceOpusCard {
@@ -53,8 +55,12 @@ export global SpacePosts {
     in property <string> footer-error;
     // 条数（空间页据此在首屏填不满时再判一次到底）。
     in property <int> count;
-    // 专栏 / 音频 / 漫画的卡片与封面宽高比。
+    // 专栏 / 音频 / 漫画的卡片与封面宽高比。`rows` 是全部卡片，只用来看有几张；摆出来
+    // 的是槽位（#938，见 ui/virtual_list.slint）。
     in property <[SpaceHomeCard]> rows;
+    in property <[SpaceHomeCard]> row-slots;
+    in property <[SlotSpot]> row-spots;
+    in property <SlotExtent> row-extent;
     in property <float> ratio: 1.6;
     // 音频「共N首」。
     in property <string> header-text;
@@ -80,6 +86,8 @@ export global SpacePosts {
     callback play-all();
     callback load-more();
     callback retry();
+    // 专栏 / 音频 / 漫画网格的可见区。
+    callback arrange-rows(SlotView, bool) -> length;
 }
 
 // 点赞数（基线 `StatWidget(type: like)`）。
@@ -298,9 +306,13 @@ component AudioHeader inherits Rectangle {
     }
 }
 
-// 四个标签的内容。高度由宽度与条数算出来（`body-h`），不靠布局推。
+// 四个标签的内容。高度由宽度与条数算出来（`body-h`），不靠布局推。自己不滚，和空间页
+// 的资料卡、标签栏共用外层滚动区。
 export component SpacePostsBody inherits Rectangle {
     in property <length> w;
+    // 外层滚动区露出来的那一块；网格换列数后看着的那一行挪了多少（#938）。
+    in property <MediaViewport> viewport;
+    callback moved(length);
 
     init => {
         SpacePosts.relayout(root.w);
@@ -386,21 +398,32 @@ export component SpacePostsBody inherits Rectangle {
         }
     }
 
-    // 专栏 / 音频 / 漫画。
-    if ready && !is-opus: Rectangle {
+    // 专栏 / 音频 / 漫画（#938 虚拟化）。行距是定值，算进格高里。
+    if ready && !is-opus: SlotArea {
         x: 0;
         y: row-top;
         width: root.w;
-        height: rows-h - row-top;
-        for c[i] in SpacePosts.rows: RowTile {
-            x: mod(i, row-cols) * row-cell-w;
-            y: floor(i / row-cols) * (row-cell-h + row-gap);
-            width: row-cell-w;
+        lanes: row-cols;
+        fixed-size: row-cell-h + row-gap;
+        viewport: root.viewport;
+        extent: SpacePosts.row-extent;
+        arrange(view, fresh) => {
+            return SpacePosts.arrange-rows(view, fresh);
+        }
+        moved(distance) => {
+            root.moved(distance);
+        }
+        for c[i] in SpacePosts.row-slots: RowTile {
+            property <SlotSpot> spot: SpacePosts.row-spots[i];
+            x: spot.cross;
+            y: spot.main;
+            width: spot.cross-size;
             height: row-cell-h;
+            visible: spot.index >= 0;
             item: c;
             ratio: SpacePosts.ratio;
             clicked => {
-                SpacePosts.clicked(i);
+                SpacePosts.clicked(spot.index);
             }
         }
     }

@@ -3,6 +3,7 @@
 #![allow(clippy::expect_used)]
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -58,6 +59,8 @@ struct Page {
     app: SlotsTest,
     list: Rc<slots::SlotList<ReplyRow>>,
     replied: Rc<RefCell<Vec<(i32, i32)>>>,
+    /// 界面报来的实测高度，按第几条记。
+    heights: Rc<RefCell<HashMap<usize, f32>>>,
 }
 
 /// 正文高度由 `text` 的字数决定；每隔几条带一张图，图在 `if` 里，比条目晚一步建出来。
@@ -85,8 +88,8 @@ fn advance() {
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
 }
 
+/// 先在测试里调一次 `init_no_event_loop`：一个线程只能初始化一次，而有的测试要开两页。
 fn page(count: usize) -> Page {
-    i_slint_backend_testing::init_no_event_loop();
     let app = SlotsTest::new().expect("创建测试窗口");
     let weak = app.as_weak();
     let list = Rc::new(slots::SlotList::new(
@@ -116,7 +119,14 @@ fn page(count: usize) -> Page {
     let l = list.clone();
     ui.on_arrange(move |_, view, fresh| l.arrange(&view, fresh));
     let l = list.clone();
-    ui.on_sized(move |_, sized, fresh| l.sized(&sized, fresh));
+    let heights = Rc::new(RefCell::new(HashMap::new()));
+    let seen = heights.clone();
+    ui.on_sized(move |_, sized, fresh| {
+        if let Ok(index) = usize::try_from(sized.index) {
+            seen.borrow_mut().insert(index, sized.size);
+        }
+        l.sized(&sized, fresh);
+    });
     let replied = Rc::new(RefCell::new(Vec::new()));
     let out = replied.clone();
     app.global::<ReplyWrite>()
@@ -127,7 +137,12 @@ fn page(count: usize) -> Page {
         list.push(row(id));
     }
     advance();
-    Page { app, list, replied }
+    Page {
+        app,
+        list,
+        replied,
+        heights,
+    }
 }
 
 impl Page {
@@ -158,8 +173,23 @@ impl Page {
         let top = HEADER + self.app.get_scroll();
         let count = self.list.row_count();
         let (first, last) = (spots[0], spots[spots.len() - 1]);
-        assert!(first.0 == 0 || top + first.1 <= 0., "顶上露白");
-        assert!(last.0 + 1 == count || top + last.1 >= 600., "底下露白");
+        let heights = self.heights.borrow().clone();
+        assert!(
+            first.0 == 0 || top + first.1 <= 0.,
+            "顶上露白：列表顶在 {top}，{spots:?}"
+        );
+        assert!(
+            last.0 + 1 == count || top + last.1 + heights[&last.0] >= 600.,
+            "底下露白：列表顶在 {top}，{spots:?}，高度 {heights:?}"
+        );
+        // 挨着摆，不重叠也不留缝。
+        for pair in spots.windows(2) {
+            let bottom = pair[0].1 + heights[&pair[0].0];
+            assert!(
+                (pair[1].1 - bottom).abs() < 0.5,
+                "没挨着：{spots:?}，高度 {heights:?}"
+            );
+        }
         let mut clicked = 0;
         for pair in spots.windows(2) {
             // 操作行是每条的最后一行：底边留 8，行高 28；「回复」排在赞、踩后面。
@@ -179,6 +209,7 @@ impl Page {
 
 #[test]
 fn instance_count_does_not_grow_with_the_list() {
+    i_slint_backend_testing::init_no_event_loop();
     let count = |rows: usize| {
         let page = page(rows);
         for step in 0..20 {
@@ -193,6 +224,7 @@ fn instance_count_does_not_grow_with_the_list() {
 
 #[test]
 fn recycled_slots_answer_for_the_comment_on_screen() {
+    i_slint_backend_testing::init_no_event_loop();
     let page = page(300);
     page.check();
     for step in 1..30 {
@@ -213,6 +245,7 @@ fn recycled_slots_answer_for_the_comment_on_screen() {
 
 #[test]
 fn rows_above_settle_without_moving_the_screen() {
+    i_slint_backend_testing::init_no_event_loop();
     let page = page(300);
     page.scroll_to(20_000.);
     for _ in 0..30 {
@@ -237,6 +270,7 @@ fn rows_above_settle_without_moving_the_screen() {
 
 #[test]
 fn edits_reach_the_slots() {
+    i_slint_backend_testing::init_no_event_loop();
     let page = page(60);
     page.scroll_to(900.);
     page.list.insert(0, row(1000));
@@ -269,6 +303,7 @@ fn edits_reach_the_slots() {
 
 #[test]
 fn leaving_and_returning_keeps_depth_and_content_height() {
+    i_slint_backend_testing::init_no_event_loop();
     let page = page(200);
     for step in 0..40 {
         page.scroll_to(150. * step as f32);

@@ -13,7 +13,7 @@ import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
-import { DynItem, DynTabView } from "dyn_page.slint";
+import { DynItemSlots, DynTabView } from "dyn_page.slint";
 import { Design } from "design.slint";
 import { GlassState } from "glass_chips.slint";
 import { GlassTopBar } from "dyn_glass.slint";
@@ -44,6 +44,8 @@ export component SpaceDynBody inherits VerticalLayout {
     // 玻璃卡（#840，「我的动态」）：卡片画成玻璃卡、彼此留缝，骨架与出错 / 空也换
     // 玻璃样式。空间页「动态」标签与空间搜索还没重设计，保持原样。
     in property <bool> glass;
+    // 可见区上方的卡片量到了真实高度，外层滚动位置要跟着挪（`content-y -= distance`）。
+    callback moved(length);
     property <bool> show-list: view.phase == FeedPhase.ready && view.items.length > 0;
     alignment: start;
 
@@ -51,14 +53,14 @@ export component SpaceDynBody inherits VerticalLayout {
         padding-left: root.glass ? 16px : 0px;
         padding-right: root.glass ? 16px : 0px;
         padding-top: root.glass ? 8px : 0px;
-        spacing: root.glass ? 10px : 0px;
-        for row[i] in view.items: DynItem {
-            media-viewport: root.media-viewport;
-            item: row;
+        DynItemSlots {
+            viewport: root.media-viewport;
             tab: root.card-tab;
-            index: i;
+            gap: root.glass ? 10px : 0px;
             glass: root.glass;
-            separator: !root.glass;
+            moved(distance) => {
+                root.moved(distance);
+            }
         }
     }
     // 首屏加载中（基线 `dynSkeleton`）。
@@ -174,6 +176,9 @@ export component SpaceDynScroll inherits PullToRefresh {
             card-tab: root.card-tab;
             which: root.which;
             glass: root.glass;
+            moved(distance) => {
+                list.content-y -= distance;
+            }
         }
 
         changed content-y => {

@@ -30,6 +30,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // 还没做的（各自的子任务）：动态详情 / 评论（#494）。
 // 装扮卡粉丝编号的数字字体（基线 `Assets.digitalNum`，同一个字体文件）。
 import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 import "fonts/digital_id_num.ttf";
 import { Theme } from "theme.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
@@ -142,6 +143,19 @@ export struct DynRow {
     fold-faces: [ReplyPicture],
 }
 
+// 一个「标签」的槽位（#938）：按卡片结构分四池，换数据时不用拆建里面的 `if`。
+// 哪条进哪池由 Rust 定（src/dyn_feed.rs 的 `kind_of`）。
+export struct DynSlotSet {
+    forward-rows: [DynRow],
+    forward-spots: [SlotSpot],
+    video-rows: [DynRow],
+    video-spots: [SlotSpot],
+    picture-rows: [DynRow],
+    picture-spots: [SlotSpot],
+    text-rows: [DynRow],
+    text-spots: [SlotSpot],
+}
+
 export struct DynTabView {
     label: string,
     phase: FeedPhase,
@@ -196,6 +210,12 @@ export global DynFeed {
     callback topics();
     // 桌面右栏「动态设置」（#702）：设置里的动态分类。
     callback dyn-settings();
+
+    // ---- 虚拟化（#938），下标同 `DynItem.tab` ----
+    in property <[DynSlotSet]> slot-sets;
+    in property <[SlotExtent]> slot-extents;
+    callback arrange(int, SlotView, bool) -> length;
+    callback sized(int, SlotSize, bool);
 }
 
 component Avatar inherits Rectangle {
@@ -1360,6 +1380,201 @@ export component DynCard inherits Rectangle {
     }
 }
 
+// 一个「标签」的动态流，只摆可见区附近的几张（#938，做法见 virtual_list.slint）。
+// 两种卡片各一个：动态页的 `DynCard`，详情 / 话题 / 空间动态的 `DynItem`。
+// 条目组件会换上别的数据接着用，回调一律用 `spot.index`。
+component DynSlotsBase inherits SlotArea {
+    // 借动态页的第几个「标签」。
+    in property <int> tab;
+    // 相邻两张之间的缝。
+    in property <length> gap;
+    out property <DynSlotSet> set: DynFeed.slot-sets[root.tab];
+    extent: DynFeed.slot-extents[root.tab];
+    arrange(view, fresh) => {
+        return DynFeed.arrange(root.tab, view, fresh);
+    }
+}
+
+export component DynCardSlots inherits DynSlotsBase {
+    in property <bool> compact;
+    for row[i] in root.set.forward-rows: DynCard {
+        property <SlotSpot> spot: root.set.forward-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        compact: root.compact;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+    for row[i] in root.set.video-rows: DynCard {
+        property <SlotSpot> spot: root.set.video-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        compact: root.compact;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+    for row[i] in root.set.picture-rows: DynCard {
+        property <SlotSpot> spot: root.set.picture-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        compact: root.compact;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+    for row[i] in root.set.text-rows: DynCard {
+        property <SlotSpot> spot: root.set.text-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        compact: root.compact;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+}
+
+export component DynItemSlots inherits DynSlotsBase {
+    in property <bool> glass;
+    for row[i] in root.set.forward-rows: DynItem {
+        property <SlotSpot> spot: root.set.forward-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        glass: root.glass;
+        separator: !root.glass;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+    for row[i] in root.set.video-rows: DynItem {
+        property <SlotSpot> spot: root.set.video-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        glass: root.glass;
+        separator: !root.glass;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+    for row[i] in root.set.picture-rows: DynItem {
+        property <SlotSpot> spot: root.set.picture-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        glass: root.glass;
+        separator: !root.glass;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+    for row[i] in root.set.text-rows: DynItem {
+        property <SlotSpot> spot: root.set.text-spots[i];
+        // 间距算进条目自己的长度里：紧凑与否间距不同，核心只有一个固定间距。
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        tab: root.tab;
+        index: spot.index;
+        glass: root.glass;
+        separator: !root.glass;
+        init => {
+            DynFeed.sized(root.tab, measured, true);
+        }
+        changed measured => {
+            DynFeed.sized(root.tab, measured, false);
+        }
+    }
+}
+
 // 一个标签的列表（#702）：手机左右各让 16、卡片通栏；桌面卡片是面板、间距 16。
 // 末尾给底栏让出 `bottom-reserve`。
 component DynList inherits PullToRefresh {
@@ -1405,25 +1620,23 @@ component DynList inherits PullToRefresh {
         width: root.width;
         height: root.height;
         visible: show-list;
-        viewport-height: col.preferred-height + 64px + root.bottom-reserve;
-        col := VerticalLayout {
+        viewport-height: slots.height + 64px + root.bottom-reserve;
+        slots := DynCardSlots {
             x: root.side-pad;
             y: 0;
             width: root.col-w;
-            height: self.preferred-height;
-            spacing: root.compact ? 12px : 16px;
-            for row[i] in view.items: DynCard {
-                media-viewport: MediaAnimation.clip-area(root.page-active && root.visible && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
-                item: row;
-                tab: root.tab;
-                index: i;
-                compact: root.compact;
+            viewport: MediaAnimation.clip-area(root.page-active && root.visible && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            tab: root.tab;
+            gap: root.compact ? 12px : 16px;
+            compact: root.compact;
+            moved(distance) => {
+                list.viewport-y -= distance;
             }
         }
 
         Footer {
             x: 0;
-            y: col.preferred-height;
+            y: slots.height;
             width: root.width;
             height: 64px;
             footer: view.footer;

@@ -79,9 +79,10 @@ use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{
-    AppWindow, DynAdd, DynFeed, DynGoods, DynPost, DynRow, DynTabView, FeedPhase, FooterPhase,
-    ReplyPicture, ReplyTextSpan,
+    AppWindow, DynAdd, DynFeed, DynGoods, DynPost, DynRow, DynSlotSet, DynTabView, FeedPhase,
+    FooterPhase, ReplyPicture, ReplyTextSpan, SlotExtent,
 };
 
 /// 页号（`app.slint` 的 `page`）。
@@ -117,6 +118,32 @@ const KEY_DEFAULT_TAB: &str = "defaultDynamicType";
 /// 头像、封面、配图、表情的缩略图质量。
 const QUALITY: u32 = image_url::DEFAULT_QUALITY;
 
+/// 一张卡没量过时按多高估（#938）。量到几张之后改用同池的平均值。
+const ROW_ESTIMATE: f32 = 260.0;
+/// 可见区上下各多摆多远：动态卡比评论高，比评论多留一些，甩快了不露白。
+const ROW_OVERSCAN: f32 = 600.0;
+
+/// 槽位分池（#938）：结构差别大的分开，复用时不用拆建卡片里的 `if`。顺序同
+/// `DynSlotSet` 的字段。
+const KIND_FORWARD: usize = 0;
+const KIND_VIDEO: usize = 1;
+const KIND_PICTURE: usize = 2;
+const KIND_TEXT: usize = 3;
+const KINDS: usize = 4;
+
+fn kind_of(row: &DynRow) -> usize {
+    let main = &row.main;
+    if row.has_orig {
+        KIND_FORWARD
+    } else if main.video || main.live || main.row_kind != 0 {
+        KIND_VIDEO
+    } else if main.pictures.row_count() > 0 {
+        KIND_PICTURE
+    } else {
+        KIND_TEXT
+    }
+}
+
 /// 表情边长的基准：`size` 为 1 时 20 逻辑像素（基线 `emoji.size * 20.0`）。
 const EMOTE_UNIT: f32 = 20.0;
 
@@ -142,7 +169,8 @@ struct Tab {
     folded: Vec<(bool, bool)>,
     /// 第 r 行摆的是 `cards[row_card[r]]`（折叠的不摆）。
     row_card: Vec<usize>,
-    rows: Rc<VecModel<DynRow>>,
+    /// 摆出来的行，界面只实例化可见区附近的几张（#938）。
+    rows: Rc<SlotList<DynRow>>,
     links: Vec<Link>,
     phase: FeedPhase,
     error: String,
@@ -196,16 +224,32 @@ fn toast(text: &str) {
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     // 五个标签之后多一个给动态详情（`DETAIL_TAB`）、一个给话题页
     // （`TOPIC_TAB`）、三个给空间动态那几处（`SPACE_TAB` 等），它们从不自己取数。
-    let tabs: Vec<Tab> = TABS
+    let kinds: Vec<DynTab> = TABS
         .iter()
         .map(|&(kind, _)| kind)
         .chain([DynTab::All; 5])
-        .map(|kind| Tab {
+        .collect();
+    let extents = Rc::new(VecModel::from(vec![SlotExtent::default(); kinds.len()]));
+    let lists: Vec<Rc<SlotList<DynRow>>> = (0..kinds.len())
+        .map(|i| {
+            let extents = extents.clone();
+            Rc::new(SlotList::new(
+                virtual_list::Config::measured(ROW_ESTIMATE, ROW_OVERSCAN),
+                KINDS,
+                kind_of,
+                move |extent| extents.set_row_data(i, extent),
+            ))
+        })
+        .collect();
+    let tabs: Vec<Tab> = kinds
+        .into_iter()
+        .zip(&lists)
+        .map(|(kind, list)| Tab {
             kind,
             cards: Vec::new(),
             folded: Vec::new(),
             row_card: Vec::new(),
-            rows: Rc::new(VecModel::default()),
+            rows: list.clone(),
             links: Vec::new(),
             phase: FeedPhase::Loading,
             error: String::new(),
@@ -228,7 +272,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
                 error: SharedString::default(),
                 footer: FooterPhase::Idle,
                 footer_error: SharedString::default(),
-                items: t.rows.clone().into(),
+                items: t.rows.source(),
                 scroll_token: 0,
                 refreshing: false,
             })
@@ -236,6 +280,37 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ));
     let ui = app.global::<DynFeed>();
     ui.set_tabs(views.clone().into());
+    ui.set_slot_extents(extents.into());
+    ui.set_slot_sets(
+        Rc::new(VecModel::from(
+            lists
+                .iter()
+                .map(|l| DynSlotSet {
+                    forward_rows: l.rows(KIND_FORWARD),
+                    forward_spots: l.spots(KIND_FORWARD),
+                    video_rows: l.rows(KIND_VIDEO),
+                    video_spots: l.spots(KIND_VIDEO),
+                    picture_rows: l.rows(KIND_PICTURE),
+                    picture_spots: l.spots(KIND_PICTURE),
+                    text_rows: l.rows(KIND_TEXT),
+                    text_spots: l.spots(KIND_TEXT),
+                })
+                .collect::<Vec<_>>(),
+        ))
+        .into(),
+    );
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let pick = move |t: i32| usize::try_from(t).ok().and_then(|t| lists.get(t).cloned());
+    let pick = Rc::new(pick);
+    ui.on_arrange({
+        let pick = pick.clone();
+        move |t, view, fresh| pick(t).map_or(0., |l| l.arrange(&view, fresh))
+    });
+    ui.on_sized(move |t, sized, fresh| {
+        if let Some(l) = pick(t) {
+            l.sized(&sized, fresh);
+        }
+    });
     ui.set_tab_labels(
         Rc::new(VecModel::from(
             TABS.map(|(_, label)| SharedString::from(label)).to_vec(),
@@ -666,18 +741,20 @@ fn loaded(i: usize, generation: u64, fresh: bool, result: Result<DynFeedPage, Lo
                 let from = t.rows.row_count();
                 let raw_empty = page.items.is_empty();
                 let (now, offset) = clock();
+                let mut rows = Vec::new();
                 for card in page.items {
                     // 折叠的先不摆，展开时再建行（`unfold`）。
                     if card.is_hidden() {
                         t.folded.push((false, false));
                     } else {
                         let (row, folded) = row(&s.covers, t, &card, now, offset);
-                        t.rows.push(row);
+                        rows.push(row);
                         t.row_card.push(t.cards.len());
                         t.folded.push(folded);
                     }
                     t.cards.push(card);
                 }
+                t.rows.extend(rows);
                 t.end = raw_empty || page.has_more == Some(false);
                 t.offset = page.offset;
                 t.phase = FeedPhase::Ready;
@@ -1747,12 +1824,7 @@ pub fn detail_card() -> Option<DynCard> {
 
 /// 详情页摆卡片的那个列表模型（`DynDetail.card` 绑它）。
 pub fn detail_rows() -> Option<ModelRc<DynRow>> {
-    with_state(|s| {
-        s.tabs
-            .get(DETAIL_TAB)
-            .map(|t| ModelRc::from(t.rows.clone()))
-    })
-    .flatten()
+    with_state(|s| s.tabs.get(DETAIL_TAB).map(|t| t.rows.source())).flatten()
 }
 
 // ─────────────────────────── 给话题页用（#496） ───────────────────────────
@@ -1775,15 +1847,17 @@ pub fn put_cards(ti: usize, cards: Vec<DynCard>, fresh: bool) {
             t.rows.set_vec(Vec::new());
         }
         let from = t.rows.row_count();
+        let mut rows = Vec::new();
         for mut card in cards {
             card.visible = Some(true);
             card.fold = None;
             let (r, folded) = row(&covers, t, &card, now, off);
-            t.rows.push(r);
+            rows.push(r);
             t.row_card.push(t.cards.len());
             t.folded.push(folded);
             t.cards.push(card);
         }
+        t.rows.extend(rows);
         t.phase = FeedPhase::Ready;
         let to = t.rows.row_count();
         load_images(s, ti, from..to);
@@ -1805,9 +1879,10 @@ pub fn rearrange_cards(ti: usize, f: impl FnOnce(&mut Vec<DynCard>)) {
     put_cards(ti, cards, true);
 }
 
-/// 第 ti 个「标签」的行模型（话题页的列表绑它）。
+/// 第 ti 个「标签」的全部行（话题页、空间动态拿它的条数；卡片由 `DynItemSlots` 按
+/// 槽位摆）。
 pub fn tab_rows(ti: usize) -> Option<ModelRc<DynRow>> {
-    with_state(|s| s.tabs.get(ti).map(|t| ModelRc::from(t.rows.clone()))).flatten()
+    with_state(|s| s.tabs.get(ti).map(|t| t.rows.source())).flatten()
 }
 
 // ─────────────────────────── 给菜单用（#493） ───────────────────────────

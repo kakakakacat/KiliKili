@@ -25,7 +25,7 @@ import { Design, Motion, Type } from "design.slint";
 import { Panel } from "page_head.slint";
 import { GlassCapsule, CapsuleIcon, GlassState } from "glass_chips.slint";
 import { GlassTopBar, GlassTabs, GlassMenuCard, GlassMenuRow, GlassDynSkeleton } from "dyn_glass.slint";
-import { DynItem, DynRow } from "dyn_page.slint";
+import { DynItemSlots, DynRow } from "dyn_page.slint";
 import { VoteOverlay, DynVote } from "dyn_cards.slint";
 import { DynMenuLayer } from "dyn_menu.slint";
 
@@ -342,14 +342,14 @@ export component TopicPage inherits Rectangle {
                         if show-list: VerticalLayout {
                             padding-left: 16px;
                             padding-right: 16px;
-                            spacing: 10px;
-                            for row[i] in TopicFeed.rows: DynItem {
-                                media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
-                                item: row;
+                            DynItemSlots {
+                                viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
                                 tab: TopicFeed.card-tab;
-                                index: i;
+                                gap: 10px;
                                 glass: true;
-                                separator: false;
+                                moved(distance) => {
+                                    list.content-y -= distance;
+                                }
                             }
                         }
                         // 「查看折叠内容」（基线 `_buildFoldItem`）。

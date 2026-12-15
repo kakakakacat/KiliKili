@@ -109,6 +109,25 @@ impl<T: Clone + 'static> SlotList<T> {
         self.insert(self.source.row_count(), row);
     }
 
+    /// 一次接上好几条：只排一次（逐条 `push` 的话每条都要重排一遍）。
+    pub fn extend(&self, rows: impl IntoIterator<Item = T>) {
+        let at = self.source.row_count();
+        let rows: Vec<T> = rows.into_iter().collect();
+        if rows.is_empty() {
+            return;
+        }
+        let kinds: Vec<usize> = rows.iter().map(|r| self.kind(r)).collect();
+        self.source.extend(rows);
+        self.core.borrow_mut().splice(at, 0, &kinds, Hold::Flow);
+        self.relayout();
+    }
+
+    /// 整个换掉（刷新、重摆）。槽位一起丢掉，同 [`Self::clear`]。
+    pub fn set_vec(&self, rows: Vec<T>) {
+        self.clear();
+        self.extend(rows);
+    }
+
     pub fn insert(&self, index: usize, row: T) {
         let kind = self.kind(&row);
         self.source.insert(index, row);

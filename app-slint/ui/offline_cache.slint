@@ -425,7 +425,7 @@ component CacheGrid inherits Rectangle {
                 return root.arrange(view, fresh);
             }
             moved(distance) => {
-                list.viewport-y -= distance;
+                list.content-y -= distance;
             }
             for card[i] in root.slots: CacheTile {
                 property <SlotSpot> spot: root.spots[i];

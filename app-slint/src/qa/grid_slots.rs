@@ -270,8 +270,14 @@ trait Harness {
     }
 }
 
-/// 20 条与 500 条各滚 20 下，实例化的卡片数基本相同。
-fn instances_stay_flat<H: Harness>(build: impl Fn(usize) -> H, step: f32, slack: usize) {
+/// 20、100、500 条各滚 20 下：500 条实例化的卡片数与 100 条基本相同，也不比一屏多出
+/// 多少（`cap`）。20 条在一些页上不满一屏，全摆出来也比 500 条少，只要求不更多。
+fn instances_stay_flat<H: Harness>(
+    build: impl Fn(usize) -> H,
+    step: f32,
+    slack: usize,
+    cap: usize,
+) {
     let count = |rows: usize| {
         let page = build(rows);
         for _ in 0..20 {
@@ -279,8 +285,10 @@ fn instances_stay_flat<H: Harness>(build: impl Fn(usize) -> H, step: f32, slack:
         }
         page.probe().instances()
     };
-    let (few, many) = (count(20), count(500));
-    assert!(few.abs_diff(many) <= slack, "{few} 对 {many}");
+    let (few, some, many) = (count(20), count(100), count(500));
+    assert!(few <= many, "{few} 对 {many}");
+    assert!(some.abs_diff(many) <= slack, "{some} 对 {many}");
+    assert!(many <= cap, "{many}");
 }
 
 /// 往下滚一段查一次，跳回顶上再查；每次点到的都得是眼前那一张。
@@ -411,7 +419,7 @@ fn pgc_page(count: usize, episodes: usize) -> PgcHarness {
 #[test]
 fn pgc_grid_instance_count_does_not_grow() {
     i_slint_backend_testing::init_no_event_loop();
-    instances_stay_flat(|rows| pgc_page(rows, 0), 150., 3);
+    instances_stay_flat(|rows| pgc_page(rows, 0), 150., 3, 30);
 }
 
 #[test]
@@ -440,7 +448,7 @@ impl Harness for StripHarness {
 #[test]
 fn pgc_timeline_strip_instance_count_does_not_grow() {
     i_slint_backend_testing::init_no_event_loop();
-    instances_stay_flat(|rows| StripHarness(pgc_page(6, rows)), 90., 2);
+    instances_stay_flat(|rows| StripHarness(pgc_page(6, rows)), 90., 2, 12);
 }
 
 #[test]
@@ -509,7 +517,7 @@ fn index_page(count: usize) -> IndexHarness {
 #[test]
 fn pgc_index_instance_count_does_not_grow() {
     i_slint_backend_testing::init_no_event_loop();
-    instances_stay_flat(index_page, 150., 5);
+    instances_stay_flat(index_page, 150., 5, 30);
 }
 
 #[test]
@@ -573,7 +581,7 @@ fn sub_page(count: usize) -> SubHarness {
 #[test]
 fn sub_instance_count_does_not_grow() {
     i_slint_backend_testing::init_no_event_loop();
-    instances_stay_flat(sub_page, 150., 5);
+    instances_stay_flat(sub_page, 150., 5, 30);
 }
 
 #[test]
@@ -637,7 +645,7 @@ fn live_area_page(count: usize) -> LiveAreaHarness {
 #[test]
 fn live_area_instance_count_does_not_grow() {
     i_slint_backend_testing::init_no_event_loop();
-    instances_stay_flat(live_area_page, 90., 8);
+    instances_stay_flat(live_area_page, 90., 8, 60);
 }
 
 #[test]
@@ -700,7 +708,7 @@ fn offline_page(count: usize) -> OfflineHarness {
 #[test]
 fn offline_cache_instance_count_does_not_grow() {
     i_slint_backend_testing::init_no_event_loop();
-    instances_stay_flat(offline_page, 150., 5);
+    instances_stay_flat(offline_page, 150., 5, 30);
 }
 
 #[test]

@@ -492,7 +492,7 @@ component Timeline inherits Rectangle {
                 content-width: strip.width + 2 * root.inset;
                 property <int> day: root.selected;
                 changed day => {
-                    self.viewport-x = 0;
+                    self.content-x = 0;
                 }
                 strip := SlotRow {
                     x: root.inset;
@@ -505,7 +505,7 @@ component Timeline inherits Rectangle {
                         return PgcFeed.arrange-strip(root.index, view, fresh);
                     }
                     moved(distance) => {
-                        strip-view.viewport-x -= distance;
+                        strip-view.content-x -= distance;
                     }
                     // 回调用槽位里的数据（季 / 分集 id），不用槽位号。
                     for ep[i] in PgcFeed.strips[root.index].rows: PgcGlassCard {

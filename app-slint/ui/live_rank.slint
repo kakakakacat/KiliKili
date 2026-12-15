@@ -13,6 +13,8 @@ import { Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 // 榜上的一行（基线 `_Item`）。
 export struct LiveRankRow {
@@ -37,6 +39,10 @@ export global LiveRank {
     in property <[string]> tabs;
     in property <int> current;
     in property <[LiveRankRow]> items;
+    // 槽位（#938）：只摆可见区附近的几行；`items` 只用来数条数。
+    in property <[LiveRankRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 出错的原因；为空且列表为空时显示「没有数据」。
     in property <string> error;
@@ -49,6 +55,7 @@ export global LiveRank {
     callback select-tab(int);
     callback retry();
     callback clicked(int);
+    callback arrange(SlotView, bool) -> length;
 }
 
 component RankItem inherits Rectangle {
@@ -214,17 +221,32 @@ component RankSheet inherits Rectangle {
 
                     list := Flickable {
                         visible: LiveRank.phase == FeedPhase.ready && LiveRank.items.length > 0;
-                        content-height: LiveRank.items.length * 60px;
+                        content-height: rank-slots.height;
                         property <int> token: LiveRank.scroll-token;
                         changed token => {
                             self.content-y = 0;
                         }
-                        for item[i] in LiveRank.items: RankItem {
-                            y: i * 60px;
+                        rank-slots := SlotArea {
+                            x: 0;
+                            y: 0;
                             width: list.width;
-                            item: item;
-                            clicked => {
-                                LiveRank.clicked(i);
+                            viewport: MediaAnimation.clip-area(LiveRank.open && list.visible, list.absolute-position.x, list.absolute-position.y, list.width, list.height);
+                            extent: LiveRank.slot-extent;
+                            arrange(view, fresh) => {
+                                return LiveRank.arrange(view, fresh);
+                            }
+                            moved(distance) => {
+                                list.content-y -= distance;
+                            }
+                            for item[i] in LiveRank.slots: RankItem {
+                                property <SlotSpot> spot: LiveRank.spots[i];
+                                y: spot.main;
+                                width: list.width;
+                                visible: spot.index >= 0;
+                                item: item;
+                                clicked => {
+                                    LiveRank.clicked(spot.index);
+                                }
                             }
                         }
                     }

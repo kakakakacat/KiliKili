@@ -15,6 +15,8 @@ import { MenuRow, ConfirmLayer, Tab } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { PopIn } from "pop_in.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation, MediaViewport } from "media_image.slint";
 
 // 列表里的一个人。文案由 Rust 写好。
 export struct FollowCard {
@@ -29,6 +31,14 @@ export struct FollowCard {
     following: bool,
     // 按钮换成别的字（黑名单的「移除」，#431）：非空时画成文字按钮。
     button-text: string,
+}
+
+// 一份用户列表的槽位（#938）：数据、位置、总长。关注页每个分组一份，切标签时 Rust
+// 整组换掉；总长放在只有一项的模型里，才能跟着数据一起换。
+export struct UserSlotSet {
+    rows: [FollowCard],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
 }
 
 export global Follow {
@@ -53,6 +63,8 @@ export global Follow {
     // 看别人的关注时列表上方的「我们的共同关注」前三个（#468，基线
     // `FollowChildPage._buildSameFollowing`）；空时不显示。
     in property <[FollowCard]> same-items;
+    // 当前标签那份列表的槽位（#938）；`items` 只用来数条数。
+    in property <UserSlotSet> slots;
 
     // 「已关注」的操作菜单：空串不显示；标题是那个人的昵称。
     in property <string> sheet-name;
@@ -76,12 +88,14 @@ export global Follow {
     // 点共同关注里的第 n 个人、「查看更多」（#468）。
     callback same-clicked(int);
     callback same-more();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global FollowSearch {
     in-out property <string> keyword;
     in property <bool> searched;
     in property <[FollowCard]> items;
+    in property <UserSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -92,6 +106,7 @@ export global FollowSearch {
     callback load-more();
     callback retry();
     callback clicked(int);
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global Fans {
@@ -99,6 +114,7 @@ export global Fans {
     in property <string> title;
     in property <bool> owner;
     in property <[FollowCard]> items;
+    in property <UserSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -115,6 +131,7 @@ export global Fans {
     callback remove(int);
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 一行用户（基线 `FollowItem` / `FollowTypeItem`）：头像 45、昵称、签名，
@@ -235,6 +252,33 @@ export component UserRow inherits Rectangle {
     }
 }
 
+// 一份用户列表（#938）：只摆可见区附近的几行，滑出去的行换上新数据接着用。放进
+// `UserGrid` 里，列数、行高、可见区都照它的；回调给的是第几条（`spot.index`）。
+export component UserSlots inherits SlotArea {
+    in property <UserSlotSet> set;
+    callback clicked(int);
+    callback long-pressed(int);
+    callback button(int);
+    extent: root.set.extent[0];
+    for row[i] in root.set.rows: UserRow {
+        property <SlotSpot> spot: root.set.spots[i];
+        x: spot.cross;
+        y: spot.main;
+        width: spot.cross-size;
+        visible: spot.index >= 0;
+        item: row;
+        clicked => {
+            root.clicked(spot.index);
+        }
+        long-pressed => {
+            root.long-pressed(spot.index);
+        }
+        button => {
+            root.button(spot.index);
+        }
+    }
+}
+
 // 用户列表：骨架、错误 / 空态、到底加载、页脚。`max-cell-w` 是每格的最大宽度
 // （基线粉丝页 `SliverGridDelegateWithMaxCrossAxisExtent(smallCardWidth * 2)`；
 // 关注页是单列，给一个够大的值）。行高固定 66，不用 ListView 也能自算高度。
@@ -255,8 +299,17 @@ export component UserGrid inherits PullToRefresh {
     out property <int> cols: max(1, ceil(root.width / max-cell-w));
     out property <length> cell-w: root.width / cols;
     out property <length> cell-h: 66px;
+    // 列表所在的页面露着（#938）：页面藏起来时可见区报 0，列表保持原样。
+    in property <bool> active: true;
+    // 滚动区露出来的那一块，给 `UserSlots` 的 `viewport`。
+    out property <MediaViewport> viewport: MediaAnimation.clip-area(root.active && root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
     callback load-more();
     callback retry();
+
+    // `UserSlots` 的 `moved`：看着的内容挪了，滚动位置跟着挪。
+    public function shift(distance: length) {
+        list.content-y -= distance;
+    }
 
     pure public function cell-x(i: int) -> length {
         mod(i, cols) * cell-w
@@ -460,6 +513,7 @@ export component FollowPage inherits Rectangle {
             ActiveTabPage {
                 offset: pager.active-offset;
                 grid := UserGrid {
+                    active: root.visible;
                     available: Follow.phase != FeedPhase.loading;
                     refreshing: Follow.refreshing;
                     refresh => { Follow.refresh(); }
@@ -541,16 +595,25 @@ export component FollowPage inherits Rectangle {
                         }
                     }
 
-                    for item[index] in Follow.items: UserRow {
-                        item: item;
-                        x: grid.cell-x(index);
-                        y: grid.cell-y(index);
-                        width: grid.cell-w;
-                        clicked => {
-                            Follow.clicked(index);
+                    UserSlots {
+                        x: 0;
+                        y: grid.top-pad;
+                        width: grid.width;
+                        viewport: grid.viewport;
+                        lanes: grid.cols;
+                        fixed-size: grid.cell-h;
+                        set: Follow.slots;
+                        arrange(view, fresh) => {
+                            return Follow.arrange(view, fresh);
                         }
-                        button => {
-                            Follow.button(index);
+                        moved(distance) => {
+                            grid.shift(distance);
+                        }
+                        clicked(i) => {
+                            Follow.clicked(i);
+                        }
+                        button(i) => {
+                            Follow.button(i);
                         }
                     }
                 }
@@ -778,6 +841,7 @@ export component FollowSearchPage inherits Rectangle {
                 color: Theme.outline;
             }
             grid := UserGrid {
+                active: root.visible;
                 visible: FollowSearch.searched;
                 width: parent.width;
                 height: parent.height;
@@ -793,13 +857,22 @@ export component FollowSearchPage inherits Rectangle {
                 retry => {
                     FollowSearch.retry();
                 }
-                for item[index] in FollowSearch.items: UserRow {
-                    item: item;
-                    x: grid.cell-x(index);
-                    y: grid.cell-y(index);
-                    width: grid.cell-w;
-                    clicked => {
-                        FollowSearch.clicked(index);
+                UserSlots {
+                    x: 0;
+                    y: 0;
+                    width: grid.width;
+                    viewport: grid.viewport;
+                    lanes: grid.cols;
+                    fixed-size: grid.cell-h;
+                    set: FollowSearch.slots;
+                    arrange(view, fresh) => {
+                        return FollowSearch.arrange(view, fresh);
+                    }
+                    moved(distance) => {
+                        grid.shift(distance);
+                    }
+                    clicked(i) => {
+                        FollowSearch.clicked(i);
                     }
                 }
             }
@@ -820,6 +893,7 @@ export component FansPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            active: root.visible;
             available: Fans.phase != FeedPhase.loading;
             refreshing: Fans.refreshing;
             refresh => { Fans.refresh(); }
@@ -836,16 +910,25 @@ export component FansPage inherits Rectangle {
             retry => {
                 Fans.retry();
             }
-            for item[index] in Fans.items: UserRow {
-                item: item;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                clicked => {
-                    Fans.clicked(index);
+            UserSlots {
+                x: 0;
+                y: 0;
+                width: grid.width;
+                viewport: grid.viewport;
+                lanes: grid.cols;
+                fixed-size: grid.cell-h;
+                set: Fans.slots;
+                arrange(view, fresh) => {
+                    return Fans.arrange(view, fresh);
                 }
-                long-pressed => {
-                    Fans.remove(index);
+                moved(distance) => {
+                    grid.shift(distance);
+                }
+                clicked(i) => {
+                    Fans.clicked(i);
+                }
+                long-pressed(i) => {
+                    Fans.remove(i);
                 }
             }
         }

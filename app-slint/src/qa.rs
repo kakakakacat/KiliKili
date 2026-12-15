@@ -27,6 +27,8 @@ mod slots;
 mod space_slots;
 mod strip_slots;
 mod tree_walk;
+mod user_slots;
+mod vertical_slots;
 mod window_backing;
 
 use slint::platform::{PointerEventButton, WindowEvent};

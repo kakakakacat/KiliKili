@@ -43,11 +43,12 @@ use bili_domain::audio_queue::{
 use bili_domain::play_queue::PlayRepeat;
 use bili_domain::player::{PlaybackEvent, PlaybackState};
 use bili_domain::session::Stamped;
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, SharedString};
 
 use crate::covers::Covers;
 use crate::player::audio_out::{self, AudioOut};
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::store::Store;
 use crate::{AppWindow, Audio, AudioRow};
 
@@ -58,6 +59,10 @@ pub const AUDIO_PAGE: i32 = 100;
 const KEY_PLAY_MODE: &str = "audioPlayMode";
 /// 桌面音量（基线 `SettingBoxKey.desktopVolume`，0–最高音量，1 是 100%）。
 const KEY_VOLUME: &str = "desktopVolume";
+/// 播放列表一行的高（`audio_page.slint` 的 `ListRow`，基线 `initialScrollOffset` 也按 45 算）。
+const LIST_ROW_HEIGHT: f32 = 45.0;
+/// 可见区上下各多摆多远（#938）。
+const LIST_OVERSCAN: f32 = 300.0;
 
 struct State {
     app: slint::Weak<AppWindow>,
@@ -94,6 +99,8 @@ struct State {
     loading_next: bool,
     /// 播放列表里展开着的多 P 条目（按条目下标）。
     expanded: HashSet<usize>,
+    /// 播放列表的行，界面只实例化可见区附近的几行（#938）。
+    list_rows: Rc<SlotList<AudioRow>>,
     /// 当前在前台（页号是 [`AUDIO_PAGE`]）。
     visible: bool,
     /// 点赞、投币的状态与计数（#654）。
@@ -115,6 +122,32 @@ pub fn install(
     session: Arc<Session>,
     store: Rc<Store>,
 ) {
+    let weak = app.as_weak();
+    let list_rows = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(LIST_ROW_HEIGHT),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: LIST_OVERSCAN,
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<Audio>().set_slot_extent(extent);
+            }
+        },
+    ));
+    {
+        let g = app.global::<Audio>();
+        g.set_rows(list_rows.source());
+        g.set_slots(list_rows.rows(0));
+        g.set_spots(list_rows.spots(0));
+        // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+        let list = list_rows.clone();
+        g.on_arrange(move |view, fresh| list.arrange(&view, fresh));
+    }
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
             app: app.as_weak(),
@@ -141,6 +174,7 @@ pub fn install(
             loading_prev: false,
             loading_next: false,
             expanded: HashSet::new(),
+            list_rows,
             visible: false,
             actions: AudioActions::default(),
         });
@@ -298,7 +332,7 @@ fn reset_ui(s: &mut State, app: &AppWindow) {
     g.set_speed(f32_of(s.speed));
     g.set_volume(s.volume);
     g.set_sponsor(s.queue.as_ref().is_some_and(AudioQueue::is_ugc));
-    g.set_rows(ModelRc::default());
+    s.list_rows.clear();
     actions::reset_ui(app);
 }
 
@@ -553,7 +587,17 @@ fn rows(s: &State) -> Vec<AudioRow> {
 fn show_rows(s: &State) {
     let Some(app) = s.app.upgrade() else { return };
     let g = app.global::<Audio>();
-    g.set_rows(ModelRc::new(VecModel::from(rows(s))));
+    let rows = rows(s);
+    if rows.len() == s.list_rows.row_count() {
+        // 行数没变（换了当前播放的一条）：只改变了的行，槽位不用重建。
+        for (i, row) in rows.into_iter().enumerate() {
+            if s.list_rows.row_data(i).as_ref() != Some(&row) {
+                s.list_rows.set_row_data(i, row);
+            }
+        }
+    } else {
+        s.list_rows.set_vec(rows);
+    }
     g.set_reach_start(s.queue.as_ref().is_none_or(AudioQueue::reach_start));
     g.set_loading_prev(s.loading_prev);
     g.set_reach_end(s.queue.as_ref().is_none_or(AudioQueue::reach_end));

@@ -21,7 +21,7 @@
 use bili_domain::user_list::FollowUser;
 use slint::ComponentHandle;
 
-use super::{Which, load, main_mid, open_search_for, open_space, publish, scroll_top};
+use super::{Which, arrange, load, main_mid, open_search_for, open_space, publish, scroll_top};
 use super::{face_url, toast, window, with_state};
 use crate::{AppWindow, Contact};
 
@@ -35,6 +35,7 @@ pub(super) fn install(app: &AppWindow) {
     ui.on_load_more(|t| load(Which::Contact(tab_index(t)), false));
     ui.on_retry(|t| super::retry(Which::Contact(tab_index(t))));
     ui.on_search(search);
+    ui.on_arrange(|t, view, fresh| arrange(Which::Contact(tab_index(t)), &view, fresh));
 }
 
 fn tab_index(t: i32) -> usize {

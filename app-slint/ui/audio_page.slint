@@ -15,6 +15,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 import { BottomSheet } from "bottom_sheet.slint";
 import { Slider, ScrollView } from "std-widgets.slint";
 import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 import { Theme } from "theme.slint";
 import { CoinDialog, DialogShell } from "coin_dialog.slint";
 import { IconButton } from "popular_page.slint";
@@ -79,6 +80,10 @@ export global Audio {
     in-out property <bool> settings-open;
     in property <bool> list-open;
     in property <[AudioRow]> rows;
+    // 播放列表的槽位（#938）：只摆可见区附近的几行；`rows` 只用来数条数。
+    in property <[AudioRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <bool> reach-start: true;
     // 「加载前面的」在飞，下拉指示器据此收起。
     in property <bool> loading-prev;
@@ -101,6 +106,7 @@ export global Audio {
     callback prev();
     callback next();
     // 拖动中（比例）；松手时 `seek`。
+    callback arrange(SlotView, bool) -> length;
     callback drag(float);
     callback seek(float);
     callback open-list();
@@ -675,13 +681,27 @@ component PlaylistSheet inherits BottomSheet {
                             }
                         }
                     }
-                    for r[i] in Audio.rows: ListRow {
-                        entry: r;
-                        clicked => {
-                            Audio.pick(i);
+                    SlotArea {
+                        viewport: MediaAnimation.clip-area(Audio.list-open, list.absolute-position.x, list.absolute-position.y, list.width, list.height);
+                        extent: Audio.slot-extent;
+                        arrange(view, fresh) => {
+                            return Audio.arrange(view, fresh);
                         }
-                        remove => {
-                            Audio.remove(i);
+                        moved(distance) => {
+                            list.content-y -= distance;
+                        }
+                        for r[i] in Audio.slots: ListRow {
+                            property <SlotSpot> spot: Audio.spots[i];
+                            y: spot.main;
+                            width: parent.width;
+                            visible: spot.index >= 0;
+                            entry: r;
+                            clicked => {
+                                Audio.pick(spot.index);
+                            }
+                            remove => {
+                                Audio.remove(spot.index);
+                            }
                         }
                     }
                     // 底下留白（基线 `bottom: padding + 100`）。

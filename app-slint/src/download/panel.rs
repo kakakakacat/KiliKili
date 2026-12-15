@@ -35,16 +35,23 @@ use bili_core::image_url;
 use bili_core::quality::DownloadOptions;
 use bili_domain::pgc::PgcSeasonDetail;
 use bili_domain::video::VideoDetail;
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
-use crate::{AppWindow, DetailFeed, DownloadPanel, DownloadQuality, DownloadRow};
+use crate::slots::SlotList;
+use crate::{AppWindow, DetailFeed, DownloadPanel, DownloadQuality, DownloadRow, SlotSize};
 
 /// 列表项与分 P 小卡片的行高（基线列表项 110 加 2 的间距）。
 const ITEM_H: f32 = 110.0;
 const ITEM_GAP: f32 = 2.0;
 const PART_H: f32 = 44.0;
+/// 槽位分池（#938）：一集 / 单 P 的大行、合集里各 P 的小卡片。
+const KIND_ITEM: usize = 0;
+const KIND_PART: usize = 1;
+const KINDS: usize = 2;
+/// 可见区上下各多摆多远。
+const ROW_OVERSCAN: f32 = 300.0;
 
 /// 面板列的是哪一种详情。
 #[derive(Clone)]
@@ -64,7 +71,9 @@ struct State {
     window: Weak<AppWindow>,
     rt: Handle,
     covers: Arc<Covers>,
-    model: Rc<VecModel<DownloadRow>>,
+    /// 界面只实例化可见区附近的几行（#938）。每行多高是 [`paint_rows`] 定的，摆好后
+    /// 照样量给列表，总长与 `row.y` 对得上。
+    model: Rc<SlotList<DownloadRow>>,
     shown: bool,
     /// 面板开着的那条稿件；详情页换了稿件就关面板。
     aid: i64,
@@ -102,8 +111,25 @@ fn toast(text: &str) {
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
     app.global::<DetailFeed>().on_download(open);
     let ui = app.global::<DownloadPanel>();
-    let model = Rc::new(VecModel::<DownloadRow>::default());
-    ui.set_rows(ModelRc::from(model.clone()));
+    let weak = app.as_weak();
+    let model = Rc::new(SlotList::new(
+        virtual_list::Config::measured(ITEM_H + ITEM_GAP, ROW_OVERSCAN),
+        KINDS,
+        |row: &DownloadRow| if row.part { KIND_PART } else { KIND_ITEM },
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<DownloadPanel>().set_slot_extent(extent);
+            }
+        },
+    ));
+    ui.set_rows(model.source());
+    ui.set_item_slots(model.rows(KIND_ITEM));
+    ui.set_item_spots(model.spots(KIND_ITEM));
+    ui.set_part_slots(model.rows(KIND_PART));
+    ui.set_part_spots(model.spots(KIND_PART));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = model.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_tap(|i| tap(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_pick_video(|i| pick(true, i));
     ui.on_pick_audio(|i| pick(false, i));
@@ -523,7 +549,15 @@ fn paint_rows(s: &mut State) {
         data.y = y;
         data.h = h;
         s.model.set_row_data(i, data);
-        y += h + if part { 0.0 } else { ITEM_GAP };
+        let size = h + if part { 0.0 } else { ITEM_GAP };
+        s.model.sized(
+            &SlotSize {
+                index: i32::try_from(i).unwrap_or(i32::MAX),
+                size,
+            },
+            false,
+        );
+        y += size;
     }
     if let Some(app) = s.window.upgrade() {
         app.global::<DownloadPanel>().set_content_height(y);

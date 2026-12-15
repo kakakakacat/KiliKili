@@ -16,12 +16,14 @@
 //! `settings-logs-clear`（**会真的清空**，配 `KK_STORE` 用）。
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use bili_store::error_log::{self as rules, InfoGroup, Report};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use super::{toast, window, with_state};
+use crate::slots::SlotList;
 use crate::{AppWindow, ErrorLogEntry, ErrorLogKv, ErrorLogLine, ErrorLogSection, ErrorLogUi};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -31,11 +33,20 @@ pub const PAGE: i32 = 85;
 const RAISE_INTERVAL: Duration = Duration::from_millis(3500);
 const RAISE_TIMES: u32 = 4;
 
+/// 一张收起的卡大约多高；量到几张后改用平均值（#938）。
+const ENTRY_ESTIMATE: f32 = 90.0;
+/// 卡与卡的间距（`error_log_page.slint` 那一列的 spacing）。
+const ENTRY_SPACING: f32 = 12.0;
+/// 可见区上下各多摆多远。
+const ENTRY_OVERSCAN: f32 = 400.0;
+
 #[derive(Default)]
 struct State {
     reports: Vec<Report>,
     expanded: Vec<bool>,
     info_expanded: bool,
+    /// 日志条目，界面只实例化可见区附近的几张（#938）。`install` 里建。
+    entries: Option<Rc<SlotList<ErrorLogEntry>>>,
 }
 
 crate::ui_local::ui_local! {
@@ -62,6 +73,34 @@ pub fn install(app: &AppWindow) {
     ui.on_copy_all(copy_all);
     ui.on_feedback(feedback);
     ui.on_clear(clear);
+
+    let weak = app.as_weak();
+    let entries = Rc::new(SlotList::new(
+        virtual_list::Config {
+            spacing: ENTRY_SPACING,
+            ..virtual_list::Config::measured(ENTRY_ESTIMATE, ENTRY_OVERSCAN)
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<ErrorLogUi>().set_slot_extent(extent);
+            }
+        },
+    ));
+    ui.set_entries(entries.source());
+    ui.set_slots(entries.rows(0));
+    ui.set_spots(entries.spots(0));
+    // 这两个不经 STATE：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = entries.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
+    let list = entries.clone();
+    ui.on_sized(move |sized, fresh| list.sized(&sized, fresh));
+    STATE.with_borrow_mut(|s| s.entries = Some(entries));
+}
+
+fn entries() -> Option<Rc<SlotList<ErrorLogEntry>>> {
+    STATE.with_borrow(|s| s.entries.clone())
 }
 
 /// 打开日志页（基线进页时读一次设备信息与日志）。
@@ -97,9 +136,8 @@ fn publish_entries() {
             .map(|(r, &expanded)| entry(r, expanded))
             .collect()
     });
-    if let Some(app) = window() {
-        app.global::<ErrorLogUi>()
-            .set_entries(ModelRc::new(VecModel::from(entries)));
+    if let Some(list) = self::entries() {
+        list.set_vec(entries);
     }
 }
 
@@ -171,11 +209,8 @@ fn toggle(i: usize) {
     let Some(changed) = changed else {
         return;
     };
-    if let Some(app) = window() {
-        let model = app.global::<ErrorLogUi>().get_entries();
-        if i < model.row_count() {
-            model.set_row_data(i, changed);
-        }
+    if let Some(list) = entries() {
+        list.set_row_data(i, changed);
     }
 }
 

@@ -13,6 +13,8 @@ import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { MenuRow } from "history_page.slint";
 import { PopIn } from "pop_in.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 export struct ErrorLogKv {
     key: string,
@@ -44,6 +46,10 @@ export global ErrorLogUi {
     in property <[ErrorLogSection]> sections;
     in property <bool> info-expanded;
     in property <[ErrorLogEntry]> entries;
+    // 槽位（#938）：只摆可见区附近的几张；`entries` 只用来数条数。
+    in property <[ErrorLogEntry]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     // 设置里的开关（菜单写「关闭日志」还是「开启日志」）。
     in property <bool> enable-log;
     // 调试构建才有「引发错误」（基线 kDebugMode）。
@@ -57,6 +63,9 @@ export global ErrorLogUi {
     callback copy-all();
     callback feedback();
     callback clear();
+    callback arrange(SlotView, bool) -> length;
+    // 一张卡量到了高度（第二个参数：槽位刚建出来）。
+    callback sized(SlotSize, bool);
 }
 
 component SmallIconButton inherits Rectangle {
@@ -288,9 +297,32 @@ export component ErrorLogPage inherits Rectangle {
                 padding-bottom: 100px;
                 spacing: 12px;
                 InfoCard { }
-                for e[i] in ErrorLogUi.entries: ReportCard {
-                    entry: e;
-                    index: i;
+                // 卡与卡的 12 由 Rust 的 `Config.spacing` 留（同上面这层的 spacing）。
+                SlotArea {
+                    viewport: MediaAnimation.clip-area(root.visible, flick.absolute-position.x, flick.absolute-position.y, flick.width, flick.height);
+                    extent: ErrorLogUi.slot-extent;
+                    arrange(view, fresh) => {
+                        return ErrorLogUi.arrange(view, fresh);
+                    }
+                    moved(distance) => {
+                        flick.content-y -= distance;
+                    }
+                    for e[i] in ErrorLogUi.slots: ReportCard {
+                        property <SlotSpot> spot: ErrorLogUi.spots[i];
+                        property <SlotSize> measured: { index: spot.index, size: self.height };
+                        y: spot.main;
+                        width: parent.width;
+                        height: self.preferred-height;
+                        visible: spot.index >= 0;
+                        entry: e;
+                        index: spot.index;
+                        init => {
+                            ErrorLogUi.sized(measured, true);
+                        }
+                        changed measured => {
+                            ErrorLogUi.sized(measured, false);
+                        }
+                    }
                 }
             }
         }

@@ -15,6 +15,8 @@ import { ConfirmLayer } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView } from "std-widgets.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 列表里的一条。
 export struct MsgFeedRow {
@@ -45,6 +47,10 @@ export global MsgFeed {
     in property <FooterPhase> reply-footer;
     in property <string> reply-footer-error;
     in property <int> reply-scroll-token;
+    // 只摆可见区附近的几条（#938，做法见 virtual_list.slint）。`reply-items` 只用长度。
+    in property <[MsgFeedRow]> reply-slots;
+    in property <[SlotSpot]> reply-spots;
+    in property <SlotExtent> reply-slot-extent;
 
     in property <[MsgFeedRow]> at-items;
     in property <FeedPhase> at-phase: FeedPhase.loading;
@@ -52,6 +58,9 @@ export global MsgFeed {
     in property <FooterPhase> at-footer;
     in property <string> at-footer-error;
     in property <int> at-scroll-token;
+    in property <[MsgFeedRow]> at-slots;
+    in property <[SlotSpot]> at-spots;
+    in property <SlotExtent> at-slot-extent;
 
     // ---- 删除确认框（空串不显示）。
     in property <string> confirm-title;
@@ -65,6 +74,9 @@ export global MsgFeed {
     callback settings(int);
     callback confirm-accept();
     callback confirm-cancel();
+    // （列表, 可见区, 刚建出来）→ 滚动位置的修正量；（列表, 量到的高度, 刚建出来）。
+    callback arrange(int, SlotView, bool) -> length;
+    callback sized(int, SlotSize, bool);
 }
 
 component FeedRow inherits Rectangle {
@@ -215,6 +227,41 @@ component FeedRow inherits Rectangle {
     }
 }
 
+// 一列消息的槽位。条目会被换上别的数据接着用，回调一律用 `spot.index`。
+export component FeedSlots inherits SlotArea {
+    in property <int> list;
+    in property <[MsgFeedRow]> slots;
+    in property <[SlotSpot]> spots;
+    arrange(view, fresh) => {
+        return MsgFeed.arrange(root.list, view, fresh);
+    }
+    for row[i] in root.slots: FeedRow {
+        property <SlotSpot> spot: root.spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        visible: spot.index >= 0;
+        item: row;
+        content-lines: root.list == 1 ? 3 : 0;
+        clicked => {
+            MsgFeed.clicked(root.list, spot.index);
+        }
+        face-clicked => {
+            MsgFeed.face-clicked(root.list, spot.index);
+        }
+        long-pressed => {
+            MsgFeed.long-pressed(root.list, spot.index);
+        }
+        init => {
+            MsgFeed.sized(root.list, measured, true);
+        }
+        changed measured => {
+            MsgFeed.sized(root.list, measured, false);
+        }
+    }
+}
+
 component FeedList inherits PullToRefresh {
     at-top: sv.content-y >= -0.5px;
     refreshing: phase == FeedPhase.loading;
@@ -226,6 +273,10 @@ component FeedList inherits PullToRefresh {
     in property <FooterPhase> footer;
     in property <string> footer-error;
     in property <int> scroll-token;
+    in property <[MsgFeedRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
+    in property <bool> page-active;
 
     changed scroll-token => {
         sv.content-y = 0;
@@ -244,7 +295,8 @@ component FeedList inherits PullToRefresh {
     sv := ScrollView {
         width: root.width;
         height: root.height;
-        content-height: show-list ? col.preferred-height + 100px : root.height;
+        // 列表、页脚 64、底部留白 100。
+        content-height: show-list ? root.extent.total + 164px : root.height;
 
         if !show-list && phase == FeedPhase.loading: Rectangle {
             width: root.width;
@@ -294,33 +346,30 @@ component FeedList inherits PullToRefresh {
         if show-list: MessageSurface {
             y: 0;
             width: root.width;
-            height: col.preferred-height - 64px;
+            height: root.extent.total;
         }
-        col := VerticalLayout {
+        if show-list: FeedSlots {
             x: 0;
             y: 0;
             width: root.width;
-            height: self.preferred-height;
-            for item[i] in (show-list ? items : []): FeedRow {
-                item: item;
-                content-lines: list == 1 ? 3 : 0;
-                clicked => {
-                    MsgFeed.clicked(list, i);
-                }
-                face-clicked => {
-                    MsgFeed.face-clicked(list, i);
-                }
-                long-pressed => {
-                    MsgFeed.long-pressed(list, i);
-                }
+            list: root.list;
+            slots: root.slots;
+            spots: root.spots;
+            extent: root.extent;
+            viewport: MediaAnimation.clip-area(root.page-active, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+            moved(distance) => {
+                sv.content-y -= distance;
             }
-            if show-list: Footer {
-                height: 64px;
-                footer: root.footer;
-                footer-error: root.footer-error;
-                retry => {
-                    MsgFeed.retry(list);
-                }
+        }
+        if show-list: Footer {
+            x: 0;
+            y: root.extent.total;
+            width: root.width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                MsgFeed.retry(list);
             }
         }
 
@@ -377,6 +426,10 @@ export component MsgFeedPage inherits MessageCanvas {
                 footer: root.list == 0 ? MsgFeed.reply-footer : MsgFeed.at-footer;
                 footer-error: root.list == 0 ? MsgFeed.reply-footer-error : MsgFeed.at-footer-error;
                 scroll-token: root.list == 0 ? MsgFeed.reply-scroll-token : MsgFeed.at-scroll-token;
+                slots: root.list == 0 ? MsgFeed.reply-slots : MsgFeed.at-slots;
+                spots: root.list == 0 ? MsgFeed.reply-spots : MsgFeed.at-spots;
+                extent: root.list == 0 ? MsgFeed.reply-slot-extent : MsgFeed.at-slot-extent;
+                page-active: root.visible;
             }
         }
     }

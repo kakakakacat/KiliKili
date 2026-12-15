@@ -15,6 +15,7 @@ import { Scrim } from "follow_tags.slint";
 import { IconButton } from "popular_page.slint";
 import { ConfirmLayer, MenuRow } from "history_page.slint";
 import { ScrollView } from "std-widgets.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct MyReplyRow {
     name: string,
@@ -32,7 +33,11 @@ export struct MyReplyRow {
 }
 
 export global MyReply {
+    // 全部记录，界面只用长度；摆出来的是 `slots`（#938，做法见 virtual_list.slint）。
     in property <[MyReplyRow]> items;
+    in property <[MyReplyRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     // 弹出的选项框（基线 SimpleDialog）：空 = 不显示。选第 i 项回 `choose(i)`。
     in property <[string]> menu-items;
     // 删除确认框的正文：空串不显示。
@@ -47,6 +52,8 @@ export global MyReply {
     callback menu-close();
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
+    callback sized(SlotSize, bool);
 }
 
 // 一条评论（基线 `ReplyItemGrpc`，replyLevel 0：头像、昵称、等级、时间与属地、
@@ -176,6 +183,32 @@ component MyReplyItem inherits Rectangle {
     }
 }
 
+// 只摆可见区附近的几条。条目会被换上别的数据接着用，回调一律用 `spot.index`。
+export component MyReplySlots inherits SlotArea {
+    extent: MyReply.slot-extent;
+    arrange(view, fresh) => {
+        return MyReply.arrange(view, fresh);
+    }
+    for row[i] in MyReply.slots: MyReplyItem {
+        property <SlotSpot> spot: MyReply.spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        height: self.preferred-height;
+        visible: spot.index >= 0;
+        media-viewport: root.viewport;
+        item: row;
+        index: spot.index;
+        init => {
+            MyReply.sized(measured, true);
+        }
+        changed measured => {
+            MyReply.sized(measured, false);
+        }
+    }
+}
+
 export component MyReplyPage inherits Rectangle {
     callback back();
     background: Theme.surface;
@@ -215,16 +248,14 @@ export component MyReplyPage inherits Rectangle {
                     width: body.width;
                     height: body.height;
                     visible: MyReply.items.length > 0;
-                    content-height: col.preferred-height + 24px;
-                    col := VerticalLayout {
+                    content-height: slots.height + 24px;
+                    slots := MyReplySlots {
                         x: (body.width - body.col-w) / 2;
                         y: 0;
                         width: body.col-w;
-                        height: self.preferred-height;
-                        for item[i] in MyReply.items: MyReplyItem {
-                        media-viewport: MediaAnimation.clip-area(root.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
-                            item: item;
-                            index: i;
+                        viewport: MediaAnimation.clip-area(root.visible && MyReply.items.length > 0, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                        moved(distance) => {
+                            list.content-y -= distance;
                         }
                     }
                 }

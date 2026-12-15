@@ -96,12 +96,13 @@ use bili_domain::live_danmaku::{
     LiveBlockRules, LiveDanmakuMessage, LiveDanmakuToken, LiveEvent, LiveSuperChat,
     LiveSuperChatUser,
 };
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::reply_text::{self, Span, SpanStyle};
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::store::Store;
 use crate::{
     AppWindow, Danmaku, LiveChatRow, LiveRoom, LiveRouteRow, LiveScCard, Player, QualityItem,
@@ -175,6 +176,21 @@ const SC_TICK: Duration = Duration::from_secs(1);
 /// 到期的醒目留言攒一下再统一移除（基线 `SuperChatPanel` 的 300ms 防抖 → `clearSC`）。
 const SC_CLEAR_DEBOUNCE: Duration = Duration::from_millis(300);
 
+/// 聊天区相邻两条的间距（基线 `separatorBuilder` 的 8），同 `live_room.slint`。
+const CHAT_GAP: f32 = 8.;
+
+/// 醒目留言页相邻两张卡片的间距（基线 `SuperChatPanel` 的 8）。
+const SC_GAP: f32 = 8.;
+
+/// 没量过的弹幕先按多高占位，逻辑像素（一行弹幕约这么高）。
+const CHAT_ESTIMATE: f32 = 30.;
+
+/// 没量过的醒目留言卡片先按多高占位，逻辑像素（两行正文的一张约这么高）。
+const SC_ESTIMATE: f32 = 110.;
+
+/// 聊天区与醒目留言页可见区上下各多摆多远，逻辑像素。
+const CHAT_OVERSCAN: f32 = 240.;
+
 /// 聊天区的一条：弹幕，或夹在里面的醒目留言（基线 `messages` 是 `List<dynamic>`）。
 #[derive(Clone)]
 enum ChatItem {
@@ -247,7 +263,8 @@ struct State {
     // ---- 聊天区 ----
     /// 与 `chat` 的行一一对应；裁掉的不留（`trim.trimmed()` 记着裁掉了多少）。
     messages: std::collections::VecDeque<ChatItem>,
-    chat: Rc<VecModel<LiveChatRow>>,
+    /// 只摆可见区附近的几条（#938）；弹幕与醒目留言卡片分两池。
+    chat: Rc<SlotList<LiveChatRow>>,
     trim: ChatTrim,
     /// 基线 `autoScroll`：菜单开着时临时关掉。
     auto_scroll: bool,
@@ -266,7 +283,8 @@ struct State {
     // ---- 醒目留言（#568） ----
     /// 与 `sc_model` 一一对应，新的在最前。
     sc_list: Vec<ScEntry>,
-    sc_model: Rc<VecModel<LiveScCard>>,
+    /// 只摆可见区附近的几张（#938）。
+    sc_model: Rc<SlotList<LiveScCard>>,
     /// 全屏浮层上那条与它的展示到期时刻（基线 `fsSC` 的 `displayEndTime`）。
     fs_sc: Option<(LiveSuperChat, i64)>,
     sc_timer: Option<slint::Timer>,
@@ -330,10 +348,49 @@ pub fn install(
     ui.on_sc_menu_pick(sc_menu_pick);
     ui.on_sc_menu_close(close_sc_menu);
     ui.on_sc_close_overlay(close_fs_sc);
-    let chat = Rc::new(VecModel::<LiveChatRow>::default());
-    ui.set_chat(ModelRc::from(chat.clone()));
-    let sc_model = Rc::new(VecModel::<LiveScCard>::default());
-    ui.set_sc_list(ModelRc::from(sc_model.clone()));
+    let weak = app.as_weak();
+    let chat = Rc::new(SlotList::new(
+        virtual_list::Config {
+            spacing: CHAT_GAP,
+            ..virtual_list::Config::measured(CHAT_ESTIMATE, CHAT_OVERSCAN)
+        },
+        2,
+        |row: &LiveChatRow| usize::from(row.sc),
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveRoom>().set_chat_extent(extent);
+            }
+        },
+    ));
+    ui.set_chat_bubble_slots(chat.rows(0));
+    ui.set_chat_bubble_spots(chat.spots(0));
+    ui.set_chat_card_slots(chat.rows(1));
+    ui.set_chat_card_spots(chat.spots(1));
+    let weak = app.as_weak();
+    let sc_model = Rc::new(SlotList::new(
+        virtual_list::Config {
+            spacing: SC_GAP,
+            ..virtual_list::Config::measured(SC_ESTIMATE, CHAT_OVERSCAN)
+        },
+        1,
+        |_: &LiveScCard| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveRoom>().set_sc_extent(extent);
+            }
+        },
+    ));
+    ui.set_sc_slots(sc_model.rows(0));
+    ui.set_sc_spots(sc_model.spots(0));
+    // 这几个不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = chat.clone();
+    ui.on_chat_arrange(move |view, fresh| list.arrange(&view, fresh));
+    let list = chat.clone();
+    ui.on_chat_sized(move |sized, fresh| list.sized(&sized, fresh));
+    let list = sc_model.clone();
+    ui.on_sc_arrange(move |view, fresh| list.arrange(&view, fresh));
+    let list = sc_model.clone();
+    ui.on_sc_sized(move |sized, fresh| list.sized(&sized, fresh));
     let reasons: Vec<SharedString> = bili_domain::live::live_report_reasons()
         .into_iter()
         .map(|r| r.label.into())
@@ -504,6 +561,7 @@ fn show(room_id: i64) {
         s.report = None;
         s.sc_list.clear();
         s.sc_model.clear();
+        publish_sc_count(s);
         s.fs_sc = None;
         s.sc_menu = None;
         s.sc_clear_pending = false;
@@ -1138,6 +1196,7 @@ fn on_sc_list(generation: u64, result: Result<Vec<LiveSuperChat>, DomainError>) 
                 expired: false,
             });
         }
+        publish_sc_count(s);
     });
 }
 
@@ -1942,6 +2001,7 @@ fn add_super_chat(s: &mut State, sc: LiveSuperChat, fullscreen_end: Option<i64>,
             expired: false,
         },
     );
+    publish_sc_count(s);
     add_chat(s, ChatItem::SuperChat(sc.clone()));
     if let Some(end) = fullscreen_end {
         // 浮层卡片不是常驻样式（基线 `SuperChatCard` 默认 `persistentSC: false`），
@@ -2039,7 +2099,16 @@ fn clear_sc() {
                 i += 1;
             }
         }
+        publish_sc_count(s);
     });
+}
+
+/// 醒目留言的条数（入口上的数字）。卡片本身经 `sc_model` 的槽位摆。
+fn publish_sc_count(s: &State) {
+    if let Some(app) = s.window.upgrade() {
+        app.global::<LiveRoom>()
+            .set_sc_count(i32::try_from(s.sc_model.row_count()).unwrap_or(i32::MAX));
+    }
 }
 
 /// 浮层右上角的关闭（基线 `fsSC.value = null`）。

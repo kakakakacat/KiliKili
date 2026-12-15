@@ -15,6 +15,8 @@ import { Design } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct EmoteCell {
     image: image,
@@ -54,6 +56,13 @@ export global ReplyWrite {
     in property <string> emote-error;
     in property <[EmotePack]> emote-packs;
     in-out property <int> emote-pack;
+    // 当前这一组的表情格只摆可见区附近的几格（#938，做法见 virtual_list.slint）：
+    // Rust 换组时把这一组的格子换进来。几处表情面板共用这一套槽位，同一时刻只有
+    // 一处露在外面（藏着的那处 `page-active` 为假，不来抢可见区）。
+    in property <[EmoteCell]> emote-slots;
+    in property <[SlotSpot]> emote-spots;
+    in property <SlotExtent> emote-extent;
+    callback emote-arrange(SlotView, bool) -> length;
 
     // ---- 长按菜单 ----
     in-out property <bool> menu-open;
@@ -165,13 +174,16 @@ component MenuItem inherits Rectangle {
 // emote-* 属性上（同一份表情包），点了哪个交给 `picked`。
 export component EmotePanel inherits Rectangle {
     callback picked(int /* pack */, int /* index */);
+    // 摆它的页面眼下露在外面。藏着的页面传假，免得和露着的那处抢同一套槽位。
+    in property <bool> page-active: true;
+    // 表情格的滚动位置（qa 测试按它算格子在窗口里的位置）。
+    in-out property <length> scroll-y <=> grid-view.content-y;
     property <int> pack: ReplyWrite.emote-pack;
     property <bool> has-pack: pack >= 0 && pack < ReplyWrite.emote-packs.length;
     property <bool> small: has-pack && ReplyWrite.emote-packs[pack].small;
     property <bool> text-pack: has-pack && ReplyWrite.emote-packs[pack].is-text;
     property <length> cell: text-pack ? 96px : small ? 40px : 64px;
     property <int> cols: max(1, floor((root.width - 16px) / cell));
-    property <int> count: has-pack ? ReplyWrite.emote-packs[pack].items.length : 0;
     background: Theme.surface-container-low;
 
     if ReplyWrite.emote-phase == FeedPhase.loading: Spinner {
@@ -191,36 +203,57 @@ export component EmotePanel inherits Rectangle {
         color: Theme.outline;
     }
 
-    if ReplyWrite.emote-phase == FeedPhase.ready && has-pack: Flickable {
+    // 格子之间没有缝，Rust 的 `virtual_list::Config` 里间距是 0（src/reply_write.rs）；
+    // 网格宽度取整列，`spot.cross-size` 就正好是 `cell`。
+    // 刻意不用 `if`：滚动位置要能从外面读写（见 `scroll-y`）；藏着时可见区报 0。
+    grid-view := Flickable {
+        visible: ReplyWrite.emote-phase == FeedPhase.ready && root.has-pack;
         x: 0;
         y: 0;
         width: root.width;
         height: root.height - 44px;
-        content-height: ceil(count / cols) * cell + 16px;
-        for e[i] in ReplyWrite.emote-packs[pack].items: Rectangle {
-            x: 8px + mod(i, cols) * cell;
-            y: 8px + floor(i / cols) * cell;
-            width: cell;
-            height: cell;
-            border-radius: 6px;
-            background: cell-touch.has-hover ? Theme.hover-fill : transparent;
-            if !e.is-text: Image {
-                source: e.image;
-                width: parent.width - (small ? 8px : 12px);
-                height: parent.height - (small ? 8px : 12px);
-                image-fit: contain;
+        content-height: grid.height + 16px;
+        grid := SlotArea {
+            x: 8px;
+            y: 8px;
+            width: root.cols * root.cell;
+            viewport: MediaAnimation.clip-area(root.page-active && grid-view.visible, grid-view.absolute-position.x, grid-view.absolute-position.y, grid-view.width, grid-view.height);
+            extent: ReplyWrite.emote-extent;
+            lanes: root.cols;
+            fixed-size: root.cell;
+            arrange(view, fresh) => {
+                return ReplyWrite.emote-arrange(view, fresh);
             }
-            if e.is-text: Text {
-                width: parent.width - 4px;
-                text: e.text;
-                color: Theme.on-surface;
-                font-size: 12px;
-                horizontal-alignment: center;
-                overflow: elide;
+            moved(distance) => {
+                grid-view.content-y -= distance;
             }
-            cell-touch := TouchArea {
-                clicked => {
-                    root.picked(pack, i);
+            for e[i] in ReplyWrite.emote-slots: Rectangle {
+                property <SlotSpot> spot: ReplyWrite.emote-spots[i];
+                x: spot.cross;
+                y: spot.main;
+                width: spot.cross-size;
+                height: grid.fixed-size;
+                visible: spot.index >= 0;
+                border-radius: 6px;
+                background: cell-touch.has-hover ? Theme.hover-fill : transparent;
+                if !e.is-text: Image {
+                    source: e.image;
+                    width: parent.width - (small ? 8px : 12px);
+                    height: parent.height - (small ? 8px : 12px);
+                    image-fit: contain;
+                }
+                if e.is-text: Text {
+                    width: parent.width - 4px;
+                    text: e.text;
+                    color: Theme.on-surface;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                cell-touch := TouchArea {
+                    clicked => {
+                        root.picked(pack, spot.index);
+                    }
                 }
             }
         }

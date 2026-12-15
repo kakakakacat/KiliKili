@@ -51,12 +51,13 @@ use bili_core::pgc_review_view::{self as view, MenuItem, ReviewKind, ReviewSort,
 use bili_domain::article::ArticleKind;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::pgc::{PgcReviewItem, PgcReviewPage};
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, PgcReview, PgcReviewRow};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -64,6 +65,12 @@ pub const PAGE: i32 = 116;
 
 /// 头像的缩略图质量。
 const QUALITY: u32 = image_url::DEFAULT_QUALITY;
+
+/// 没量过的一条先按多高占位，逻辑像素（头像行、星星、两三行正文、赞踩）。
+const ROW_ESTIMATE: f32 = 170.0;
+
+/// 可见区上下各多摆多远，逻辑像素：约两条，滚进来之前先量好高度。
+const ROW_OVERSCAN: f32 = 300.0;
 
 #[derive(Default, Clone)]
 enum Phase {
@@ -142,7 +149,7 @@ struct State {
     generation: u64,
     tabs: Vec<TabList>,
     current: usize,
-    rows: Rc<VecModel<PgcReviewRow>>,
+    rows: Rc<SlotList<PgcReviewRow>>,
     scroll_token: i32,
     /// 长按菜单针对的（标签，review_id）。
     menu: Option<(usize, i64)>,
@@ -180,9 +187,27 @@ fn open_browser(url: &str) {
 }
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let rows = Rc::new(VecModel::<PgcReviewRow>::default());
+    // 只摆可见区附近的几条（#938）。只有一种条目：标题、赞踩数是可选部分。
+    let weak = app.as_weak();
+    let rows = Rc::new(SlotList::new(
+        virtual_list::Config::measured(ROW_ESTIMATE, ROW_OVERSCAN),
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<PgcReview>().set_slot_extent(extent);
+            }
+        },
+    ));
     let ui = app.global::<PgcReview>();
-    ui.set_rows(ModelRc::from(rows.clone()));
+    ui.set_rows(rows.source());
+    ui.set_slots(rows.rows(0));
+    ui.set_spots(rows.spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，不能要求 STATE 没被借着。
+    let list = rows.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
+    let list = rows.clone();
+    ui.on_sized(move |sized, fresh| list.sized(&sized, fresh));
     ui.set_tabs(ModelRc::new(VecModel::from(
         TABS.iter()
             .map(|k| SharedString::from(k.label()))
@@ -568,7 +593,11 @@ fn publish(s: &mut State, scroll: bool) {
         .map(|r| r.face_url.to_string())
         .filter(|u| !s.faces.contains(u))
         .collect();
-    s.rows.set_vec(rows);
+    if scroll || rows.len() < s.rows.row_count() {
+        s.rows.set_vec(rows);
+    } else {
+        sync_rows(&s.rows, rows);
+    }
     match &tab.phase {
         Phase::Loading => ui.set_phase(FeedPhase::Loading),
         Phase::Ready => ui.set_phase(FeedPhase::Ready),
@@ -608,6 +637,27 @@ fn publish(s: &mut State, scroll: bool) {
             });
         });
     }
+}
+
+/// 翻页、出错后重摆当前标签：前面那些行多半没变，只改真变了的、接上新的。整个换掉
+/// 的话槽位和量过的高度全丢，看着的内容会跳（#938）。
+fn sync_rows(model: &SlotList<PgcReviewRow>, rows: Vec<PgcReviewRow>) {
+    let old = model.row_count();
+    let mut tail = Vec::new();
+    for (i, mut row) in rows.into_iter().enumerate() {
+        let Some(prev) = (i < old).then(|| model.row_data(i)).flatten() else {
+            tail.push(row);
+            continue;
+        };
+        // 头像是取回来后填进行里的，重建的行里可能还没有：沿用。
+        if row.face_url == prev.face_url && prev.face.size().width > 0 {
+            row.face = prev.face.clone();
+        }
+        if row != prev {
+            model.set_row_data(i, row);
+        }
+    }
+    model.extend(tail);
 }
 
 /// 列表里 review_id 那一条变了：当前标签就是它所在的标签时，原地改那一行。

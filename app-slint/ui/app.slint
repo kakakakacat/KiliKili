@@ -27,7 +27,7 @@ import { PgcPage, PgcFeed, PgcTabView, PgcCard, TimelineDayView } from "pgc_page
 import { LivePage, LiveFeed, LiveFeedbackDialog } from "live_page.slint";
 import { HotEntrances, SeriesPage, PreciousPage, PopularFeed } from "popular_page.slint";
 import { SearchPage, SearchFeed, HotWord, SuggestRow, Span } from "search_page.slint";
-import { SearchResultPage, SearchResults, ResultItem, FilterOption } from "search_result_page.slint";
+import { SearchResultPage, SearchResults, ResultItem, ResultSlotSet, FilterOption } from "search_result_page.slint";
 import { VideoPlayer, Player } from "player.slint";
 export { Player, PlayerPhase, QualityItem } from "player.slint";
 export { Episodes, EpisodeRow } from "episodes.slint";
@@ -58,12 +58,12 @@ import { LoginDevicesPage, LogTablePage, UserLogs } from "user_logs.slint";
 import { MinePage, Mine } from "mine_page.slint";
 export { Mine, MineCard, MineStrip } from "mine_page.slint";
 import { HistoryPage, HistorySearchPage, History, HistorySearch, ConfirmLayer } from "history_page.slint";
-export { History, HistorySearch, HistoryCard } from "history_page.slint";
+export { History, HistorySearch, HistoryCard, HistorySlotSet } from "history_page.slint";
 import { LaterPage, LaterSearchPage, Later, LaterSearch } from "later_page.slint";
-export { Later, LaterSearch, LaterCard } from "later_page.slint";
+export { Later, LaterSearch, LaterCard, LaterSlotSet } from "later_page.slint";
 import { FavPickLayer, FavPick } from "fav_pick.slint";
 import { FavPage, FavDetailPage, FavSearchPage, Fav, FavDetail, FavSearch } from "fav_page.slint";
-export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard } from "fav_page.slint";
+export { Fav, FavDetail, FavSearch, FavFolderCard, FavItemCard, FolderSlotSet, FavItemSlotSet } from "fav_page.slint";
 import { SubPage, SubDetailPage, Sub, SubDetail } from "sub_page.slint";
 export { Sub, SubDetail, SubCard } from "sub_page.slint";
 import { FollowPage, FollowSearchPage, FansPage, Follow, FollowSearch, Fans } from "follow_page.slint";
@@ -182,7 +182,7 @@ export { SpaceDyn } from "space_dyn.slint";
 export { ArticleFeed, ArticleListFeed, ArticleRow, ArticleCardRow, ArticlePicRow } from "article_page.slint";
 export { DynFeed, DynRow, DynPost, DynTabView, DynAdd, DynGoods, DynVote, DynVoteOption, DynUp, DynUpItem, DynMenu, DynMenuRow, DynChoiceRow } from "dyn_page.slint";
 export { FollowType } from "follow_type.slint";
-export { FavTabs, FavTabCard } from "fav_tabs.slint";
+export { FavTabs, FavTabCard, FavTabSlotSet } from "fav_tabs.slint";
 export { FavPick } from "fav_pick.slint";
 export { FavPanel, FavPanelItem } from "fav_panel.slint";
 export { DownloadPanel, DownloadRow, DownloadQuality } from "download_panel.slint";
@@ -202,7 +202,7 @@ import { SideDrawer } from "side_drawer.slint";
 import { CoverZoom, CoverZoomLayer } from "cover_zoom.slint";
 export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
-export { Theme, Design, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, PgcDetail, PgcSectionView, PgcBriefView, Nav }
+export { Theme, Design, ThemeMode, ThemeColors, CardText, VideoCard, FeedPhase, FooterPhase, RankFeed, RankZoneView, PgcFeed, PgcTabView, PgcCard, TimelineDayView, LiveFeed, PopularFeed, SearchFeed, HotWord, SuggestRow, Span, SearchResults, ResultItem, ResultSlotSet, FilterOption, DetailFeed, PartRow, OfflineRow, ShareAction, PgcDetail, PgcSectionView, PgcBriefView, Nav }
 
 // 热门标签的数据与状态，由 Rust（src/feed.rs）写入。
 export global HotFeed {

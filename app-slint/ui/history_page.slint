@@ -8,12 +8,14 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 //
 // 取数、翻页游标、角标与进度、删除 id、点开去哪都在 Rust（src/history.rs、
 // `bili_domain::mine`），这里只摆放、把点击交回去。
-import { ListView, Button, Spinner } from "std-widgets.slint";
+import { ListView, ScrollView, Button, Spinner } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CardText } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
 import { FadeIn, PopIn } from "pop_in.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 // 一张观看记录卡片。文案都由 Rust 写好。
 export struct HistoryCard {
@@ -41,13 +43,23 @@ export struct HistoryCard {
     can-later: bool,
 }
 
+// 一份观看记录网格的槽位（#938）：数据、位置、总长。每个分类一份，切分类时 Rust
+// 整组换掉；总长放在只有一项的模型里，才能跟着数据一起换（src/swap_slots.rs）。
+export struct HistorySlotSet {
+    rows: [HistoryCard],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
+}
+
 // 卡片菜单的动作：0 访问 UP 主、1 稍后再看、2 删除记录。
 export global History {
     in property <bool> refreshing;
     // 分类标签：第一个是「全部」，其余是服务端给的；只有「全部」时不显示标签行。
     in property <[string]> tabs;
     in property <int> current-tab;
+    // 当前分类的全部卡片：只用来数条数、给菜单取一张。摆出来的卡片来自 `slots`。
     in property <[HistoryCard]> items;
+    in property <HistorySlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -79,6 +91,7 @@ export global History {
     callback remove-selected();
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global HistorySearch {
@@ -86,6 +99,7 @@ export global HistorySearch {
     // 还没搜过：什么也不显示（基线搜索前是空白的错误页）。
     in property <bool> searched;
     in property <[HistoryCard]> items;
+    in property <HistorySlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -107,6 +121,7 @@ export global HistorySearch {
     callback remove-selected();
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 封面上的小角标（基线 PBadge）。
@@ -377,10 +392,16 @@ export component MenuRow inherits Rectangle {
 }
 
 // 卡片网格：骨架、错误 / 空态、到底加载、页脚，同 FeedGrid；多了卡片菜单。
-component HistoryGrid inherits PullToRefresh {
+// 原先是按行的 ListView；现在外层 ScrollView 自己滚，卡片只摆可见区附近的几行
+// （#938，做法见 virtual_list.slint），回调里的下标一律来自 `spot.index`。
+export component HistoryGrid inherits PullToRefresh {
     available: false;
     at-top: !list.visible || list.content-y >= -1px;
     in property <[HistoryCard]> items;
+    // 摆出来的卡片（#938）。
+    in property <HistorySlotSet> set;
+    // 所在页面露着；藏起来时可见区报 0，槽位保持原样。
+    in property <bool> active: true;
     in property <FeedPhase> phase;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -391,6 +412,7 @@ component HistoryGrid inherits PullToRefresh {
     callback clicked(int);
     callback long-pressed(int);
     callback menu(int, int);
+    callback arrange(SlotView, bool) -> length;
 
     changed scroll-token => {
         list.content-y = 0;
@@ -408,12 +430,21 @@ component HistoryGrid inherits PullToRefresh {
     property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
     property <int> rows: ceil(items.length / cols);
     property <length> prefetch: cell-h + self.height / 2;
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+    // 网格左上角在本组件里的位置（随滚动变），测试按槽位算该点哪里（src/qa/tab_grids.rs）。
+    out property <length> slots-x: grid.absolute-position.x - root.absolute-position.x;
+    out property <length> slots-y: grid.absolute-position.y - root.absolute-position.y;
 
     // 菜单对着哪一张、弹在哪里（相对本组件）。
     property <int> menu-index: -1;
     property <length> menu-x;
     property <length> menu-y;
     property <HistoryCard> menu-item: menu-index >= 0 && menu-index < items.length ? items[menu-index] : { };
+
+    // 调试出图与测试用：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
@@ -458,48 +489,70 @@ component HistoryGrid inherits PullToRefresh {
         }
     }
 
-    list := ListView {
-        visible: phase == FeedPhase.ready && items.length > 0;
-        for r in rows + 1: Rectangle {
-            height: r < rows ? cell-h + gap-y : 64px;
-            if r < rows: Rectangle {
-                for c in cols: HistoryTile {
-                    property <int> index: r * cols + c;
-                    visible: index < items.length;
-                    item: items[index];
-                    flat: flat;
-                    x: pad + c * (cell-w + gap-x) + margin;
-                    y: top;
-                    width: cell-w - 2 * margin;
-                    height: cell-h - 2 * margin;
-                    clicked => {
-                        root.clicked(index);
-                    }
-                    long-pressed => {
-                        root.long-pressed(index);
-                    }
-                    menu(ax, ay) => {
-                        root.menu-index = index;
-                        root.menu-x = ax - root.absolute-position.x;
-                        root.menu-y = ay - root.absolute-position.y;
-                        popup.show();
-                    }
+    list := ScrollView {
+        visible: show-list;
+        // 网格右边多出的那份列间距不能撑出横向滚动。
+        content-width: self.visible-width;
+        content-height: rows * (cell-h + gap-y) + 64px;
+
+        // 格宽里带着一份列间距，于是核心的行列间距都是 0（间距随卡片档变）；
+        // 最后一列多出的那份伸到右边留白里。
+        grid := SlotArea {
+            x: pad;
+            y: 0;
+            width: avail + gap-x;
+            viewport: MediaAnimation.clip-area(root.active && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: root.set.extent[0];
+            lanes: cols;
+            fixed-size: cell-h + gap-y;
+            arrange(view, fresh) => {
+                return root.arrange(view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+
+            for row[i] in root.set.rows: HistoryTile {
+                property <SlotSpot> spot: root.set.spots[i];
+                visible: spot.index >= 0;
+                item: row;
+                flat: flat;
+                x: spot.cross + margin;
+                y: spot.main + top;
+                width: cell-w - 2 * margin;
+                height: cell-h - 2 * margin;
+                clicked => {
+                    root.clicked(spot.index);
+                }
+                long-pressed => {
+                    root.long-pressed(spot.index);
+                }
+                menu(ax, ay) => {
+                    root.menu-index = spot.index;
+                    root.menu-x = ax - root.absolute-position.x;
+                    root.menu-y = ay - root.absolute-position.y;
+                    popup.show();
                 }
             }
-            if r == rows: Rectangle {
-                Text {
-                    text: footer == FooterPhase.loading ? "加载中…"
-                        : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
-                        : footer == FooterPhase.end ? "没有更多了" : "";
-                    color: footer == FooterPhase.error ? Theme.error : Theme.outline;
-                    font-size: 12px;
-                }
+        }
 
-                TouchArea {
-                    enabled: footer == FooterPhase.error;
-                    clicked => {
-                        retry();
-                    }
+        Rectangle {
+            x: 0;
+            y: rows * (cell-h + gap-y);
+            width: list.visible-width;
+            height: 64px;
+            Text {
+                text: footer == FooterPhase.loading ? "加载中…"
+                    : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+                    : footer == FooterPhase.end ? "没有更多了" : "";
+                color: footer == FooterPhase.error ? Theme.error : Theme.outline;
+                font-size: 12px;
+            }
+
+            TouchArea {
+                enabled: footer == FooterPhase.error;
+                clicked => {
+                    retry();
                 }
             }
         }
@@ -892,6 +945,11 @@ export component HistoryPage inherits Rectangle {
                     refreshing: History.refreshing;
                     refresh => { History.refresh(); }
                     items: History.items;
+                    set: History.slots;
+                    active: root.visible;
+                    arrange(view, fresh) => {
+                        return History.arrange(view, fresh);
+                    }
                     phase: History.phase;
                     error: History.error;
                     footer: History.footer;
@@ -1091,6 +1149,11 @@ export component HistorySearchPage inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 items: HistorySearch.items;
+                set: HistorySearch.slots;
+                active: root.visible;
+                arrange(view, fresh) => {
+                    return HistorySearch.arrange(view, fresh);
+                }
                 phase: HistorySearch.phase;
                 error: HistorySearch.error;
                 footer: HistorySearch.footer;

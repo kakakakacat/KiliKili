@@ -8,7 +8,7 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 //
 // 取数、到底判定、角标与进度、点开去哪都在 Rust（src/later.rs、
 // `bili_domain::mine`），这里只摆放、把点击交回去。「播放全部」见 play_all.slint（#433）。
-import { ListView, Button } from "std-widgets.slint";
+import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -16,6 +16,8 @@ import { IconButton } from "popular_page.slint";
 import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
 import { PlayAllFab } from "play_all.slint";
 import { PopIn } from "pop_in.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 // 一张稍后再看卡片。文案都由 Rust 写好。
 export struct LaterCard {
@@ -43,12 +45,21 @@ export struct LaterCard {
     checked: bool,
 }
 
+// 一份稍后再看网格的槽位（#938），同 `HistorySlotSet`。
+export struct LaterSlotSet {
+    rows: [LaterCard],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
+}
+
 export global Later {
     in property <bool> refreshing;
     // 两个标签，文案带计数（「全部(12)」），由 Rust 写好。
     in property <[string]> tabs: ["全部", "未看完"];
     in property <int> current-tab;
+    // 当前标签的全部卡片：只用来数条数。摆出来的卡片来自 `slots`。
     in property <[LaterCard]> items;
+    in property <LaterSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -87,6 +98,7 @@ export global Later {
     callback confirm-cancel();
     // 右下角「播放全部」（#433）。
     callback play-all();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global LaterSearch {
@@ -94,6 +106,7 @@ export global LaterSearch {
     // 还没搜过：只显示提示。
     in property <bool> searched;
     in property <[LaterCard]> items;
+    in property <LaterSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -117,6 +130,7 @@ export global LaterSearch {
     callback copy-selected(bool);
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 一张卡片：照观看记录的卡片，封面顶部是播放 / 弹幕数与时长（基线
@@ -345,10 +359,16 @@ component LaterTile inherits Rectangle {
 }
 
 // 卡片网格：骨架、错误 / 空态、到底加载、页脚，同观看记录的网格。
-component LaterGrid inherits PullToRefresh {
+// 原先是按行的 ListView；现在外层 ScrollView 自己滚，卡片只摆可见区附近的几行
+// （#938，做法见 virtual_list.slint），回调里的下标一律来自 `spot.index`。
+export component LaterGrid inherits PullToRefresh {
     available: false;
     at-top: !list.visible || list.content-y >= -1px;
     in property <[LaterCard]> items;
+    // 摆出来的卡片（#938）。
+    in property <LaterSlotSet> set;
+    // 所在页面露着；藏起来时可见区报 0，槽位保持原样。
+    in property <bool> active: true;
     in property <FeedPhase> phase;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -359,6 +379,7 @@ component LaterGrid inherits PullToRefresh {
     callback clicked(int);
     callback long-pressed(int);
     callback remove(int);
+    callback arrange(SlotView, bool) -> length;
 
     changed scroll-token => {
         list.content-y = 0;
@@ -376,6 +397,15 @@ component LaterGrid inherits PullToRefresh {
     property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
     property <int> rows: ceil(items.length / cols);
     property <length> prefetch: cell-h + self.height / 2;
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+    // 网格左上角在本组件里的位置（随滚动变），测试按槽位算该点哪里（src/qa/tab_grids.rs）。
+    out property <length> slots-x: grid.absolute-position.x - root.absolute-position.x;
+    out property <length> slots-y: grid.absolute-position.y - root.absolute-position.y;
+
+    // 调试出图与测试用：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
@@ -420,45 +450,67 @@ component LaterGrid inherits PullToRefresh {
         }
     }
 
-    list := ListView {
-        visible: phase == FeedPhase.ready && items.length > 0;
-        for r in rows + 1: Rectangle {
-            height: r < rows ? cell-h + gap-y : 64px;
-            if r < rows: Rectangle {
-                for c in cols: LaterTile {
-                    property <int> index: r * cols + c;
-                    visible: index < items.length;
-                    item: items[index];
-                    flat: flat;
-                    x: pad + c * (cell-w + gap-x) + margin;
-                    y: top;
-                    width: cell-w - 2 * margin;
-                    height: cell-h - 2 * margin;
-                    clicked => {
-                        root.clicked(index);
-                    }
-                    long-pressed => {
-                        root.long-pressed(index);
-                    }
-                    remove => {
-                        root.remove(index);
-                    }
+    list := ScrollView {
+        visible: show-list;
+        // 网格右边多出的那份列间距不能撑出横向滚动。
+        content-width: self.visible-width;
+        content-height: rows * (cell-h + gap-y) + 64px;
+
+        // 格宽里带着一份列间距，于是核心的行列间距都是 0（间距随卡片档变）；
+        // 最后一列多出的那份伸到右边留白里。
+        grid := SlotArea {
+            x: pad;
+            y: 0;
+            width: avail + gap-x;
+            viewport: MediaAnimation.clip-area(root.active && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: root.set.extent[0];
+            lanes: cols;
+            fixed-size: cell-h + gap-y;
+            arrange(view, fresh) => {
+                return root.arrange(view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+
+            for row[i] in root.set.rows: LaterTile {
+                property <SlotSpot> spot: root.set.spots[i];
+                visible: spot.index >= 0;
+                item: row;
+                flat: flat;
+                x: spot.cross + margin;
+                y: spot.main + top;
+                width: cell-w - 2 * margin;
+                height: cell-h - 2 * margin;
+                clicked => {
+                    root.clicked(spot.index);
+                }
+                long-pressed => {
+                    root.long-pressed(spot.index);
+                }
+                remove => {
+                    root.remove(spot.index);
                 }
             }
-            if r == rows: Rectangle {
-                Text {
-                    text: footer == FooterPhase.loading ? "加载中…"
-                        : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
-                        : footer == FooterPhase.end ? "没有更多了" : "";
-                    color: footer == FooterPhase.error ? Theme.error : Theme.outline;
-                    font-size: 12px;
-                }
+        }
 
-                TouchArea {
-                    enabled: footer == FooterPhase.error;
-                    clicked => {
-                        retry();
-                    }
+        Rectangle {
+            x: 0;
+            y: rows * (cell-h + gap-y);
+            width: list.visible-width;
+            height: 64px;
+            Text {
+                text: footer == FooterPhase.loading ? "加载中…"
+                    : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+                    : footer == FooterPhase.end ? "没有更多了" : "";
+                color: footer == FooterPhase.error ? Theme.error : Theme.outline;
+                font-size: 12px;
+            }
+
+            TouchArea {
+                enabled: footer == FooterPhase.error;
+                clicked => {
+                    retry();
                 }
             }
         }
@@ -622,6 +674,11 @@ export component LaterPage inherits Rectangle {
                     refreshing: Later.refreshing;
                     refresh => { Later.refresh(); }
                     items: Later.items;
+                    set: Later.slots;
+                    active: root.visible;
+                    arrange(view, fresh) => {
+                        return Later.arrange(view, fresh);
+                    }
                     phase: Later.phase;
                     error: Later.error;
                     footer: Later.footer;
@@ -876,6 +933,11 @@ export component LaterSearchPage inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 items: LaterSearch.items;
+                set: LaterSearch.slots;
+                active: root.visible;
+                arrange(view, fresh) => {
+                    return LaterSearch.arrange(view, fresh);
+                }
                 phase: LaterSearch.phase;
                 error: LaterSearch.error;
                 footer: LaterSearch.footer;

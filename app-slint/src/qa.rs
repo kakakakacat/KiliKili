@@ -26,6 +26,7 @@ mod slot_axes;
 mod slots;
 mod space_slots;
 mod strip_slots;
+mod tab_grids;
 mod tree_walk;
 mod window_backing;
 

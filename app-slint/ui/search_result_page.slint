@@ -2,7 +2,7 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 搜索结果页（#364）：七类结果、Rust 筛选表、分页。点视频结果进详情页
 // （#369），其余类型的去处随各自的模块。
-import { ListView, ScrollView, Spinner, LineEdit } from "std-widgets.slint";
+import { ScrollView, Spinner, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
 import { GlassState } from "glass_chips.slint";
@@ -10,6 +10,8 @@ import { Nav } from "nav.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { SubPageBar } from "popular_page.slint";
 import { SearchFeed } from "search_page.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 export struct ResultItem {
     title: string,
@@ -31,6 +33,14 @@ export struct ResultItem {
     season: string,
 }
 
+// 一个分类那份结果的槽位（#938）：数据、位置、总长。每个分类一份，切分类时 Rust
+// 整组换掉（src/swap_slots.rs）。
+export struct ResultSlotSet {
+    rows: [ResultItem],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
+}
+
 export struct FilterOption {
     label: string,
     selected: bool,
@@ -39,7 +49,9 @@ export struct FilterOption {
 export global SearchResults {
     in property <[string]> tabs;
     in property <int> current;
+    // 当前分类的全部结果：只用来数条数。摆出来的卡片来自 `slots`。
     in property <[ResultItem]> items;
+    in property <ResultSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含已有结果时的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -70,6 +82,7 @@ export global SearchResults {
     callback refresh();
     callback more();
     callback retry();
+    callback arrange(SlotView, bool) -> length;
 }
 
 component Choice inherits Rectangle {
@@ -223,6 +236,13 @@ export component SearchResultPage inherits Rectangle {
         }
     }
     changed token => { list.content-y = 0; }
+    // 结果网格左上角在本页里的位置（随滚动变），测试按槽位算该点哪里（src/qa/tab_grids.rs）。
+    out property <length> slots-x: result-grid.absolute-position.x - root.absolute-position.x;
+    out property <length> slots-y: result-grid.absolute-position.y - root.absolute-position.y;
+    // 调试出图与测试用：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
     property <bool> filter-visible: SearchResults.show-filters;
     changed filter-visible => {
         if !root.filter-visible { filter-exit.restart(); }
@@ -303,36 +323,52 @@ export component SearchResultPage inherits Rectangle {
                         message: SearchResults.phase == FeedPhase.error ? SearchResults.error : "没有搜索结果";
                         retry => { SearchResults.retry(); }
                     }
-                    list := ListView {
+                    // 原先是按行的 ListView；现在外层 ScrollView 自己滚，卡片只摆可见区
+                    // 附近的几行（#938，做法见 virtual_list.slint）。卡片的点击按自己
+                    // 手上的数据走，不用下标。
+                    list := ScrollView {
                         visible: SearchResults.phase == FeedPhase.ready && SearchResults.items.length > 0;
-                        for i in root.rows + 1: Rectangle {
-                            height: i < root.rows ? root.row-h : 54px;
-                            if i < root.rows: HorizontalLayout {
-                                padding-left: Design.content-gap;
-                                padding-right: Design.content-gap;
-                                spacing: 0px;
-                                for j in root.columns: Rectangle {
-                                    width: root.card-w;
-                                    property <int> item-index: i * root.columns + j;
-                                    if item-index < SearchResults.items.length: ResultCard {
-                                        item: SearchResults.items[item-index];
-                                        grid-card: root.grid;
-                                        width: parent.width;
-                                    }
-                                }
+                        content-width: self.visible-width;
+                        content-height: root.rows * root.row-h + 54px;
+                        result-grid := SlotArea {
+                            x: Design.content-gap;
+                            y: 0;
+                            width: root.card-w * root.columns;
+                            viewport: MediaAnimation.clip-area(list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                            extent: SearchResults.slots.extent[0];
+                            lanes: root.columns;
+                            fixed-size: root.row-h;
+                            arrange(view, fresh) => {
+                                return SearchResults.arrange(view, fresh);
                             }
-                            if i == root.rows: Rectangle {
-                                Text {
-                                    text: SearchResults.footer == FooterPhase.loading ? "加载中…"
-                                        : SearchResults.footer == FooterPhase.error ? "加载失败：" + SearchResults.footer-error + "，点击重试"
-                                        : SearchResults.footer == FooterPhase.end ? "没有更多了" : "";
-                                    color: SearchResults.footer == FooterPhase.error ? Theme.error : Design.text-secondary;
-                                    horizontal-alignment: center;
-                                }
-                                TouchArea {
-                                    enabled: SearchResults.footer == FooterPhase.error;
-                                    clicked => { SearchResults.retry(); }
-                                }
+                            moved(distance) => {
+                                list.content-y -= distance;
+                            }
+                            for row[i] in SearchResults.slots.rows: ResultCard {
+                                property <SlotSpot> spot: SearchResults.slots.spots[i];
+                                visible: spot.index >= 0;
+                                item: row;
+                                grid-card: root.grid;
+                                x: spot.cross;
+                                y: spot.main + (root.row-h - self.height) / 2;
+                                width: root.card-w;
+                            }
+                        }
+                        Rectangle {
+                            x: 0;
+                            y: root.rows * root.row-h;
+                            width: list.visible-width;
+                            height: 54px;
+                            Text {
+                                text: SearchResults.footer == FooterPhase.loading ? "加载中…"
+                                    : SearchResults.footer == FooterPhase.error ? "加载失败：" + SearchResults.footer-error + "，点击重试"
+                                    : SearchResults.footer == FooterPhase.end ? "没有更多了" : "";
+                                color: SearchResults.footer == FooterPhase.error ? Theme.error : Design.text-secondary;
+                                horizontal-alignment: center;
+                            }
+                            TouchArea {
+                                enabled: SearchResults.footer == FooterPhase.error;
+                                clicked => { SearchResults.retry(); }
                             }
                         }
                         changed content-y => { root.maybe-more(); }

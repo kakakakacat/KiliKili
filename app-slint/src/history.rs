@@ -35,13 +35,17 @@ use bili_core::{display_format, image_url};
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::mine::{HistoryBadgeKind, HistoryCursor, HistoryOpenKind};
 use bili_domain::user::{HistoryItem, HistoryPage as Page};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::store::Store;
-use crate::{AppWindow, FeedPhase, FooterPhase, History, HistoryCard, HistorySearch};
+use crate::swap_slots::{Stage, SwapList};
+use crate::{
+    AppWindow, FeedPhase, FooterPhase, History, HistoryCard, HistorySearch, HistorySlotSet,
+};
 
 /// 观看记录页的页号（`app.slint` 的 `page`）。
 pub const HISTORY_PAGE: i32 = 11;
@@ -65,7 +69,8 @@ struct List {
     kind: String,
     name: String,
     items: Vec<HistoryItem>,
-    cards: Rc<VecModel<HistoryCard>>,
+    /// 界面只摆可见区附近的几张（#938）。
+    cards: SwapList<HistoryCard>,
     /// 选中的删除 id（`HistoryItem::del_id`）。
     selected: HashSet<String>,
     phase: FeedPhase,
@@ -90,7 +95,7 @@ impl List {
             kind: kind.to_owned(),
             name: name.to_owned(),
             items: Vec::new(),
-            cards: Rc::new(VecModel::default()),
+            cards: SwapList::default(),
             selected: HashSet::new(),
             phase: FeedPhase::Loading,
             error: String::new(),
@@ -133,6 +138,9 @@ struct State {
     pending: Option<Pending>,
     scroll_token: i32,
     search_scroll_token: i32,
+    /// 观看记录页与搜索页的网格眼下摆的是哪一份（#938）。
+    stage: Stage<HistoryCard>,
+    search_stage: Stage<HistoryCard>,
 }
 
 crate::ui_local::ui_local! {
@@ -196,6 +204,10 @@ pub fn install(
     ui.on_remove_selected(|| ask_remove(None));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    // 可见区直接交给眼下摆的那份，不经 `with_state`（见 `swap_slots::Stage`）。
+    let stage = Stage::default();
+    let shown = stage.clone();
+    ui.on_arrange(move |view, fresh| shown.arrange(&view, fresh));
 
     let ui = app.global::<HistorySearch>();
     ui.on_submit(submit);
@@ -209,6 +221,9 @@ pub fn install(
     ui.on_remove_selected(|| ask_remove(Some(Which::Search)));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    let search_stage = Stage::default();
+    let shown = search_stage.clone();
+    ui.on_arrange(move |view, fresh| shown.arrange(&view, fresh));
 
     let paused = store.settings().bool(PAUSE_KEY);
     app.global::<History>().set_paused(paused);
@@ -228,6 +243,8 @@ pub fn install(
         pending: None,
         scroll_token: 0,
         search_scroll_token: 0,
+        stage,
+        search_stage,
     }));
 }
 
@@ -475,9 +492,11 @@ fn loaded(which: Which, generation: u64, fresh: bool, result: Result<Page, Domai
                     }
                 }
                 let from = l.cards.row_count();
-                for item in &page.list {
-                    l.cards.push(card_view(item, false, now, offset));
-                }
+                l.cards.extend(
+                    page.list
+                        .iter()
+                        .map(|item| card_view(item, false, now, offset)),
+                );
                 l.items.extend(page.list);
                 match which {
                     // 观看记录：游标由 Rust 算，空页判到底。
@@ -581,7 +600,9 @@ fn publish(s: &State, which: Which) {
                 return;
             }
             let ui = app.global::<History>();
-            ui.set_items(ModelRc::from(l.cards.clone()));
+            s.stage.show(&l.cards);
+            ui.set_items(l.cards.items());
+            ui.set_slots(slot_set(&l.cards));
             ui.set_phase(l.phase);
             ui.set_refreshing(l.loading && l.footer != FooterPhase::Loading);
             ui.set_error(l.error.as_str().into());
@@ -592,7 +613,9 @@ fn publish(s: &State, which: Which) {
         }
         Which::Search => {
             let ui = app.global::<HistorySearch>();
-            ui.set_items(ModelRc::from(l.cards.clone()));
+            s.search_stage.show(&l.cards);
+            ui.set_items(l.cards.items());
+            ui.set_slots(slot_set(&l.cards));
             ui.set_phase(l.phase);
             ui.set_error(l.error.as_str().into());
             ui.set_footer(l.footer);
@@ -600,6 +623,14 @@ fn publish(s: &State, which: Which) {
             ui.set_selecting(s.search_selecting);
             ui.set_checked_count(count);
         }
+    }
+}
+
+fn slot_set(cards: &SwapList<HistoryCard>) -> HistorySlotSet {
+    HistorySlotSet {
+        rows: cards.rows(),
+        spots: cards.spots(),
+        extent: cards.extent(),
     }
 }
 
@@ -698,7 +729,7 @@ fn load_covers(s: &State, which: Which, from: usize) {
     }
 }
 
-fn put_cover(model: &VecModel<HistoryCard>, row: usize, url: &str, px: crate::covers::Pixels) {
+fn put_cover(model: &SlotList<HistoryCard>, row: usize, url: &str, px: crate::covers::Pixels) {
     if let Some(mut card) = model.row_data(row)
         && card.cover_url.as_str() == url
     {

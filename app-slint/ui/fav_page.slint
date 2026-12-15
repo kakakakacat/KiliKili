@@ -22,6 +22,8 @@ import { Design, Motion, Type } from "design.slint";
 import { GlassCapsule, CapsuleIcon, GlassState } from "glass_chips.slint";
 import { ToolSquare, GhostIcon, PageTitle, AccentButton, Panel } from "page_head.slint";
 import { Login } from "login_page.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 // 一个收藏夹（收藏页网格的一张卡）。
 export struct FavFolderCard {
@@ -52,13 +54,28 @@ export struct FavItemCard {
     checked: bool,
 }
 
+// 一份网格的槽位（#938）：数据、位置、总长，同 `HistorySlotSet`（src/swap_slots.rs）。
+export struct FolderSlotSet {
+    rows: [FavFolderCard],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
+}
+
+export struct FavItemSlotSet {
+    rows: [FavItemCard],
+    spots: [SlotSpot],
+    extent: [SlotExtent],
+}
+
 export global Fav {
     in property <bool> refreshing;
     // 标签（基线 `FavTabType`）。「视频」以外的六个在 fav_tabs.slint（#426）。
     in property <[string]> tabs: ["视频", "追番", "追剧", "专栏", "笔记", "话题", "课堂"];
     // 当前标签，Rust 在 `select-tab` 里改。
     in-out property <int> tab;
+    // 全部收藏夹：只用来数条数。摆出来的卡片来自 `slots`（#938）。
     in property <[FavFolderCard]> items;
+    in property <FolderSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -75,6 +92,7 @@ export global Fav {
     callback create();
     callback sort();
     callback search();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global FavDetail {
@@ -104,7 +122,9 @@ export global FavDetail {
     // 页码倒序。
     in property <bool> page-desc;
 
+    // 全部收藏项：只用来数条数。摆出来的卡片来自 `slots`（#938）。
     in property <[FavItemCard]> items;
+    in property <FavItemSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -147,6 +167,7 @@ export global FavDetail {
     callback confirm-cancel();
     // 右下角「播放全部」（#433）。
     callback play-all();
+    callback arrange(SlotView, bool) -> length;
 }
 
 export global FavSearch {
@@ -155,6 +176,7 @@ export global FavSearch {
     in property <bool> is-owner;
     in property <int> order;
     in property <[FavItemCard]> items;
+    in property <FavItemSlotSet> slots;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -179,6 +201,7 @@ export global FavSearch {
     callback copy-selected(bool);
     callback confirm-accept();
     callback confirm-cancel();
+    callback arrange(SlotView, bool) -> length;
 }
 
 // 卡片网格的尺寸，几种网格共用。
@@ -549,11 +572,16 @@ export component Footer inherits Rectangle {
     }
 }
 
-// 收藏夹网格。
-component FolderGrid inherits PullToRefresh {
+// 收藏夹网格。原先是按行的 ListView；现在外层 ScrollView 自己滚，卡片只摆可见区
+// 附近的几行（#938，做法见 virtual_list.slint），回调里的下标一律来自 `spot.index`。
+export component FolderGrid inherits PullToRefresh {
     available: false;
     at-top: !list.visible || list.content-y >= -1px;
     in property <[FavFolderCard]> items;
+    // 摆出来的卡片（#938）。
+    in property <FolderSlotSet> set;
+    // 所在页面露着；藏起来时可见区报 0，槽位保持原样。
+    in property <bool> active: true;
     in property <FeedPhase> phase;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -562,6 +590,10 @@ component FolderGrid inherits PullToRefresh {
     callback load-more();
     callback retry();
     callback clicked(int);
+    callback arrange(SlotView, bool) -> length;
+    // 网格左上角在本组件里的位置（随滚动变），测试按槽位算该点哪里（src/qa/tab_grids.rs）。
+    out property <length> slots-x: grid.absolute-position.x - root.absolute-position.x;
+    out property <length> slots-y: grid.absolute-position.y - root.absolute-position.y;
 
     changed scroll-token => {
         list.content-y = 0;
@@ -572,6 +604,12 @@ component FolderGrid inherits PullToRefresh {
     }
 
     property <int> rows: ceil(items.length / m.cols);
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+
+    // 调试出图与测试用：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
@@ -602,31 +640,52 @@ component FolderGrid inherits PullToRefresh {
         }
     }
 
-    list := ListView {
-        visible: phase == FeedPhase.ready && items.length > 0;
-        for r in rows + 1: Rectangle {
-            height: r < rows ? m.cell-h + m.gap-y : 64px;
-            if r < rows: Rectangle {
-                for c in m.cols: FolderTile {
-                    property <int> index: r * m.cols + c;
-                    visible: index < items.length;
-                    item: items[index];
-                    flat: m.flat;
-                    x: m.pad + c * (m.cell-w + m.gap-x) + m.margin;
-                    y: m.top;
-                    width: m.cell-w - 2 * m.margin;
-                    height: m.cell-h - 2 * m.margin;
-                    clicked => {
-                        root.clicked(index);
-                    }
+    list := ScrollView {
+        visible: show-list;
+        // 网格右边多出的那份列间距不能撑出横向滚动。
+        content-width: self.visible-width;
+        content-height: rows * (m.cell-h + m.gap-y) + 64px;
+
+        // 格宽里带着一份列间距，核心的行列间距都是 0（间距随卡片档变）。
+        grid := SlotArea {
+            x: m.pad;
+            y: 0;
+            width: m.avail + m.gap-x;
+            viewport: MediaAnimation.clip-area(root.active && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: root.set.extent[0];
+            lanes: m.cols;
+            fixed-size: m.cell-h + m.gap-y;
+            arrange(view, fresh) => {
+                return root.arrange(view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
+            }
+
+            for row[i] in root.set.rows: FolderTile {
+                property <SlotSpot> spot: root.set.spots[i];
+                visible: spot.index >= 0;
+                item: row;
+                flat: m.flat;
+                x: spot.cross + m.margin;
+                y: spot.main + m.top;
+                width: m.cell-w - 2 * m.margin;
+                height: m.cell-h - 2 * m.margin;
+                clicked => {
+                    root.clicked(spot.index);
                 }
             }
-            if r == rows: Footer {
-                footer: root.footer;
-                footer-error: root.footer-error;
-                retry => {
-                    root.retry();
-                }
+        }
+
+        Footer {
+            x: 0;
+            y: rows * (m.cell-h + m.gap-y);
+            width: list.visible-width;
+            height: 64px;
+            footer: root.footer;
+            footer-error: root.footer-error;
+            retry => {
+                root.retry();
             }
         }
 
@@ -1069,14 +1128,24 @@ component FavRow inherits Rectangle {
 }
 
 // 收藏项网格：详情页的展开头部随列表折叠，搜索页从第一行卡片开始。
-// 手机档一列横排卡（FavRow），其余照 GridMetrics 出玻璃卡片网格。
-component FavGrid inherits PullToRefresh {
+// 手机档一列横排卡（FavRow），其余照 GridMetrics 出玻璃卡片网格。卡片只摆可见区
+// 附近的几行（#938，做法见 virtual_list.slint），回调里的下标一律来自 `spot.index`。
+export component FavGrid inherits PullToRefresh {
     available: false;
     at-top: !list.visible || list.content-y >= -1px;
     in property <bool> header;
     out property <float> header-progress: header ? collapse.progress : 0;
     in property <bool> owner;
     in property <[FavItemCard]> items;
+    // 摆出来的卡片（#938）。
+    in property <FavItemSlotSet> set;
+    // 所在页面露着；藏起来时可见区报 0，槽位保持原样。
+    in property <bool> active: true;
+    callback arrange(SlotView, bool) -> length;
+    // 网格左上角在本组件里的位置（随滚动变），测试按槽位算该点哪里（src/qa/tab_grids.rs）。
+    // 网格在 `if` 里，外面引用不到，照它自己的 x / y 算。
+    out property <length> slots-x: row-mode ? 0px : m.pad;
+    out property <length> slots-y: list.content-y + head-h + top;
     in property <FeedPhase> phase;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -1107,6 +1176,11 @@ component FavGrid inherits PullToRefresh {
     property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
     property <length> cell-h: row-mode ? row-card-h : m.cell-h;
     property <length> top: row-mode ? 4px : m.top;
+
+    // 调试出图与测试用：往下滚 n 屏，滚到底为止。
+    public function scroll-pages(n: int) {
+        list.content-y = max(list.visible-height - list.content-height, list.content-y - n * list.visible-height);
+    }
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && items.length > 0 {
@@ -1152,49 +1226,70 @@ component FavGrid inherits PullToRefresh {
                 root.retry();
             }
         }
+        // 原先这里把全部卡片都建出来（行高不一的头部 + 卡片，用 ScrollView 自算高度，
+        // 见上）；现在卡片只摆可见区附近的几行，头部、页脚照旧在网格之外。
         if show-list: Rectangle {
             x: 0;
             y: head-h;
             width: root.width;
             height: body-h;
-            if row-mode: Rectangle {
-                for item[index] in items: FavRow {
-                    item: item;
-                    owner: root.owner;
-                    cover-w: row-cover-w;
-                    x: 16px;
-                    y: top + index * row-h;
-                    width: root.width - 32px;
-                    height: row-card-h;
-                    clicked => {
-                        root.clicked(index);
-                    }
-                    long-pressed => {
-                        root.long-pressed(index);
-                    }
-                    remove => {
-                        root.remove(index);
-                    }
+            // 格宽里带着一份列间距，核心的行列间距都是 0；横排卡一列、左右各留 16。
+            grid := SlotArea {
+                x: row-mode ? 0px : m.pad;
+                y: top;
+                width: row-mode ? root.width : m.avail + m.gap-x;
+                viewport: MediaAnimation.clip-area(root.active && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+                extent: root.set.extent[0];
+                lanes: cols;
+                fixed-size: row-h;
+                arrange(view, fresh) => {
+                    return root.arrange(view, fresh);
                 }
-            }
-            if !row-mode: Rectangle {
-                for item[index] in items: FavTile {
-                    item: item;
-                    glass: true;
-                    flat: m.flat;
-                    owner: root.owner;
-                    x: m.pad + mod(index, cols) * (m.cell-w + m.gap-x) + m.margin;
-                    y: top + floor(index / cols) * row-h;
-                    width: m.cell-w - 2 * m.margin;
-                    height: m.cell-h - 2 * m.margin;
-                    clicked => {
-                        root.clicked(index);
+                moved(distance) => {
+                    list.content-y -= distance;
+                }
+
+                // 两种外观共用一套槽位：转屏换档时条目跟着重建，下标仍来自 `spot`。
+                for row[i] in root.set.rows: Rectangle {
+                    property <SlotSpot> spot: root.set.spots[i];
+                    visible: spot.index >= 0;
+                    x: row-mode ? 16px : spot.cross + m.margin;
+                    y: spot.main;
+                    width: row-mode ? root.width - 32px : m.cell-w - 2 * m.margin;
+                    height: row-mode ? row-card-h : m.cell-h - 2 * m.margin;
+
+                    if row-mode: FavRow {
+                        item: row;
+                        owner: root.owner;
+                        cover-w: row-cover-w;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.clicked(spot.index);
+                        }
+                        long-pressed => {
+                            root.long-pressed(spot.index);
+                        }
+                        remove => {
+                            root.remove(spot.index);
+                        }
                     }
-                    long-pressed => {
-                        root.long-pressed(index);
-                    }
-                    remove => {
-                        root.remove(index);
+                    if !row-mode: FavTile {
+                        item: row;
+                        glass: true;
+                        flat: m.flat;
+                        owner: root.owner;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.clicked(spot.index);
+                        }
+                        long-pressed => {
+                            root.long-pressed(spot.index);
+                        }
+                        remove => {
+                            root.remove(spot.index);
+                        }
                     }
                 }
             }
@@ -1735,13 +1830,20 @@ export component FavPage inherits Rectangle {
                 select(i) => { Fav.select-tab(i); }
                 ActiveTabPage {
                     offset: fav-pager.active-offset;
-                    if Fav.tab != 0: FavTabsBody { }
+                    if Fav.tab != 0: FavTabsBody {
+                        active: root.visible;
+                    }
 
                     if Fav.tab == 0: FolderGrid {
                                          available: Fav.phase != FeedPhase.loading;
                                          refreshing: Fav.refreshing;
                                          refresh => { Fav.refresh(); }
                         items: Fav.items;
+                        set: Fav.slots;
+                        active: root.visible;
+                        arrange(view, fresh) => {
+                            return Fav.arrange(view, fresh);
+                        }
                         phase: Fav.phase;
                         error: Fav.error;
                         footer: Fav.footer;
@@ -1929,6 +2031,11 @@ export component FavDetailPage inherits Rectangle {
             header: true;
             owner: FavDetail.is-owner;
             items: FavDetail.items;
+            set: FavDetail.slots;
+            active: root.visible;
+            arrange(view, fresh) => {
+                return FavDetail.arrange(view, fresh);
+            }
             phase: FavDetail.phase;
             error: FavDetail.error;
             footer: FavDetail.footer;
@@ -2035,6 +2142,11 @@ export component FavDetailPage inherits Rectangle {
                 header: false;
                 owner: FavDetail.is-owner;
                 items: FavDetail.items;
+                set: FavDetail.slots;
+                active: root.visible;
+                arrange(view, fresh) => {
+                    return FavDetail.arrange(view, fresh);
+                }
                 phase: FavDetail.phase;
                 error: FavDetail.error;
                 footer: FavDetail.footer;
@@ -2340,6 +2452,11 @@ export component FavSearchPage inherits Rectangle {
                 height: parent.height;
                 owner: FavSearch.is-owner;
                 items: FavSearch.items;
+                set: FavSearch.slots;
+                active: root.visible;
+                arrange(view, fresh) => {
+                    return FavSearch.arrange(view, fresh);
+                }
                 phase: FavSearch.phase;
                 error: FavSearch.error;
                 footer: FavSearch.footer;

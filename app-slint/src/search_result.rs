@@ -2,7 +2,6 @@
 //! 此处只管理 Slint 页面的选择、分页、封面和异步生命周期。
 
 use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_api::search::{self, SearchParams};
@@ -14,14 +13,18 @@ use bili_domain::search::{
     SearchUserItem, SearchVideoItem,
 };
 use bili_domain::search_filter as filters;
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, FilterOption, FooterPhase, ResultItem, SearchResults};
+use crate::slots::SlotList;
+use crate::swap_slots::{Stage, SwapList};
+use crate::{
+    AppWindow, FeedPhase, FilterOption, FooterPhase, ResultItem, ResultSlotSet, SearchResults,
+};
 
 #[derive(Default, Clone)]
 struct Selection {
@@ -38,7 +41,8 @@ struct Selection {
 
 struct Tab {
     pager: Pager,
-    rows: Rc<VecModel<ResultItem>>,
+    /// 界面只摆可见区附近的几张（#938）。
+    rows: SwapList<ResultItem>,
     count: Option<i64>,
     phase: FeedPhase,
     error: String,
@@ -52,7 +56,7 @@ impl Tab {
     fn new() -> Self {
         Self {
             pager: Pager::default(),
-            rows: Rc::new(VecModel::default()),
+            rows: SwapList::default(),
             count: None,
             phase: FeedPhase::Loading,
             error: String::new(),
@@ -74,6 +78,8 @@ struct State {
     current: usize,
     generation: u64,
     scroll_token: i32,
+    /// 结果网格眼下摆的是哪个分类的那份（#938）。
+    stage: Stage<ResultItem>,
 }
 
 crate::ui_local::ui_local! {
@@ -114,6 +120,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_refresh(refresh);
     ui.on_more(more);
     ui.on_retry(retry);
+    // 可见区直接交给眼下摆的那份，不经 `with_state`（见 `swap_slots::Stage`）。
+    let stage = Stage::default();
+    let shown = stage.clone();
+    ui.on_arrange(move |view, fresh| shown.arrange(&view, fresh));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -126,6 +136,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         current: 0,
         generation: 0,
         scroll_token: 0,
+        stage,
     }));
 }
 
@@ -244,7 +255,13 @@ fn show(s: &State) {
     let sel = &tab.selection;
     ui.set_current(i32::try_from(s.current).unwrap_or_default());
     ui.set_scroll_token(s.scroll_token);
-    ui.set_items(tab.rows.clone().into());
+    s.stage.show(&tab.rows);
+    ui.set_items(tab.rows.items());
+    ui.set_slots(ResultSlotSet {
+        rows: tab.rows.rows(),
+        spots: tab.rows.spots(),
+        extent: tab.rows.extent(),
+    });
     ui.set_phase(tab.phase);
     ui.set_refreshing(tab.pager.refreshing());
     ui.set_error(tab.error.clone().into());
@@ -808,13 +825,11 @@ fn finish(job: Job, result: Result<Fetched, LoadError>) {
                 } else {
                     tab.rows.row_count()
                 };
-                let mut rows = if from == 0 {
-                    Vec::new()
-                } else {
-                    (0..from).filter_map(|i| tab.rows.row_data(i)).collect()
-                };
-                rows.extend(fetched.rows.into_iter().map(|r| {
-                    ResultItem {
+                // 翻页只接上新的一页：整份重摆的话槽位全要换数据。
+                let rows: Vec<ResultItem> = fetched
+                    .rows
+                    .into_iter()
+                    .map(|r| ResultItem {
                         title: r.title.into(),
                         subtitle: r.subtitle.into(),
                         detail: r.detail.into(),
@@ -831,9 +846,13 @@ fn finish(job: Job, result: Result<Fetched, LoadError>) {
                         room: r.room.into(),
                         season: r.season.into(),
                         contest: r.contest.into(),
-                    }
-                }));
-                tab.rows.set_vec(rows);
+                    })
+                    .collect();
+                if from == 0 {
+                    tab.rows.set_vec(rows);
+                } else {
+                    tab.rows.extend(rows);
+                }
                 tab.count = count.or(tab.count);
                 tab.phase = FeedPhase::Ready;
                 tab.footer = if tab.pager.is_end() {
@@ -887,7 +906,7 @@ fn load_covers(s: &State, tab: usize, from: usize) {
     }
 }
 
-fn put_cover(model: &VecModel<ResultItem>, row: usize, url: &str, px: crate::covers::Pixels) {
+fn put_cover(model: &SlotList<ResultItem>, row: usize, url: &str, px: crate::covers::Pixels) {
     if let Some(mut item) = model.row_data(row)
         && item.cover_url.as_str() == url
     {

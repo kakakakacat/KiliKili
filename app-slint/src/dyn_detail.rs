@@ -15,6 +15,7 @@
 //! - **转发 / 赞**：`dyn_list::fetch_repost_list`（offset 翻页）与
 //!   `dynamic::fetch_like_list`（页码 + 上一页最后一个人的 mid），各自第一次露面
 //!   才取；标签上的数先用卡片的计数，取回来后换成接口给的总数（基线 `count`）。
+//!   两个列表都只摆可见区附近的几条（`SlotList`，#938）。
 //! - **底栏**：转发（#497 的转发面板）、分享（同卡片菜单，复制
 //!   `opus` 链接）、评论（切到评论标签）、点赞（`dyn_menu::like`）。
 //!
@@ -37,10 +38,12 @@ use bili_domain::dynamic::{DynamicAuthor, LikeListPage};
 use bili_domain::error::DomainError;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
+use virtual_list::Config;
 
 use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, DynDetail, DynRepostRow, DynUserRow, FeedPhase, FooterPhase, ReplyPicture};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -54,6 +57,11 @@ const CACHE: usize = 16;
 
 /// 头像、表情、配图的缩略图质量。
 const QUALITY: u32 = image_url::DEFAULT_QUALITY;
+
+/// 转发 / 赞一行的估计高度（量到之前先这么排）与可见区上下多摆的长度（#938）。
+const REPOST_ESTIMATE: f32 = 90.0;
+const LIKE_ESTIMATE: f32 = 60.0;
+const OVERSCAN: f32 = 300.0;
 
 /// 表情边长的基准（基线 `emoteScale * 20.0`）。
 const EMOTE_UNIT: f64 = 20.0;
@@ -90,13 +98,13 @@ struct State {
     cache: Vec<DynCard>,
     scroll_token: i32,
 
-    reposts: Rc<VecModel<DynRepostRow>>,
+    reposts: Rc<SlotList<DynRepostRow>>,
     repost_items: Vec<RepostItem>,
     repost_paging: Paging,
     repost_offset: Option<String>,
     links: Vec<Link>,
 
-    likes: Rc<VecModel<DynUserRow>>,
+    likes: Rc<SlotList<DynUserRow>>,
     like_items: Vec<DynamicAuthor>,
     like_paging: Paging,
     like_page: i32,
@@ -121,11 +129,39 @@ fn window() -> Option<AppWindow> {
 }
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let reposts = Rc::new(VecModel::<DynRepostRow>::default());
-    let likes = Rc::new(VecModel::<DynUserRow>::default());
+    let reposts: Rc<SlotList<DynRepostRow>> = slot_list(app, REPOST_ESTIMATE, |ui, extent| {
+        ui.set_repost_extent(extent)
+    });
+    let likes: Rc<SlotList<DynUserRow>> =
+        slot_list(app, LIKE_ESTIMATE, |ui, extent| ui.set_like_extent(extent));
     let ui = app.global::<DynDetail>();
-    ui.set_reposts(ModelRc::from(reposts.clone()));
-    ui.set_likes(ModelRc::from(likes.clone()));
+    ui.set_reposts(reposts.source());
+    ui.set_repost_slots(reposts.rows(0));
+    ui.set_repost_spots(reposts.spots(0));
+    ui.set_likes(likes.source());
+    ui.set_like_slots(likes.rows(0));
+    ui.set_like_spots(likes.spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    {
+        let (repost, like) = (reposts.clone(), likes.clone());
+        ui.on_arrange(move |tab, view, fresh| {
+            if tab == TAB_LIKE {
+                like.arrange(&view, fresh)
+            } else {
+                repost.arrange(&view, fresh)
+            }
+        });
+    }
+    {
+        let (repost, like) = (reposts.clone(), likes.clone());
+        ui.on_sized(move |tab, sized, fresh| {
+            if tab == TAB_LIKE {
+                like.sized(&sized, fresh);
+            } else {
+                repost.sized(&sized, fresh);
+            }
+        });
+    }
     if let Some(rows) = crate::dyn_feed::detail_rows() {
         ui.set_card(rows);
     }
@@ -159,6 +195,25 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         like_uid_offset: None,
         images_loading: HashSet::new(),
     }));
+}
+
+/// 转发 / 赞的一列（#938）：每列只有一种条目，行高要量。
+fn slot_list<T: Clone + 'static>(
+    app: &AppWindow,
+    estimate: f32,
+    publish: fn(&DynDetail, crate::SlotExtent),
+) -> Rc<SlotList<T>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        Config::measured(estimate, OVERSCAN),
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                publish(&app.global::<DynDetail>(), extent);
+            }
+        },
+    ))
 }
 
 // ─────────────────────────── 打开与返回 ───────────────────────────
@@ -373,11 +428,11 @@ fn reset_lists(s: &mut State) {
     s.repost_items.clear();
     s.repost_offset = None;
     s.links.clear();
-    s.reposts.set_vec(Vec::new());
+    s.reposts.clear();
     s.like_items.clear();
     s.like_page = 1;
     s.like_uid_offset = None;
-    s.likes.set_vec(Vec::new());
+    s.likes.clear();
     if let Some(app) = s.window.upgrade() {
         let ui = app.global::<DynDetail>();
         ui.set_repost_phase(FeedPhase::Loading);
@@ -560,20 +615,21 @@ fn reposts_loaded(generation: u64, first: bool, result: Result<RepostListPage, D
         if first {
             s.repost_items.clear();
             s.links.clear();
-            s.reposts.set_vec(Vec::new());
+            s.reposts.clear();
         }
         s.repost_offset = Some(page.offset.clone());
         s.repost_paging.end = !page.has_more;
         ui.set_forward_count(display_format::count(page.total_count).into());
-        // 没有作者的条目基线画成空，这里不建行。
+        // 没有作者的条目基线画成空，这里不建行。一页接完再交给列表，只排一次。
+        let mut rows = Vec::with_capacity(page.items.len());
         for item in page.items {
             let Some(a) = item.author.clone() else {
                 continue;
             };
-            let row = repost_row(s, &item, &a);
-            s.reposts.push(row);
+            rows.push(repost_row(s, &item, &a));
             s.repost_items.push(item);
         }
+        s.reposts.extend(rows);
         ui.set_repost_phase(FeedPhase::Ready);
         ui.set_repost_footer(if s.repost_paging.end {
             FooterPhase::End
@@ -661,18 +717,16 @@ fn likes_loaded(
         };
         if first {
             s.like_items.clear();
-            s.likes.set_vec(Vec::new());
+            s.likes.clear();
         }
         // 基线 `CommonListController`：成功一页页码加一，游标是这页最后一个人。
         s.like_page = page + 1;
         s.like_uid_offset = list.items.last().map(|a| a.mid);
         s.like_paging.end = !list.has_more || list.items.is_empty();
         ui.set_like_count(display_format::count(list.total_count).into());
-        for a in list.items {
-            let row = user_row(&s.covers, &a);
-            s.likes.push(row);
-            s.like_items.push(a);
-        }
+        let rows: Vec<DynUserRow> = list.items.iter().map(|a| user_row(&s.covers, a)).collect();
+        s.likes.extend(rows);
+        s.like_items.extend(list.items);
         ui.set_like_phase(FeedPhase::Ready);
         ui.set_like_footer(if s.like_paging.end {
             FooterPhase::End
@@ -794,10 +848,10 @@ fn repost_row(s: &mut State, item: &RepostItem, a: &DynamicAuthor) -> DynRepostR
 
 fn load_images(s: &mut State) {
     let mut urls: Vec<String> = Vec::new();
-    for r in s.likes.iter() {
+    for r in (0..s.likes.row_count()).filter_map(|k| s.likes.row_data(k)) {
         urls.push(r.face_url.to_string());
     }
-    for r in s.reposts.iter() {
+    for r in (0..s.reposts.row_count()).filter_map(|k| s.reposts.row_data(k)) {
         urls.push(r.face_url.to_string());
         urls.extend(r.text.iter().map(|x| x.emote_url.to_string()));
         urls.extend(r.pictures.iter().map(|x| x.url.to_string()));

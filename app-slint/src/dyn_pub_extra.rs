@@ -40,11 +40,16 @@ use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 use tokio::task::AbortHandle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::Covers;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, DynMentionRow, DynPubExtra, DynTopicRow, DynVoteOptRow};
 
+/// 话题面板一行的高度（同界面 `TopicItem`）与可见区上下多摆的长度（#938）。
+const TOPIC_ROW: f32 = 58.0;
+const OVERSCAN: f32 = 300.0;
 /// 搜索框停手多久再搜（基线 `DebounceStreamState.duration`）。
 const DEBOUNCE: Duration = Duration::from_millis(300);
 /// 头像 / 选项图的缩略图质量。
@@ -100,7 +105,8 @@ struct State {
     checked: Vec<(String, String)>,
     mention_rows: Rc<VecModel<DynMentionRow>>,
     topics: Vec<TopicItem>,
-    topic_rows: Rc<VecModel<DynTopicRow>>,
+    /// 话题搜索会一页页往下翻，只摆可见区附近的几行（#938）。
+    topic_rows: Rc<SlotList<DynTopicRow>>,
     topic_page: i64,
     topic_end: bool,
     topic_loading: bool,
@@ -151,11 +157,31 @@ fn is_current(generation: u64) -> bool {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let mention_rows = Rc::new(VecModel::<DynMentionRow>::default());
-    let topic_rows = Rc::new(VecModel::<DynTopicRow>::default());
+    let weak = app.as_weak();
+    let topic_rows: Rc<SlotList<DynTopicRow>> = Rc::new(SlotList::new(
+        Config {
+            sizing: Sizing::Fixed(TOPIC_ROW),
+            ..Config::measured(TOPIC_ROW, OVERSCAN)
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<DynPubExtra>().set_topic_extent(extent);
+            }
+        },
+    ));
     let vote_rows = Rc::new(VecModel::<DynVoteOptRow>::default());
     let ui = app.global::<DynPubExtra>();
     ui.set_mention_rows(ModelRc::from(mention_rows.clone()));
-    ui.set_topic_rows(ModelRc::from(topic_rows.clone()));
+    ui.set_topic_rows(topic_rows.source());
+    ui.set_topic_slots(topic_rows.rows(0));
+    ui.set_topic_spots(topic_rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    {
+        let list = topic_rows.clone();
+        ui.on_topic_arrange(move |view, fresh| list.arrange(&view, fresh));
+    }
     ui.set_vote_options(ModelRc::from(vote_rows.clone()));
     ui.on_keyword_edited(|_| schedule_search());
     ui.on_reload(search_now);
@@ -558,11 +584,9 @@ fn topics_loaded(
                 s.topic_page = page;
                 if page <= 1 {
                     s.topics.clear();
-                    s.topic_rows.set_vec(Vec::new());
+                    s.topic_rows.clear();
                 }
-                for t in &found.items {
-                    s.topic_rows.push(topic_row(t));
-                }
+                s.topic_rows.extend(found.items.iter().map(topic_row));
                 s.topics.extend(found.items);
             });
             with_ui(|ui| {

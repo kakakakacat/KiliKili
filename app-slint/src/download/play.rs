@@ -12,7 +12,8 @@
 //!   （[`crate::nav::open_offline`]）。详情页进离线模式：只有「离线视频」一个
 //!   标签，没有评论与相关视频（基线 `showReply` / `showRelatedVideo` 为假）。
 //! - **列表**：全部已下完的条目（基线 `LocalIntroController` 取
-//!   `DownloadController.seasons` 的全部），点一条原地换播。
+//!   `DownloadController.seasons` 的全部），点一条原地换播。条数可能上百，只摆
+//!   可见区附近的几行（`SlotList`，#938）。
 //! - **进度**：离开详情页、换条时按基线 `cacheLocalProgress` 记在宿主存储的
 //!   [`PROGRESS_KEY`] 下（`cid → 毫秒`），打开时据此续播。
 //! - **弹幕 / 空降片段**：读条目目录里的 `danmaku.pb` 与 `entry.json` 的
@@ -45,11 +46,13 @@ use bili_domain::download as rules;
 use bili_domain::play_queue::PlayRepeat;
 use bili_domain::player::MediaSource;
 use bili_store::download::LocalEntry;
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::Covers;
 use crate::player::LocalSource;
+use crate::slots::SlotList;
 use crate::{AppWindow, DetailFeed, OfflineRow};
 
 /// 本地观看进度在宿主存储里的键（基线 `watchProgress` 箱：`cid → 毫秒`）。
@@ -71,8 +74,12 @@ struct State {
     generation: u64,
     /// 每换一次列表加一：在途的列表封面据此认出自己是不是过期的。
     list_generation: u64,
-    rows: Rc<VecModel<OfflineRow>>,
+    rows: Rc<SlotList<OfflineRow>>,
 }
+
+/// 「离线视频」一行的高度（同界面 `OfflineItem`）与可见区上下多摆的长度（#938）。
+const ROW_HEIGHT: f32 = 112.0;
+const OVERSCAN: f32 = 300.0;
 
 crate::ui_local::ui_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
@@ -83,9 +90,29 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
-    let rows = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let rows: Rc<SlotList<OfflineRow>> = Rc::new(SlotList::new(
+        Config {
+            sizing: Sizing::Fixed(ROW_HEIGHT),
+            ..Config::measured(ROW_HEIGHT, OVERSCAN)
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<DetailFeed>().set_offline_extent(extent);
+            }
+        },
+    ));
     let ui = app.global::<DetailFeed>();
-    ui.set_offline_rows(ModelRc::from(rows.clone()));
+    ui.set_offline_rows(rows.source());
+    ui.set_offline_slots(rows.rows(0));
+    ui.set_offline_spots(rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    {
+        let list = rows.clone();
+        ui.on_offline_arrange(move |view, fresh| list.arrange(&view, fresh));
+    }
     ui.on_offline_pick(|i| {
         // 点当前这条不响应（基线 `if (isCurr) return`）。
         let current = with_state(|s| s.index).flatten();
@@ -156,7 +183,7 @@ pub fn leave() {
         s.subtitles.clear();
         s.list.clear();
         s.list_generation += 1;
-        s.rows.set_vec(Vec::new());
+        s.rows.clear();
         if let Some(app) = s.window.upgrade() {
             app.global::<DetailFeed>().set_offline(false);
         }

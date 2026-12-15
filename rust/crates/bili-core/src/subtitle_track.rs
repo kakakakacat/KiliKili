@@ -36,6 +36,8 @@ pub struct SubtitleTrack {
     /// `reach[i]` = 前 `i + 1` 条里最晚的结束时刻：往回扫到它不超过查询时刻
     /// 就可以停，不必扫到头（有一条很长的句子盖住后面许多条时也对）。
     reach: Vec<f64>,
+    /// 常亮的一句（[`Self::still`]）：与时钟无关，一直显示。
+    still: bool,
 }
 
 impl SubtitleTrack {
@@ -67,7 +69,51 @@ impl SubtitleTrack {
             latest = latest.max(c.to_ms);
             reach.push(latest);
         }
-        Self { cues: list, reach }
+        Self {
+            cues: list,
+            reach,
+            still: false,
+        }
+    }
+
+    /// 常亮的一句（#889 步骤 5，#921）：直播实时字幕哪一刻显示哪一句由
+    /// [`crate::live_subtitle::Timeline`] 在 UI 线程按播放进度决定，交到出帧
+    /// 流水线的只是「现在这句」。它不看视频时钟（直播不给字幕宿主报进度），
+    /// 也不会自己到点消失——换句、清空都由宿主换一条轨。
+    ///
+    /// 去空白同 [`Self::new`]；去完为空时是空轨（什么都不显示）。
+    #[must_use]
+    pub fn still(text: &str) -> Self {
+        let text = trim_like_baseline(text);
+        if text.is_empty() {
+            return Self::default();
+        }
+        Self {
+            cues: vec![Cue {
+                from_ms: f64::NEG_INFINITY,
+                to_ms: f64::INFINITY,
+                text: text.to_owned(),
+            }],
+            reach: vec![f64::INFINITY],
+            still: true,
+        }
+    }
+
+    /// 是 [`Self::still`] 建的：显示内容不随时间变，不必按 vsync 检查。
+    #[must_use]
+    pub fn is_still(&self) -> bool {
+        self.still
+    }
+
+    /// 时钟读数为 `clock_ms`（`None` = 时钟还不能用：没快照或刚 seek）时要
+    /// 显示的条目。常亮的轨不看时钟；其余同 [`Self::active`]，时钟不能用时
+    /// 什么都不显示。
+    #[must_use]
+    pub fn shown(&self, clock_ms: Option<f64>) -> Vec<usize> {
+        if self.still {
+            return (0..self.cues.len()).collect();
+        }
+        clock_ms.map(|t| self.active(t)).unwrap_or_default()
     }
 
     #[must_use]
@@ -121,7 +167,7 @@ impl SubtitleTrack {
     /// 再没有变化时 `None`。渲染线程据此知道静止多久之后要再合成一次。
     #[must_use]
     pub fn next_change(&self, t_ms: f64) -> Option<f64> {
-        if !t_ms.is_finite() {
+        if !t_ms.is_finite() || self.still {
             return None;
         }
         let end = self.cues.partition_point(|c| c.from_ms <= t_ms);
@@ -447,5 +493,31 @@ mod tests {
         assert_eq!(shown(&c, 10.0), None);
         c.sync(5200.0, true, 30.0);
         assert_eq!(shown(&c, 30.0).as_deref(), Some("三"));
+    }
+
+    #[test]
+    fn still_track_ignores_the_clock() {
+        let t = SubtitleTrack::still("\u{FEFF} 现在这句 ");
+        assert!(t.is_still());
+        assert_eq!(t.len(), 1);
+        // 时钟不能用（直播不报进度）时也显示。
+        assert_eq!(t.shown(None), vec![0]);
+        assert_eq!(t.shown(Some(-5.0)), vec![0]);
+        assert_eq!(t.shown(Some(1.0e12)), vec![0]);
+        assert_eq!(t.text(&t.shown(None)), "现在这句");
+        // 不会自己到点变。
+        assert_eq!(t.next_change(0.0), None);
+        // 空白：空轨。
+        let empty = SubtitleTrack::still(" \n ");
+        assert!(empty.is_empty() && !empty.is_still());
+        assert!(empty.shown(None).is_empty());
+    }
+
+    #[test]
+    fn timed_track_needs_the_clock() {
+        let t = track();
+        assert!(!t.is_still());
+        assert!(t.shown(None).is_empty());
+        assert_eq!(t.shown(Some(1500.0)), t.active(1500.0));
     }
 }

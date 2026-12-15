@@ -71,8 +71,8 @@ pub(super) struct DanmakuGl {
     gpu: Option<Gpu>,
     /// 这个上下文上建过、失败了：不再重试，弹幕不画（视频照常）。
     failed: bool,
-    cache: SpriteCache<glow::Texture>,
-    worker: Worker,
+    cache: SpriteCache<SpriteKey, glow::Texture>,
+    worker: Worker<SpriteKey>,
     frame: u64,
     /// 上一次合成贴了几张；从有到无时还要再合成一次，把残留擦掉。
     drawn: usize,

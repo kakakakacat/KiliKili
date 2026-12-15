@@ -22,6 +22,7 @@
 
 use slint::fontique_012::fontique;
 use std::collections::HashSet;
+use std::hash::Hash;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
@@ -35,7 +36,10 @@ use tiny_skia::{
     PixmapPaint, Point, RadialGradient, Shader, SpreadMode, Stroke, SweepGradient, Transform,
 };
 
+use bili_core::subtitle_style;
+
 use super::{SpriteKey, SpriteSize};
+use crate::subtitle_overlay::{LineBox, SubtitleKey, subtitle_geometry};
 
 /// 一张光栅化好的小图：预乘 alpha 的 RGBA8，第 0 行是顶边。
 pub struct Bitmap {
@@ -186,6 +190,105 @@ impl Rasterizer {
         };
         let g = row_geometry((text_width, 0.0), (badge_width, 0.0), 0.0, self_send, 1.0);
         Some(g.row.0)
+    }
+
+    /// 画一句字幕（#889）：按换行宽度自动换行、逐行居中，白字；有底色时
+    /// 每行后面一块黑底，否则黑色描边。内容为空、或字体集合里一个能用的
+    /// 字体都没有时 `None`。
+    ///
+    /// 整形与双向文字交给 Parley（harfrust 整形、ICU 断行与双向）：阿拉伯文
+    /// 这类从右到左的段落按段落方向排、逐行居中，印地语、泰文的字形组合
+    /// 也由它完成，这里只按排好的字形画。
+    pub fn draw_subtitle(&mut self, key: &SubtitleKey) -> Option<Bitmap> {
+        use parley::style::{FontFamily, FontFamilyName, GenericFamily};
+        let scale = key.scale();
+        let text: &str = &key.text;
+        if text.trim().is_empty() {
+            return None;
+        }
+        let families = vec![
+            FontFamilyName::Generic(GenericFamily::SystemUi),
+            FontFamilyName::Generic(GenericFamily::SansSerif),
+        ];
+        let mut builder = self
+            .shaping
+            .ranged_builder(&mut self.fonts, text, 1.0, false);
+        builder.push_default(parley::StyleProperty::FontFamily(FontFamily::List(
+            families.into(),
+        )));
+        builder.push_default(parley::StyleProperty::FontSize(key.font_size() * scale));
+        builder.push_default(parley::StyleProperty::FontWeight(parley::FontWeight::new(
+            f32::from(key.font_weight),
+        )));
+        builder.push_default(parley::StyleProperty::LineHeight(
+            parley::LineHeight::FontSizeRelative(subtitle_style::LINE_HEIGHT),
+        ));
+        builder.push_default(parley::StyleProperty::LetterSpacing(
+            subtitle_style::LETTER_SPACING * scale,
+        ));
+        builder.push_default(parley::StyleProperty::WordSpacing(
+            subtitle_style::WORD_SPACING * scale,
+        ));
+        // 放不下的长词（网址、没有空格的长串）也折行，不冲出换行宽度（Flutter
+        // `Text` 同样会在词内折）。
+        builder.push_default(parley::StyleProperty::OverflowWrap(
+            parley::OverflowWrap::BreakWord,
+        ));
+        let mut layout = builder.build(text);
+        layout.break_all_lines(Some(key.wrap_width() * scale));
+        layout.align(
+            parley::Alignment::Center,
+            parley::AlignmentOptions::default(),
+        );
+        let rtl = layout.is_rtl();
+        let lines: Vec<LineBox> = layout
+            .lines()
+            .map(|line| {
+                let m = line.metrics();
+                // 行尾挂出去的空白不算：从左到右时挂在右边，从右到左时挂在左边
+                // （Parley 的对齐就是这么算的，见 `parley::layout::alignment`）。
+                let visible = m.advance - m.hanging_advance;
+                let left = if rtl {
+                    m.offset + m.hanging_advance
+                } else {
+                    m.offset
+                };
+                LineBox {
+                    left,
+                    right: left + visible,
+                    top: m.block_min_coord,
+                    bottom: m.block_max_coord,
+                }
+            })
+            .collect();
+        // 描边（基线 Flutter `PaintingStyle.stroke`）居中压在轮廓上、画在填充
+        // 下面，露在外面的是一半；`draw_layout` 的描边宽是「露在外面的宽度」。
+        let stroke = key.stroke_width().map_or(0.0, |w| w * scale / 2.0);
+        let geometry = subtitle_geometry(&lines, stroke)?;
+        let mut pixmap = Pixmap::new(geometry.size.width, geometry.size.height)?;
+        if let Some(alpha) = key.background_alpha() {
+            let mut paint = Paint::default();
+            paint.set_color(rgb_color(0, alpha));
+            // 行与行的底首尾相接：取整到像素、不抗锯齿，接缝处不会叠出一条深线。
+            paint.anti_alias = false;
+            for line in &lines {
+                let (ox, oy) = geometry.origin;
+                let top = (line.top + oy).round();
+                let bottom = (line.bottom + oy).round();
+                let left = (line.left + ox).floor();
+                let right = (line.right + ox).ceil();
+                if let Some(rect) =
+                    tiny_skia::Rect::from_ltrb(left, top, right.max(left + 1.0), bottom)
+                {
+                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                }
+            }
+        }
+        draw_layout(&mut pixmap, &layout, geometry.origin, Color::WHITE, stroke);
+        Some(Bitmap {
+            size: geometry.size,
+            pixels: pixmap.take(),
+        })
     }
 
     fn layout(&mut self, text: &str, size: f32, weight: f32) -> parley::Layout<()> {
@@ -760,21 +863,37 @@ fn blend_mode(mode: CompositeMode) -> BlendMode {
 
 // ------------------------------------------------------------------ 工作线程
 
-type Done = Arc<Mutex<Vec<(SpriteKey, Option<Bitmap>)>>>;
+/// 一种要光栅化的小图（弹幕一条、字幕一句，#889）：键本身就是画它要的全部
+/// 输入。弹幕与字幕各起一个工作线程，长句字幕排版时不会卡住弹幕的小图。
+pub trait Job: Clone + Eq + Hash + Send + 'static {
+    /// 工作线程名。
+    const THREAD: &'static str;
+    /// 在工作线程上画一张；画不出来（没有可用字体、内容为空）时 `None`。
+    fn draw(&self, raster: &mut Rasterizer) -> Option<Bitmap>;
+}
+
+impl Job for SpriteKey {
+    const THREAD: &'static str = "danmaku-raster";
+    fn draw(&self, raster: &mut Rasterizer) -> Option<Bitmap> {
+        raster.draw(self)
+    }
+}
+
+type Done<K> = Arc<Mutex<Vec<(K, Option<Bitmap>)>>>;
 
 /// 光栅化工作线程的客户端（由出帧流水线持有）。同一张图在途时不重复请求；
 /// 画不出来的记住、不再请求。
-pub struct Worker {
-    tx: Option<mpsc::Sender<SpriteKey>>,
-    done: Done,
+pub struct Worker<K: Job> {
+    tx: Option<mpsc::Sender<K>>,
+    done: Done<K>,
     /// 请求过、还没取走的；画失败的一直留在这里。
-    pending: HashSet<SpriteKey>,
+    pending: HashSet<K>,
     wake: Arc<dyn Fn() + Send + Sync>,
     /// UI 线程上取来的字体集合，交给工作线程（见 [`Rasterizer::new`]）。
     collection: fontique::Collection,
 }
 
-impl Worker {
+impl<K: Job> Worker<K> {
     /// `wake`：一批画完后在工作线程上调一次，让出帧那边重画。
     /// `collection` 必须是 UI 线程上用 `slint::fontique_012::shared_collection()`
     /// 取来的（见 [`Rasterizer::new`]）；本身可以在任何线程上建（Android 的渲染
@@ -790,7 +909,7 @@ impl Worker {
     }
 
     /// 请求画一张（已在途的忽略）。线程第一次用到时才起。
-    pub fn request(&mut self, key: &SpriteKey) {
+    pub fn request(&mut self, key: &K) {
         if self.pending.contains(key) {
             return;
         }
@@ -815,7 +934,7 @@ impl Worker {
     }
 
     /// 取走画好的。
-    pub fn take_ready(&mut self) -> Vec<(SpriteKey, Bitmap)> {
+    pub fn take_ready(&mut self) -> Vec<(K, Bitmap)> {
         let done = match self.done.lock() {
             Ok(mut d) => std::mem::take(&mut *d),
             Err(_) => return Vec::new(),
@@ -830,14 +949,14 @@ impl Worker {
     }
 }
 
-fn spawn(
-    done: Done,
+fn spawn<K: Job>(
+    done: Done<K>,
     wake: Arc<dyn Fn() + Send + Sync>,
     collection: fontique::Collection,
-) -> mpsc::Sender<SpriteKey> {
-    let (tx, rx) = mpsc::channel::<SpriteKey>();
+) -> mpsc::Sender<K> {
+    let (tx, rx) = mpsc::channel::<K>();
     let spawned = std::thread::Builder::new()
-        .name("danmaku-raster".into())
+        .name(K::THREAD.into())
         .spawn(move || {
             let mut raster = Rasterizer::new(collection);
             while let Ok(first) = rx.recv() {
@@ -847,7 +966,7 @@ fn spawn(
                 let drawn: Vec<_> = batch
                     .into_iter()
                     .map(|key| {
-                        let bitmap = raster.draw(&key);
+                        let bitmap = key.draw(&mut raster);
                         (key, bitmap)
                     })
                     .collect();
@@ -858,7 +977,7 @@ fn spawn(
             }
         });
     if let Err(e) = spawned {
-        eprintln!("[danmaku] 光栅化线程起不来：{e}");
+        eprintln!("[{}] 光栅化线程起不来：{e}", K::THREAD);
     }
     tx
 }

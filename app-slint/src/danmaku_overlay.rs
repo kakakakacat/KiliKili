@@ -321,19 +321,20 @@ struct Entry<T> {
     last_used: u64,
 }
 
-/// 小图（GL 纹理）的缓存。`T` 是纹理句柄，缓存本身不碰 GL：淘汰出来的句柄
-/// 交回调用方删。
+/// 小图（GL 纹理）的缓存。`K` 是小图的键（弹幕 [`SpriteKey`]、字幕
+/// `subtitle_overlay::SubtitleKey`），`T` 是纹理句柄，缓存本身不碰 GL：淘汰
+/// 出来的句柄交回调用方删。
 ///
 /// 淘汰按「多少帧没用到」与总字节数两条：弹幕移出屏幕后它的图很快没用了，
 /// 但同样的内容（刷屏的「哈哈哈」）常常马上又来，留一小段时间能省掉重新光栅化。
-pub struct SpriteCache<T> {
-    entries: HashMap<SpriteKey, Entry<T>>,
+pub struct SpriteCache<K, T> {
+    entries: HashMap<K, Entry<T>>,
     bytes: usize,
     budget: usize,
     idle_frames: u64,
 }
 
-impl<T> SpriteCache<T> {
+impl<K: Clone + Eq + std::hash::Hash, T> SpriteCache<K, T> {
     /// `budget`：纹理总字节数上限；`idle_frames`：连续多少帧没画到就删。
     #[must_use]
     pub fn new(budget: usize, idle_frames: u64) -> Self {
@@ -346,7 +347,7 @@ impl<T> SpriteCache<T> {
     }
 
     /// 取一张，并记下第 `frame` 帧用到了它。
-    pub fn get(&mut self, key: &SpriteKey, frame: u64) -> Option<(&T, SpriteSize)> {
+    pub fn get(&mut self, key: &K, frame: u64) -> Option<(&T, SpriteSize)> {
         let entry = self.entries.get_mut(key)?;
         entry.last_used = frame;
         Some((&entry.value, entry.size))
@@ -354,12 +355,12 @@ impl<T> SpriteCache<T> {
 
     #[cfg(test)]
     #[must_use]
-    pub fn contains(&self, key: &SpriteKey) -> bool {
+    pub fn contains(&self, key: &K) -> bool {
         self.entries.contains_key(key)
     }
 
     /// 放进一张；同键已有的那张交回（要删）。
-    pub fn insert(&mut self, key: SpriteKey, value: T, size: SpriteSize, frame: u64) -> Option<T> {
+    pub fn insert(&mut self, key: K, value: T, size: SpriteSize, frame: u64) -> Option<T> {
         self.bytes += bytes_of(size);
         let old = self.entries.insert(
             key,
@@ -377,7 +378,7 @@ impl<T> SpriteCache<T> {
     /// （这一帧用到的不删，哪怕超预算）。返回要删的句柄。
     pub fn evict(&mut self, frame: u64) -> Vec<T> {
         let idle = self.idle_frames;
-        let mut stale: Vec<SpriteKey> = self
+        let mut stale: Vec<K> = self
             .entries
             .iter()
             .filter(|(_, e)| frame.saturating_sub(e.last_used) > idle)
@@ -390,7 +391,7 @@ impl<T> SpriteCache<T> {
             }
         }
         if self.bytes > self.budget {
-            let mut order: Vec<(u64, SpriteKey)> = self
+            let mut order: Vec<(u64, K)> = self
                 .entries
                 .iter()
                 .filter(|(_, e)| e.last_used < frame)
@@ -427,7 +428,7 @@ impl<T> SpriteCache<T> {
         self.bytes
     }
 
-    fn remove(&mut self, key: &SpriteKey) -> Option<T> {
+    fn remove(&mut self, key: &K) -> Option<T> {
         let e = self.entries.remove(key)?;
         self.bytes -= bytes_of(e.size);
         Some(e.value)

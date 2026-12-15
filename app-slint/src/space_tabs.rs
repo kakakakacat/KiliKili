@@ -49,6 +49,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{
     AppWindow, FeedPhase, FooterPhase, SpaceFavGroup, SpaceHomeCard, SpaceShopCard, SpaceTabs,
     SubCard,
@@ -217,8 +218,10 @@ struct State {
     current: Option<(i64, Kind)>,
     lists: Vec<List>,
     group_models: Vec<Rc<VecModel<SubCard>>>,
-    pgc: Rc<VecModel<SpaceHomeCard>>,
-    cheese: Rc<VecModel<SubCard>>,
+    /// 追番、课堂的网格（#938 虚拟化，见 [`crate::space::grid_slots`]）。收藏两组是组里
+    /// 套网格、小店只有一页，都没改。
+    pgc: Rc<SlotList<SpaceHomeCard>>,
+    cheese: Rc<SlotList<SubCard>>,
     shop: Rc<VecModel<SpaceShopCard>>,
     generation: u64,
     /// 每摆一次卡片加一：图回来时核对还是不是这一次。
@@ -246,11 +249,36 @@ fn len_i64(n: usize) -> i64 {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<SpaceTabs>();
-    let pgc = Rc::new(VecModel::default());
-    let cheese = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let pgc = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceTabs>().set_pgc_extent(extent);
+        }
+    });
+    let weak = app.as_weak();
+    let cheese = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceTabs>().set_cheese_extent(extent);
+        }
+    });
     let shop = Rc::new(VecModel::default());
-    ui.set_pgc(ModelRc::from(pgc.clone()));
-    ui.set_cheese(ModelRc::from(cheese.clone()));
+    ui.set_pgc(pgc.source());
+    ui.set_pgc_slots(pgc.rows(0));
+    ui.set_pgc_spots(pgc.spots(0));
+    ui.set_cheese(cheese.source());
+    ui.set_cheese_slots(cheese.rows(0));
+    ui.set_cheese_spots(cheese.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let (pgc, cheese) = (pgc.clone(), cheese.clone());
+        move |which, view, fresh| {
+            if which == 0 {
+                pgc.arrange(&view, fresh)
+            } else {
+                cheese.arrange(&view, fresh)
+            }
+        }
+    });
     ui.set_shop(ModelRc::from(shop.clone()));
     ui.on_toggle(toggle);
     ui.on_group_more(group_more);

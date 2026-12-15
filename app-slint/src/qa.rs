@@ -16,6 +16,7 @@ mod reply_text;
 mod search_page;
 mod slot_axes;
 mod slots;
+mod space_slots;
 mod tree_walk;
 mod user_slots;
 mod vertical_slots;

@@ -23,12 +23,13 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
 use bili_domain::space::{CoinLikeArcItem, CoinLikeArcPage};
 use bili_domain::space_rules::{self, SpaceItemOpen};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, FavItemCard, FeedPhase, FooterPhase, SpaceArc};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -45,7 +46,8 @@ struct State {
     mid: i64,
     coin: bool,
     items: Vec<CoinLikeArcItem>,
-    cards: Rc<VecModel<FavItemCard>>,
+    /// 网格（#938 虚拟化，见 [`crate::space::grid_slots`]）。
+    cards: Rc<SlotList<FavItemCard>>,
     phase: FeedPhase,
     error: String,
     footer: FooterPhase,
@@ -68,8 +70,20 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<SpaceArc>();
-    let cards = Rc::new(VecModel::default());
-    ui.set_items(ModelRc::from(cards.clone()));
+    let weak = app.as_weak();
+    let cards = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpaceArc>().set_slot_extent(extent);
+        }
+    });
+    ui.set_items(cards.source());
+    ui.set_slots(cards.rows(0));
+    ui.set_spots(cards.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let cards = cards.clone();
+        move |view, fresh| cards.arrange(&view, fresh)
+    });
     ui.on_load_more(|| load(false));
     ui.on_retry(retry);
     ui.on_refresh(|| load(true));
@@ -226,9 +240,8 @@ fn loaded(generation: u64, fresh: bool, result: Result<CoinLikeArcPage, LoadErro
                 }
                 let from = s.cards.row_count();
                 let (now, offset) = clock();
-                for item in &p.items {
-                    s.cards.push(card(item, now, offset));
-                }
+                s.cards
+                    .extend(p.items.iter().map(|item| card(item, now, offset)));
                 s.end = p.items.is_empty();
                 s.items.extend(p.items);
                 s.page += 1;

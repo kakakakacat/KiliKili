@@ -17,15 +17,22 @@
 //! `episode-close`。
 
 use bili_domain::play_queue::{self, EpisodeAction, EpisodeLevel, EpisodeLevels};
-use slint::{ComponentHandle, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Weak};
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::detail::EpisodeContext;
 use crate::play_all::ListView;
+use crate::slots::SlotList;
 use crate::{AppWindow, EpisodeRow, Episodes};
+
+/// 选集面板的行高，与 episodes.slint 的 `EpisodeList` 一致。
+const ROW: f32 = 52.;
 
 struct State {
     window: Weak<AppWindow>,
+    /// 面板列表的数据与槽位（#938，只摆可见区附近那几行）。
+    rows: Rc<SlotList<EpisodeRow>>,
     /// 面板正摆着哪一层（点选时按它换集）。
     panel: Option<EpisodeLevel>,
     panel_identity: Option<String>,
@@ -44,12 +51,36 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow) {
     let ui = app.global::<Episodes>();
+    let weak = app.as_weak();
+    let rows = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(ROW),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: 4. * ROW,
+        },
+        1,
+        |_: &EpisodeRow| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<Episodes>().set_extent(extent);
+            }
+        },
+    ));
+    ui.set_rows(rows.source());
+    ui.set_slots(rows.rows(0));
+    ui.set_spots(rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = rows.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     ui.on_prev(|| prev(true));
     ui.on_next(|| next(true));
     ui.on_open_panel(open_panel);
     ui.on_pick(pick);
     STATE.set(Some(State {
         window: app.as_weak(),
+        rows,
         panel: None,
         panel_identity: None,
         scheduled: false,
@@ -317,7 +348,9 @@ fn fill_panel(app: &AppWindow, ctx: &Context) {
     let rows: Vec<EpisodeRow> = rows;
     let count = rows.len();
     ui.set_panel_title(format!("{title}（{count}）").into());
-    ui.set_rows(ModelRc::new(VecModel::from(rows)));
+    if let Some(list) = with_state(|s| s.rows.clone()) {
+        list.set_vec(rows);
+    }
     ui.set_current(current.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
     let identity = match level {
         Some(EpisodeLevel::PlayAll) => ctx.list.as_ref().and_then(|l| l.items.first()),

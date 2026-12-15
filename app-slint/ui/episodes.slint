@@ -4,6 +4,7 @@
 // `bili_domain::play_queue`）算好写进来；这里只摆。
 
 import { BottomSheet } from "bottom_sheet.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct EpisodeRow {
     title: string,
@@ -23,7 +24,11 @@ export global Episodes {
     // 选集面板：打开时 Rust 填好再置 `panel-open`。
     in-out property <bool> panel-open;
     in property <string> panel-title;
+    // 全部条目，只用来看条数；摆出来的是下面的槽位（#938，ui/virtual_list.slint）。
     in property <[EpisodeRow]> rows;
+    in property <[EpisodeRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
     in property <int> current: -1;
     in-out property <length> saved-scroll-y: 1px;
 
@@ -31,6 +36,8 @@ export global Episodes {
     callback next();
     callback open-panel();
     callback pick(int);
+    // 列表的可见区（`SlotArea.arrange`）。
+    callback arrange(SlotView, bool) -> length;
 }
 
 component EpisodeList inherits Flickable {
@@ -52,43 +59,66 @@ component EpisodeList inherits Flickable {
             Episodes.saved-scroll-y = self.content-y;
         }
     }
-    for item[i] in Episodes.rows: Rectangle {
-        y: i * 52px;
+    // 只摆可见区附近那几行（#938）：合集、播放列表可能上千条。行高固定 52，位置仍是
+    // 第几行 × 52，「定位到当前集」照旧按下标算。槽位会换上别的条目接着用，高亮与
+    // 点选一律按 `spot.index`。
+    SlotArea {
         width: root.width;
-        height: 52px;
-        background: row.has-hover ? #ffffff1a : transparent;
-        Rectangle {
-            x: 0;
-            width: 3px;
-            height: 24px;
-            border-radius: 1.5px;
-            background: #fb7299;
-            visible: i == Episodes.current;
+        viewport: {
+            x: root.absolute-position.x,
+            y: root.absolute-position.y,
+            width: root.width,
+            height: root.height,
+        };
+        extent: Episodes.extent;
+        fixed-size: 52px;
+        arrange(view, fresh) => {
+            return Episodes.arrange(view, fresh);
         }
-
-        VerticalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: item.title;
-                color: i == Episodes.current ? #fb7299 : white;
-                font-size: 13px;
-                overflow: elide;
+        moved(distance) => {
+            root.content-y -= distance;
+        }
+        for item[i] in Episodes.slots: Rectangle {
+            property <SlotSpot> spot: Episodes.spots[i];
+            x: 0px;
+            y: spot.main;
+            width: root.width;
+            height: 52px;
+            visible: spot.index >= 0;
+            background: row.has-hover ? #ffffff1a : transparent;
+            Rectangle {
+                x: 0;
+                width: 3px;
+                height: 24px;
+                border-radius: 1.5px;
+                background: #fb7299;
+                visible: spot.index == Episodes.current;
             }
 
-            if item.sub != "": Text {
-                text: item.sub;
-                color: #ffffff88;
-                font-size: 11px;
-                overflow: elide;
-            }
-        }
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: item.title;
+                    color: spot.index == Episodes.current ? #fb7299 : white;
+                    font-size: 13px;
+                    overflow: elide;
+                }
 
-        row := TouchArea {
-            clicked => {
-                Episodes.pick(i);
+                if item.sub != "": Text {
+                    text: item.sub;
+                    color: #ffffff88;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+            }
+
+            row := TouchArea {
+                clicked => {
+                    Episodes.pick(spot.index);
+                }
             }
         }
     }

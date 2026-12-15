@@ -43,6 +43,7 @@ use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 mod send;
 
 use crate::{AppWindow, ChatNotifyLine, ChatRow, ChatSubCard, FeedPhase, FooterPhase, WhisperChat};
@@ -58,6 +59,15 @@ const EMOTE_UNIT: f32 = 22.;
 
 /// 图片消息最宽 220（基线 `math.min(220.0, pic.width)`）。
 const PIC_MAX: f64 = 220.;
+
+/// 没量过的消息先按多高占位，逻辑像素（带时间的一行气泡大约这么高）。
+const ROW_ESTIMATE: f32 = 80.;
+
+/// 可见区上下各多摆多远，逻辑像素。
+const ROW_OVERSCAN: f32 = 300.;
+
+/// 相邻两条消息的间距（同改虚拟化之前那个 `VerticalLayout` 的 `spacing`）。
+const ROW_SPACING: f32 = 12.;
 
 /// 进私信详情带的参数（基线 `Get.arguments`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +99,7 @@ struct State {
     recent: Vec<Peer>,
     /// 显示顺序：旧的在前（接口给的是新的在前）。
     msgs: Vec<ImMessage>,
-    rows: Rc<VecModel<ChatRow>>,
+    rows: Rc<SlotList<ChatRow>>,
     cursor: Option<i64>,
     end: bool,
     phase: FeedPhase,
@@ -126,8 +136,21 @@ fn not_migrated(what: &str) {
 /// 接到窗口上（`whisper::install` 调）。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<WhisperChat>();
-    let rows = Rc::new(VecModel::default());
-    ui.set_items(ModelRc::from(rows.clone()));
+    let rows = slot_list(app);
+    ui.set_items(rows.source());
+    ui.set_bubble_slots(rows.rows(0));
+    ui.set_bubble_spots(rows.spots(0));
+    ui.set_card_slots(rows.rows(1));
+    ui.set_card_spots(rows.spots(1));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange({
+        let rows = rows.clone();
+        move |view, fresh| rows.arrange(&view, fresh)
+    });
+    ui.on_sized({
+        let rows = rows.clone();
+        move |sized, fresh| rows.sized(&sized, fresh)
+    });
     ui.on_face_clicked(face_clicked);
     // 会话设置（#558）。
     ui.on_settings(|| {
@@ -161,6 +184,25 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         generation: 0,
         scroll_token: 0,
     }));
+}
+
+/// 消息列表的数据与槽位（#938）。两池：气泡（正文、图片、分享卡、专栏卡）与占整行的
+/// 卡片 / 提示条，见 `ChatSlots`。
+fn slot_list(app: &AppWindow) -> Rc<SlotList<ChatRow>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        virtual_list::Config {
+            spacing: ROW_SPACING,
+            ..virtual_list::Config::measured(ROW_ESTIMATE, ROW_OVERSCAN)
+        },
+        2,
+        |r: &ChatRow| usize::from(!(r.kind <= 2 || r.kind == 4)),
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<WhisperChat>().set_slot_extent(extent);
+            }
+        },
+    ))
 }
 
 // ------------------------------------------------------------------ 打开
@@ -255,7 +297,7 @@ fn reset(s: &mut State) {
     s.generation += 1;
     s.scroll_token = s.scroll_token.wrapping_add(1);
     s.msgs.clear();
-    s.rows.set_vec(Vec::new());
+    s.rows.clear();
     s.cursor = None;
     s.end = false;
     s.phase = FeedPhase::Loading;
@@ -403,7 +445,7 @@ fn loaded(generation: u64, fresh: bool, result: Result<ImMessagePage, LoadError>
                 }
                 if fresh {
                     s.msgs.clear();
-                    s.rows.set_vec(Vec::new());
+                    s.rows.clear();
                 }
                 let mut visible = page.into_visible();
                 if visible.is_empty() {
@@ -413,10 +455,10 @@ fn loaded(generation: u64, fresh: bool, result: Result<ImMessagePage, LoadError>
                 visible.reverse();
                 let me = s.session.main_account().and_then(|a| a.mid());
                 let (now, off) = clock();
-                let mut rows: Vec<ChatRow> = visible.iter().map(|m| row(m, me, now, off)).collect();
+                let rows: Vec<ChatRow> = visible.iter().map(|m| row(m, me, now, off)).collect();
                 let added = rows.len();
-                rows.extend(s.rows.iter());
-                s.rows.set_vec(rows);
+                // 插在最前、看着的那条不动（翻页时用户正停在顶上附近）。
+                s.rows.prepend(rows);
                 visible.append(&mut s.msgs);
                 s.msgs = visible;
                 s.phase = FeedPhase::Ready;

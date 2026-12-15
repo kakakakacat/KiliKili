@@ -31,6 +31,8 @@ import { ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint"
 import { PopIn } from "pop_in.slint";
 import { Design, Motion } from "design.slint";
 import { SegmentPair } from "glass_chips.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 一张醒目留言卡片（#568，基线 `superchat_card.dart` 的 `_build`）。颜色、倒计时、
 // 开始时间都由 Rust 算好（src/live_room/superchat.rs）。
@@ -118,7 +120,15 @@ export global LiveRoom {
     callback close-routes();
 
     // ---- 聊天区（#567） ----
-    in property <[LiveChatRow]> chat;
+    // 聊天只摆可见区附近的几条（#938，做法见 virtual_list.slint）。弹幕气泡与夹在
+    // 里面的醒目留言卡片结构差得多，分两池：`chat-bubble-*` 与 `chat-card-*`。
+    in property <[LiveChatRow]> chat-bubble-slots;
+    in property <[SlotSpot]> chat-bubble-spots;
+    in property <[LiveChatRow]> chat-card-slots;
+    in property <[SlotSpot]> chat-card-spots;
+    in property <SlotExtent> chat-extent;
+    callback chat-arrange(SlotView, bool) -> length;
+    callback chat-sized(SlotSize, bool);
     // 用户往上翻了（基线 `disableAutoScroll`）：显示「回到底部」。
     in property <bool> chat-paused;
     // 每加一就滚到底一次（Rust 已按基线 500ms 节流）。
@@ -152,7 +162,13 @@ export global LiveRoom {
     in property <bool> show-sc;
     // 聊天区当前是醒目留言页（基线 `pageIndex == 1`）。
     in-out property <bool> sc-page;
-    in property <[LiveScCard]> sc-list;
+    // 醒目留言的条数（数字显示在入口上）；卡片本身只摆可见区附近的几张（#938）。
+    in property <int> sc-count;
+    in property <[LiveScCard]> sc-slots;
+    in property <[SlotSpot]> sc-spots;
+    in property <SlotExtent> sc-extent;
+    callback sc-arrange(SlotView, bool) -> length;
+    callback sc-sized(SlotSize, bool);
     // 全屏浮层（基线 `fsSC`）。
     in property <bool> fs-sc-open;
     in property <LiveScCard> fs-sc;
@@ -501,18 +517,40 @@ export component ScCard inherits Rectangle {
 }
 
 // 醒目留言页（基线 `SuperChatPanel`：横向 12 的内边距、卡片间隔 8，新的在最前）。
+// 卡片间隔 8 写在 Rust 的 `virtual_list::Config` 里（src/live_room.rs 的 `SC_GAP`）。
 component ScPanel inherits Rectangle {
-    Flickable {
-        content-height: sc-rows.preferred-height;
-        sc-rows := VerticalLayout {
-            alignment: start;
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 8px;
-            for card[i] in LiveRoom.sc-list: ScCard {
+    // 这一页眼下露在外面（没翻到时可见区报 0，列表保持原样）。
+    in property <bool> shown: true;
+    sc-view := Flickable {
+        content-height: sc-slots.height;
+        sc-slots := SlotArea {
+            x: 12px;
+            y: 0;
+            width: max(0px, sc-view.width - 24px);
+            viewport: MediaAnimation.clip-area(root.shown, sc-view.absolute-position.x, sc-view.absolute-position.y, sc-view.width, sc-view.height);
+            extent: LiveRoom.sc-extent;
+            arrange(view, fresh) => {
+                return LiveRoom.sc-arrange(view, fresh);
+            }
+            moved(distance) => {
+                sc-view.content-y -= distance;
+            }
+            for card[i] in LiveRoom.sc-slots: ScCard {
+                property <SlotSpot> spot: LiveRoom.sc-spots[i];
+                property <SlotSize> measured: { index: spot.index, size: self.height };
+                x: 0px;
+                y: spot.main;
+                width: parent.width;
+                visible: spot.index >= 0;
                 card: card;
                 open-menu => {
-                    LiveRoom.sc-open-menu(0, i);
+                    LiveRoom.sc-open-menu(0, spot.index);
+                }
+                init => {
+                    LiveRoom.sc-sized(measured, true);
+                }
+                changed measured => {
+                    LiveRoom.sc-sized(measured, false);
                 }
             }
         }
@@ -576,27 +614,11 @@ component ChatBubble inherits Rectangle {
     }
 }
 
-// 聊天区的一行：弹幕气泡，或夹在里面的醒目留言卡片（#568，常驻样式）。
-component ChatEntry inherits VerticalLayout {
-    in property <LiveChatRow> item;
-    in property <int> index;
-    in property <bool> pp;
-    if root.item.sc: ScCard {
-        card: root.item.card;
-        open-menu => {
-            LiveRoom.sc-open-menu(1, root.index);
-        }
-    }
-    if !root.item.sc: ChatBubble {
-        item: root.item;
-        index: root.index;
-        pp: root.pp;
-    }
-}
-
 // 聊天区（基线 `_buildBottomWidget`：聊天列表 + 输入栏）。
-component ChatPanel inherits Rectangle {
+export component ChatPanel inherits Rectangle {
     in property <bool> show-input: true;
+    // 聊天列表的滚动位置（qa 测试按它算条目在窗口里的位置）。
+    in-out property <length> scroll-y <=> list.content-y;
     in property <bool> pp;
     property <length> input-height: show-input ? 54px : 0px;
     // 「聊天 / 醒目留言」分段胶囊（#808 设计稿 LiveRoom）：有醒目留言这一页时才有；
@@ -606,7 +628,21 @@ component ChatPanel inherits Rectangle {
 
     function to-bottom() {
         list.content-y = min(0px, list.height - list.content-height);
+        root.last-total = list.content-height;
         direction.reset();
+    }
+    // 贴底（#938）：条目只摆可见区附近的几条，新来的一条要等摆出来、量到真实高度后
+    // 总高才定下来，Rust 那次「滚到底」可能早了一步。所以总高变了时，原本贴着底部、
+    // 又没在往上翻（`chat-paused`）也没开着菜单（基线开菜单时停自动滚动）的，再贴
+    // 一次；往上翻了的不动，看着的内容由 `moved` 保住。
+    property <length> chat-total: list.content-height;
+    property <length> last-total;
+    changed chat-total => {
+        if !LiveRoom.chat-paused && !LiveRoom.chat-menu-open && -list.content-y >= root.last-total - list.height - 2px {
+            root.to-bottom();
+        } else {
+            root.last-total = root.chat-total;
+        }
     }
     property <int> scroll-request: LiveRoom.chat-scroll;
     changed scroll-request => {
@@ -631,7 +667,7 @@ component ChatPanel inherits Rectangle {
         x: 12px;
         y: 6px;
         first: "聊天";
-        second: LiveRoom.sc-list.length > 0 ? "醒目留言 " + LiveRoom.sc-list.length : "醒目留言";
+        second: LiveRoom.sc-count > 0 ? "醒目留言 " + LiveRoom.sc-count : "醒目留言";
         position: swipe.position;
         picked(i) => {
             LiveRoom.sc-page = i == 1;
@@ -655,20 +691,59 @@ component ChatPanel inherits Rectangle {
                 width: swipe.width;
                 height: swipe.height;
                 visible: swipe.page-shown(0);
-                content-height: rows.preferred-height;
+                content-height: chat-slots.height;
                 flicked => {
                     direction.user-scrolled();
                 }
-                rows := VerticalLayout {
-                    width: list.width;
-                    alignment: start;
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    spacing: 8px;
-                    for row[i] in LiveRoom.chat: ChatEntry {
+                // 行距 8 写在 Rust 的 `virtual_list::Config` 里（src/live_room.rs 的
+                // `CHAT_GAP`）。
+                chat-slots := SlotArea {
+                    x: 12px;
+                    y: 0;
+                    width: max(0px, list.width - 24px);
+                    viewport: MediaAnimation.clip-area(swipe.page-shown(0), list.absolute-position.x, list.absolute-position.y, list.width, list.height);
+                    extent: LiveRoom.chat-extent;
+                    arrange(view, fresh) => {
+                        return LiveRoom.chat-arrange(view, fresh);
+                    }
+                    moved(distance) => {
+                        list.content-y = clamp(list.content-y - distance, min(0px, list.height - list.content-height), 0px);
+                    }
+                    for row[i] in LiveRoom.chat-bubble-slots: ChatBubble {
+                        property <SlotSpot> spot: LiveRoom.chat-bubble-spots[i];
+                        property <SlotSize> measured: { index: spot.index, size: self.height };
+                        x: 0px;
+                        y: spot.main;
+                        width: parent.width;
+                        visible: spot.index >= 0;
                         item: row;
-                        index: i;
+                        index: spot.index;
                         pp: root.pp;
+                        init => {
+                            LiveRoom.chat-sized(measured, true);
+                        }
+                        changed measured => {
+                            LiveRoom.chat-sized(measured, false);
+                        }
+                    }
+                    // 夹在聊天里的醒目留言（#568，常驻样式）。
+                    for row[i] in LiveRoom.chat-card-slots: ScCard {
+                        property <SlotSpot> spot: LiveRoom.chat-card-spots[i];
+                        property <SlotSize> measured: { index: spot.index, size: self.height };
+                        x: 0px;
+                        y: spot.main;
+                        width: parent.width;
+                        visible: spot.index >= 0;
+                        card: row.card;
+                        open-menu => {
+                            LiveRoom.sc-open-menu(1, spot.index);
+                        }
+                        init => {
+                            LiveRoom.chat-sized(measured, true);
+                        }
+                        changed measured => {
+                            LiveRoom.chat-sized(measured, false);
+                        }
                     }
                 }
             }
@@ -676,6 +751,7 @@ component ChatPanel inherits Rectangle {
             if LiveRoom.show-sc: ScPanel {
                 x: swipe.page-x(1);
                 visible: swipe.page-shown(1);
+                shown: swipe.page-shown(1);
                 y: 0;
                 width: swipe.width;
                 height: swipe.height;
@@ -694,12 +770,12 @@ component ChatPanel inherits Rectangle {
         border-width: 0.7px;
         border-color: #ffffff3d;
         background: #2fffffff;
-        opacity: LiveRoom.sc-list.length == 0 ? 0 : 1;
+        opacity: LiveRoom.sc-count == 0 ? 0 : 1;
         animate opacity { duration: 120ms; }
         sc-jump := HorizontalLayout {
             x: 10px;
             Text {
-                text: "SC(" + LiveRoom.sc-list.length + ")";
+                text: "SC(" + LiveRoom.sc-count + ")";
                 color: white;
                 font-size: 14px;
                 vertical-alignment: center;
@@ -715,7 +791,7 @@ component ChatPanel inherits Rectangle {
         }
 
         TouchArea {
-            enabled: LiveRoom.sc-list.length > 0;
+            enabled: LiveRoom.sc-count > 0;
             clicked => {
                 LiveRoom.sc-page = true;
             }

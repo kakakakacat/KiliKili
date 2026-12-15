@@ -50,6 +50,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::store::Store;
 use crate::{AppWindow, MyReply, MyReplyRow, ReplyPicture};
 
@@ -68,6 +69,12 @@ const KIND_VIDEO: i64 = 1;
 const IMAGE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
 /// 表情边长的基准（同评论区：`size` 为 1 时 20）。
 const EMOTE_UNIT: f32 = 20.0;
+
+/// 没量过的一条先按多高占位，逻辑像素（同评论区：两三行正文）。
+const ROW_ESTIMATE: f32 = 150.0;
+
+/// 可见区上下各多摆多远，逻辑像素：约两条，滚进来之前先量好高度。
+const ROW_OVERSCAN: f32 = 300.0;
 
 /// 选项框在问什么。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +99,7 @@ struct State {
     records: BTreeMap<String, Vec<u8>>,
     /// 页面上的那几条，与 `rows` 一一对应。
     ents: Vec<ReplyEntity>,
-    rows: Rc<VecModel<MyReplyRow>>,
+    rows: Rc<SlotList<MyReplyRow>>,
     menu: Option<Menu>,
     /// 等确认删除的那一条（rpid）。
     confirm: Option<i64>,
@@ -157,8 +164,26 @@ pub fn install(
     }
     let path = store.sibling(FILE_NAME);
     let records = path.as_deref().map(load).unwrap_or_default();
-    let rows = Rc::new(VecModel::default());
-    ui.set_items(ModelRc::from(rows.clone()));
+    // 只摆可见区附近的几条（#938）。只有一种条目：配图是可选部分，不另分池。
+    let weak = app.as_weak();
+    let rows = Rc::new(SlotList::new(
+        virtual_list::Config::measured(ROW_ESTIMATE, ROW_OVERSCAN),
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<MyReply>().set_slot_extent(extent);
+            }
+        },
+    ));
+    ui.set_items(rows.source());
+    ui.set_slots(rows.rows(0));
+    ui.set_spots(rows.spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，不能要求 STATE 没被借着。
+    let list = rows.clone();
+    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
+    let list = rows.clone();
+    ui.on_sized(move |sized, fresh| list.sized(&sized, fresh));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -286,7 +311,7 @@ pub fn clear_all() {
     with_state(|s| {
         s.records.clear();
         s.ents.clear();
-        s.rows.set_vec(Vec::new());
+        s.rows.clear();
         save(s);
     });
 }

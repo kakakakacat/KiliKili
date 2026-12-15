@@ -32,6 +32,7 @@ use bili_domain::reply_grpc::ReplyEntity;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::reply::{self, Env};
+use crate::slots::SlotList;
 use crate::{AppWindow, EmoteCell, EmotePack, FeedPhase, ReplyWrite, ReportRow};
 
 /// 接口串（基线 `Api.*` 原值），按它查账号（都落主账号）。
@@ -47,6 +48,9 @@ mod api {
 
 /// 表情图的缩略图质量（同评论正文里的表情）。
 const EMOTE_QUALITY: u32 = image_url::DEFAULT_QUALITY;
+
+/// 表情格可见区上下各多摆多远，逻辑像素：约两行。
+const EMOTE_OVERSCAN: f32 = 128.;
 
 /// 文字表情组（基线 `EmotePackage.type == 4`）。
 const TEXT_PACK: i64 = 4;
@@ -64,6 +68,9 @@ struct State {
     voting: HashSet<i64>,
     /// 正在取的表情图。
     images_loading: HashSet<String>,
+    /// 当前这一组的表情格，只摆可见区附近的几格（#938）。换组时整组换进来；
+    /// 评论、私信、发布动态几处的表情面板共用。
+    emote_grid: Option<Rc<SlotList<EmoteCell>>>,
 }
 
 crate::ui_local::ui_local! {
@@ -79,6 +86,31 @@ pub fn install(app: &AppWindow) {
     ui.on_emote_toggle(emote_toggle);
     ui.on_emote_select(emote_select);
     ui.on_emote_pick(emote_pick);
+    // 格子边长随组变（小表情 40、普通 64、文字 96），由界面经 `fixed-size` 报来；
+    // 格子之间没有缝，同 `EmotePanel`。
+    let weak = app.as_weak();
+    let grid = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(64.),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: EMOTE_OVERSCAN,
+        },
+        1,
+        |_: &EmoteCell| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<ReplyWrite>().set_emote_extent(extent);
+            }
+        },
+    ));
+    ui.set_emote_slots(grid.rows(0));
+    ui.set_emote_spots(grid.spots(0));
+    // 不经 `STATE`：界面建槽位的途中就会调到。
+    let arrange = grid.clone();
+    ui.on_emote_arrange(move |view, fresh| arrange.arrange(&view, fresh));
+    STATE.with_borrow_mut(|s| s.emote_grid = Some(grid));
     ui.on_menu(menu);
     ui.on_copy(copy);
     ui.on_free_copy(free_copy);
@@ -469,20 +501,22 @@ fn emotes_loaded(result: Result<Vec<EmotePackage>, String>) {
 }
 
 fn emote_select(pack: i32) {
-    let urls = with_ui_ret(|ui| {
+    let cells = with_ui_ret(|ui| {
         ui.set_emote_pack(pack);
         let packs = ui.get_emote_packs();
         let p = packs.row_data(usize::try_from(pack).ok()?)?;
-        Some(
-            p.items
-                .iter()
-                .filter(|c| !c.url.is_empty())
-                .map(|c| c.url.to_string())
-                .collect::<Vec<_>>(),
-        )
+        Some(p.items.iter().collect::<Vec<_>>())
     })
     .flatten()
     .unwrap_or_default();
+    let urls: Vec<String> = cells
+        .iter()
+        .filter(|c| !c.url.is_empty())
+        .map(|c| c.url.to_string())
+        .collect();
+    if let Some(grid) = STATE.with_borrow(|s| s.emote_grid.clone()) {
+        grid.set_vec(cells);
+    }
     for url in urls {
         load_image(url);
     }
@@ -514,7 +548,9 @@ fn load_image(url: String) {
 
 /// 一张表情图回来了：填进用到它的组图标与格子。
 fn paint(url: &str, image: Image) {
+    let grid = STATE.with_borrow(|s| s.emote_grid.clone());
     with_ui(|_, ui| {
+        let current = usize::try_from(ui.get_emote_pack()).ok();
         let packs = ui.get_emote_packs();
         for i in 0..packs.row_count() {
             let Some(mut p) = packs.row_data(i) else {
@@ -529,7 +565,10 @@ fn paint(url: &str, image: Image) {
                     && c.url.as_str() == url
                 {
                     c.image = image.clone();
-                    p.items.set_row_data(j, c);
+                    p.items.set_row_data(j, c.clone());
+                    if let Some(grid) = grid.as_ref().filter(|_| current == Some(i)) {
+                        grid.set_row_data(j, c);
+                    }
                 }
             }
         }

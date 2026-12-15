@@ -147,6 +147,26 @@ impl<T: Clone + 'static> SlotList<T> {
         self.relayout();
     }
 
+    /// 往最前面接上好几条，看着的内容不动（聊天记录往上翻出更早的一页，#938）。
+    ///
+    /// 与 [`Self::insert`] 的区别在核心的 `Hold::Content`：插进来的总长记成滚动修正，
+    /// 下一次 `arrange` 时经 `moved` 交给外层滚动区（`content-y -= distance`）。
+    /// 这时可见区并没变，界面不会自己来报，所以这里请它重报一次；修正量到账之前
+    /// 的那次重排核心已按「加过修正」算，槽位不会先按旧位置摆一帧。
+    pub fn prepend(&self, rows: Vec<T>) {
+        if rows.is_empty() {
+            return;
+        }
+        let kinds: Vec<usize> = rows.iter().map(|r| self.kind(r)).collect();
+        // 界面只用 `source` 的长度，整个换掉比逐条 `insert(0, …)` 少发一串通知。
+        let mut all = rows;
+        all.extend(self.source.iter());
+        self.source.set_vec(all);
+        self.core.borrow_mut().splice(0, 0, &kinds, Hold::Content);
+        self.relayout();
+        self.request_arrange();
+    }
+
     pub fn remove(&self, index: usize) -> T {
         let row = self.source.remove(index);
         self.core.borrow_mut().splice(index, 1, &[], Hold::Flow);

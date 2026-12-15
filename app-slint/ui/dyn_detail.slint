@@ -364,6 +364,8 @@ component TabBody inherits VerticalLayout {
     in property <MediaViewport> media-viewport;
     // 宽窄两套布局各摆一个 TabBody，评论只在当前那套里建（#782）。
     in property <bool> replies;
+    // 见 `ReplyList.moved`（#935）。
+    callback moved(length);
     alignment: start;
     // 转发 / 赞收在一张玻璃卡里（#840）；评论区是共用的 `ReplyList`，照旧。
     if DynDetail.tab == 0: HorizontalLayout {
@@ -378,7 +380,7 @@ component TabBody inherits VerticalLayout {
             }
         }
     }
-    if DynDetail.tab == 1 && root.replies: ReplyList { host: "dyn"; show-sort: false; media-viewport: root.media-viewport; }
+    if DynDetail.tab == 1 && root.replies: ReplyList { host: "dyn"; show-sort: false; media-viewport: root.media-viewport; moved(distance) => { root.moved(distance); } }
     if DynDetail.tab == 2: HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -514,7 +516,7 @@ export component DynDetailPage inherits Rectangle {
 
                         Rectangle { height: navigation.preferred-height; }
 
-                        TabBody { replies: !root.wide; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); }
+                        TabBody { replies: !root.wide; media-viewport: MediaAnimation.clip-area(root.visible && single.visible, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } }
                     }
 
                     PinnedHeader {
@@ -586,6 +588,9 @@ export component DynDetailPage inherits Rectangle {
                                 replies: root.wide;
                                 media-viewport: MediaAnimation.clip-area(root.visible && wide, side.absolute-position.x, side.absolute-position.y, side.visible-width, side.visible-height);
                                 width: side.width;
+                                moved(distance) => {
+                                    side.content-y -= distance;
+                                }
                             }
 
                             changed content-y => {

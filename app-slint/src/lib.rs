@@ -267,6 +267,7 @@ mod search_result;
 mod session;
 mod settings;
 mod share;
+mod slots;
 mod soft_keyboard;
 mod space;
 mod space_action;

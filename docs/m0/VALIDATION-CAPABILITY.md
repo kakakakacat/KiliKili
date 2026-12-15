@@ -274,6 +274,9 @@ Android 的 Rust 交叉编译改为手动 dispatch（§2.1）；五个 app workf
 指针事件，覆盖评论正文宽窄重排、链接命中和两行预览裁剪、字宽与 Slint Text 的对比及 RTL 链接命中，无需显示器或联网。
 `KK_TEXT_SNAPSHOT=<PNG路径> cargo test --lib qa::reply_text::real_text_metrics` 可在
 同一夹具上用软件渲染器出图；出图仍需人工检查观感，不把它算成跨平台验收。
+#935 增加 `src/qa/tree_walk.rs`（给 `vendor/i-slint-core` 的遍历补丁计数，并验证改了条件 /
+模型 / 弹窗内容后立刻点得到）与 `src/qa/slots.rs`（真实 `ReplyList`：20 条与 500 条时
+实例数相同、回收后点到的是眼前那条）；帧耗时与内存仍要真机量。
 2026-12-04（#663）起这条作业只编行号表（`CARGO_PROFILE_DEV_DEBUG` / `CARGO_PROFILE_TEST_DEBUG=line-tables-only`），完整调试信息会把托管 runner 撑到收 shutdown 信号。
 这三项都是必需检查，门只汇总它们的结果。
 

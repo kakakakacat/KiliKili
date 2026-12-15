@@ -177,6 +177,7 @@ PiliPlus-Rust/
 │       ├── bili-player/       # 播放控制抽象和事件
 │       ├── bili-platform/     # 文件、安全存储、系统能力traits
 │       ├── player-interp/     # GPU 插帧层（#211），不依赖 mpv 与 UI 框架，已接入 app-slint（#219）
+│       ├── virtual-list/      # 列表虚拟化的位置计算与槽位回收（#935），不依赖 UI 框架，已接入 app-slint
 │       ├── cast-dlna/         # 投屏 DLNA 客户端（#390），不认识 bilibili，已建立
 │       ├── player-mpv/        # 桌面适配
 │       ├── player-apple/      # AVPlayer FFI 适配

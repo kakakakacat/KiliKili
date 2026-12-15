@@ -1,0 +1,58 @@
+// 列表虚拟化的界面这一半（#935）。哪些条目摆出来、摆在哪，由 Rust 算
+//（rust/crates/virtual-list，接线在 src/slots.rs）；这里只把可见区报过去、按槽位摆。
+//
+// Slint 不能把条目组件当参数传，所以每个列表自己写 `for`，放进 `SlotArea` 里：
+//
+//   SlotArea {
+//       for row[i] in Feed.slots: XxxItem {
+//           property <SlotSpot> spot: Feed.spots[i];
+//           property <SlotSize> sized: { index: spot.index, size: self.height };
+//           y: spot.main;
+//           width: parent.width;
+//           height: self.preferred-height;
+//           visible: spot.index >= 0;
+//           init => { 报告 sized，fresh 为 true }
+//           changed sized => { 报告 sized，fresh 为 false }
+//       }
+//   }
+//
+// 条目组件会被换上别的数据接着用：展开、点赞这类状态必须在数据里，回调要用
+// `spot.index`（第几条），不能用 `i`（第几个槽位）。
+import { MediaViewport } from "media_image.slint";
+
+// 一个槽位摆着第几条、摆在哪。空闲的槽位 index 是 -1。
+export struct SlotSpot { index: int, main: length, cross: length, cross-size: length }
+// 整个列表的长度；revision 加一表示量到了新尺寸，要重新排。
+export struct SlotExtent { total: length, revision: int }
+// 可见区，以列表自己的起点为原点。
+export struct SlotView { offset: length, extent: length, cross: length, revision: int }
+export struct SlotSize { index: int, size: length }
+
+// 竖向列表的占位：和上方内容共用外层的滚动区，自己不滚，高度就是全部条目的总高。
+export component SlotArea inherits Rectangle {
+    // 外层滚动区露出来的那一块（窗口坐标），同动图用的 `MediaAnimation.clip-area`。
+    // 高度为 0 表示页面藏着，这时保持原样。
+    in property <MediaViewport> viewport;
+    in property <SlotExtent> extent;
+    // 可见区变了，重新排。第二个参数：这个占位刚建出来。返回滚动位置的修正量。
+    callback arrange(SlotView, bool) -> length;
+    // 看着的内容往下挪了这么多（上方的条目量到了真实高度），外层要把滚动位置加上它。
+    callback moved(length);
+    height: root.extent.total;
+
+    private property <SlotView> view: {
+        offset: root.viewport.y - root.absolute-position.y,
+        extent: root.viewport.height,
+        cross: root.width,
+        revision: root.extent.revision,
+    };
+    function sync(fresh: bool) {
+        let distance = root.arrange(root.view, fresh);
+        if distance != 0px {
+            root.moved(distance);
+        }
+    }
+    // `changed` 只认建出来之后的变化，第一次要自己报。
+    init => { root.sync(true); }
+    changed view => { root.sync(false); }
+}

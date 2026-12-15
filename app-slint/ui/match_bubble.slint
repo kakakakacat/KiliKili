@@ -11,6 +11,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 状态文字、按钮种类、排序项、分类 id 都在 Rust（src/match_info.rs、
 // src/bubble.rs → bili_core::match_view、bili_domain::dynamic），这里只摆。
 import { ScrollView, Spinner } from "std-widgets.slint";
+import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
@@ -261,7 +262,7 @@ export component MatchInfoPage inherits Rectangle {
                         width: root.col-w;
                         alignment: start;
                         if MatchFeed.has-card: ContestCard { }
-                        ReplyList { host: "match"; }
+                        ReplyList { host: "match"; media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); moved(distance) => { list.content-y -= distance; } }
                         Rectangle {
                             height: 64px;
                         }

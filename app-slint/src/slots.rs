@@ -1,0 +1,248 @@
+//! 把共用的虚拟化核心（`virtual_list`，#935）接成 Slint 模型。界面那一半与用法见
+//! `ui/virtual_list.slint`。
+//!
+//! 每种条目类型一组槽位、两个模型：一个装数据，一个装位置。分开是因为滚动中位置常
+//! 变、数据不变，合在一起的话每挪一下正文都要重新排版。
+//!
+//! 数据照旧按「第几条」增删改（方法与 `VecModel` 同名），这里顺手把正摆着的槽位更新掉。
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use slint::{Model, ModelRc, VecModel};
+use virtual_list::{Config, Hold, Viewport, VirtualList};
+
+// 写 `super::` 而不是 `crate::`：`qa/slots.rs` 会把本文件挂到测试窗口下面再编一份。
+use super::{SlotExtent, SlotSize, SlotSpot, SlotView};
+
+/// 空闲槽位停放的位置。看不见，但动图按坐标判断播不播，得离可见区足够远。
+const PARKED: f32 = -1_000_000.;
+
+struct Pool<T: Clone + 'static> {
+    rows: Rc<VecModel<T>>,
+    spots: Rc<VecModel<SlotSpot>>,
+}
+
+impl<T: Clone + 'static> Default for Pool<T> {
+    fn default() -> Self {
+        Self {
+            rows: Rc::default(),
+            spots: Rc::default(),
+        }
+    }
+}
+
+pub struct SlotList<T: Clone + 'static> {
+    source: Rc<VecModel<T>>,
+    /// 下标就是条目类型。
+    pools: Vec<Pool<T>>,
+    kind_of: fn(&T) -> usize,
+    core: RefCell<VirtualList>,
+    extent: RefCell<SlotExtent>,
+    publish: Box<dyn Fn(SlotExtent)>,
+    /// 有槽位刚建出来：它报的高度还没算上 `if` / `for` 里的内容，等一轮再排。
+    settling: Cell<bool>,
+}
+
+impl<T: Clone + 'static> SlotList<T> {
+    /// `kinds` 种条目，`kind_of` 给出每条是哪一种。`publish` 把总长交给界面
+    /// （绑到 `SlotArea.extent`）。
+    pub fn new(
+        config: Config,
+        kinds: usize,
+        kind_of: fn(&T) -> usize,
+        publish: impl Fn(SlotExtent) + 'static,
+    ) -> Self {
+        Self {
+            source: Rc::default(),
+            pools: std::iter::repeat_with(Pool::default).take(kinds).collect(),
+            kind_of,
+            core: RefCell::new(VirtualList::new(config)),
+            extent: RefCell::default(),
+            publish: Box::new(publish),
+            settling: Cell::new(false),
+        }
+    }
+
+    /// 全部数据。界面只用它的长度，别拿去 `for`。
+    pub fn source(&self) -> ModelRc<T> {
+        self.source.clone().into()
+    }
+
+    /// `kind` 这一种的槽位数据，界面拿它 `for`。
+    pub fn rows(&self, kind: usize) -> ModelRc<T> {
+        self.pools[kind].rows.clone().into()
+    }
+
+    /// 与 [`Self::rows`] 一一对应的位置。
+    pub fn spots(&self, kind: usize) -> ModelRc<SlotSpot> {
+        self.pools[kind].spots.clone().into()
+    }
+
+    pub fn row_count(&self) -> usize {
+        self.source.row_count()
+    }
+
+    pub fn row_data(&self, index: usize) -> Option<T> {
+        self.source.row_data(index)
+    }
+
+    pub fn set_row_data(&self, index: usize, row: T) {
+        if index >= self.source.row_count() {
+            return;
+        }
+        let kind = self.kind(&row);
+        self.source.set_row_data(index, row.clone());
+        let slot = {
+            let mut core = self.core.borrow_mut();
+            core.set_kind(index, kind);
+            core.slots(kind).iter().position(|i| *i == Some(index))
+        };
+        if let Some(slot) = slot {
+            self.pools[kind].rows.set_row_data(slot, row);
+        } else {
+            self.relayout();
+        }
+    }
+
+    pub fn push(&self, row: T) {
+        self.insert(self.source.row_count(), row);
+    }
+
+    pub fn insert(&self, index: usize, row: T) {
+        let kind = self.kind(&row);
+        self.source.insert(index, row);
+        self.core.borrow_mut().splice(index, 0, &[kind], Hold::Flow);
+        self.relayout();
+    }
+
+    pub fn remove(&self, index: usize) -> T {
+        let row = self.source.remove(index);
+        self.core.borrow_mut().splice(index, 1, &[], Hold::Flow);
+        self.relayout();
+        row
+    }
+
+    /// 清空，槽位一起丢掉。
+    pub fn clear(&self) {
+        self.source.set_vec(Vec::new());
+        self.core.borrow_mut().clear();
+        for pool in &self.pools {
+            pool.rows.set_vec(Vec::new());
+            pool.spots.set_vec(Vec::new());
+        }
+        self.settling.set(false);
+        self.relayout();
+    }
+
+    /// 界面报来可见区（`SlotArea.arrange`），返回滚动位置要加上的修正量。
+    pub fn arrange(&self, view: &SlotView, fresh: bool) -> f32 {
+        if view.extent <= 0. {
+            return 0.;
+        }
+        if !fresh && self.settling.take() {
+            // 这一轮里别的槽位可能还没来得及报真实高度，推到下一轮。
+            self.request_arrange();
+            return 0.;
+        }
+        self.core.borrow_mut().set_viewport(Viewport {
+            offset: view.offset,
+            extent: view.extent,
+            cross: view.cross,
+        });
+        self.relayout();
+        self.core.borrow_mut().take_shift()
+    }
+
+    /// 界面量到了一条的高度。`fresh`：这个槽位刚建出来。
+    pub fn sized(&self, sized: &SlotSize, fresh: bool) {
+        // 会在实例化界面树的途中被调到，这里只记下来，不动模型。
+        let Ok(index) = usize::try_from(sized.index) else {
+            return;
+        };
+        let changed = self.core.borrow_mut().measure(index, sized.size);
+        if fresh {
+            self.settling.set(true);
+        }
+        if changed || fresh {
+            self.request_arrange();
+        }
+    }
+
+    fn kind(&self, row: &T) -> usize {
+        (self.kind_of)(row).min(self.pools.len() - 1)
+    }
+
+    /// 让界面下一轮再报一次可见区。
+    fn request_arrange(&self) {
+        let extent = {
+            let mut extent = self.extent.borrow_mut();
+            extent.revision = extent.revision.wrapping_add(1);
+            extent.clone()
+        };
+        (self.publish)(extent);
+    }
+
+    fn relayout(&self) {
+        let mut core = self.core.borrow_mut();
+        let binds = core.relayout().binds;
+        let total = core.total();
+        // 先算好再写：写模型会触发界面更新，那时不能还借着 `core`。
+        let spots: Vec<Vec<SlotSpot>> = (0..self.pools.len())
+            .map(|kind| {
+                let slots = core.slots(kind).to_vec();
+                slots
+                    .into_iter()
+                    .map(|index| match index {
+                        Some(index) => {
+                            let at = core.placement(index);
+                            SlotSpot {
+                                index: i32::try_from(index).unwrap_or(i32::MAX),
+                                main: at.main,
+                                cross: at.cross,
+                                cross_size: at.cross_size,
+                            }
+                        }
+                        None => SlotSpot {
+                            index: -1,
+                            main: PARKED,
+                            ..SlotSpot::default()
+                        },
+                    })
+                    .collect()
+            })
+            .collect();
+        drop(core);
+
+        for (pool, spots) in self.pools.iter().zip(spots) {
+            for (slot, spot) in spots.into_iter().enumerate() {
+                if pool.spots.row_data(slot).is_none() {
+                    pool.spots.push(spot);
+                } else if pool.spots.row_data(slot).as_ref() != Some(&spot) {
+                    pool.spots.set_row_data(slot, spot);
+                }
+            }
+        }
+        for bind in binds {
+            let Some(row) = self.source.row_data(bind.index) else {
+                continue;
+            };
+            let rows = &self.pools[bind.kind].rows;
+            if bind.slot < rows.row_count() {
+                rows.set_row_data(bind.slot, row);
+            } else {
+                rows.push(row);
+            }
+        }
+
+        let changed = {
+            let mut extent = self.extent.borrow_mut();
+            let changed = extent.total != total;
+            extent.total = total;
+            changed.then(|| extent.clone())
+        };
+        if let Some(extent) = changed {
+            (self.publish)(extent);
+        }
+    }
+}

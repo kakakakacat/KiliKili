@@ -1149,7 +1149,7 @@ export component AudioReplyPage inherits Rectangle {
                         x: max(0px, (sv.visible-width - self.width) / 2);
                         width: min(sv.visible-width, 640px);
                         alignment: start;
-                        ReplyList { host: "audio"; media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height); }
+                        ReplyList { host: "audio"; media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height); moved(distance) => { sv.content-y -= distance; } }
                     }
 
                     changed content-y => {

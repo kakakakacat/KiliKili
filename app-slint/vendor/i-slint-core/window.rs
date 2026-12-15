@@ -579,6 +579,31 @@ impl Drop for PopupWindow {
     }
 }
 
+/// KiliKili 补丁（#935）：实例化遍历的判脏状态。
+struct InstantiationState {
+    /// 依赖是上一次遍历读过的全部属性：`if` 的条件、`for` 的模型与行增删标记、
+    /// ListView 的滚动位置 / 视口尺寸 / 行高。任何一个变了它就脏。
+    tracker: Pin<Box<PropertyTracker<true>>>,
+    /// 上一次遍历的那些根（窗口内容、弹窗、浮层）。换了根而属性没变时靠它发现。
+    /// 弱引用占着那块内存，新建的根不会与旧根撞地址。
+    roots: RefCell<Vec<ItemTreeWeak>>,
+    /// 正在遍历。init 回调可能重入。
+    walking: Cell<bool>,
+    /// 走过多少遍，供测试计数。
+    passes: Cell<usize>,
+}
+
+impl Default for InstantiationState {
+    fn default() -> Self {
+        Self {
+            tracker: Box::pin(PropertyTracker::default()),
+            roots: Default::default(),
+            walking: Default::default(),
+            passes: Default::default(),
+        }
+    }
+}
+
 #[pin_project::pin_project]
 struct WindowPinnedFields {
     #[pin]
@@ -721,6 +746,8 @@ pub struct WindowInner {
     active_popups: RefCell<Vec<PopupWindow>>,
     next_popup_id: Cell<NonZeroU32>,
     overlays: RefCell<Vec<ItemTreeRc>>,
+    /// KiliKili 补丁（#935）：见 [`WindowInner::ensure_tree_instantiated`]。
+    instantiation: InstantiationState,
     had_popup_on_press: Cell<bool>,
     /// Bit mask of the buttons whose press an open menu blocked, indexed by `PointerEventButton as u8`.
     buttons_blocked_by_menu: Cell<u8>,
@@ -800,6 +827,7 @@ impl WindowInner {
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
+            instantiation: Default::default(),
             had_popup_on_press: Default::default(),
             buttons_blocked_by_menu: Default::default(),
             close_requested: Default::default(),
@@ -858,26 +886,92 @@ impl WindowInner {
     /// and the instantiation pass in a loop because init callbacks may set
     /// properties that trigger change handlers, and change handlers may
     /// make new conditionals/repeaters dirty.
+    ///
+    /// KiliKili 补丁（#935）：上游每次调用都从根走完整棵树，而每个触摸事件至少调
+    /// 三次、绘制前又一次。这里把遍历放进一个 `PropertyTracker`：遍历的结果只取决于
+    /// 它读过的属性，它们都没变、根也没换时再走一遍必然什么都不做，直接跳过。
+    /// change handler 照旧每次都跑，它自己有队列。
     pub fn ensure_tree_instantiated(&self) {
         // Instantiation runs first so that ListView's ensure_updated_listview
         // sees the model property before any change handler can reset it.
+        let mut walk_again = false;
         for _ in 0..10 {
             let mut changed = false;
-            if let Some(component) = self.try_component() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(&component);
+            if walk_again || self.needs_instantiation() {
+                changed = self.instantiate_roots();
             }
-            for popup in self.active_popups.borrow().iter() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(&popup.component);
-            }
-            for overlay in self.overlays.borrow().iter() {
-                changed |= crate::item_tree::ensure_item_tree_instantiated(overlay);
-            }
+            // 有实例增删就照上游再走一遍确认，不省这一次。
+            walk_again = changed;
             changed |= crate::properties::ChangeTracker::run_change_handlers_once();
             if !changed {
                 return;
             }
         }
         crate::debug_log!("Slint: long callback/instantiation chain detected");
+    }
+
+    /// KiliKili 补丁（#935）：遍历过的根，顺序同 [`Self::instantiate_roots`]。
+    fn for_each_root(&self, mut f: impl FnMut(&ItemTreeRc)) {
+        if let Some(component) = self.try_component() {
+            f(&component);
+        }
+        for popup in self.active_popups.borrow().iter() {
+            f(&popup.component);
+        }
+        for overlay in self.overlays.borrow().iter() {
+            f(overlay);
+        }
+    }
+
+    /// KiliKili 补丁（#935）：上次遍历之后有没有可能需要再走一遍。
+    fn needs_instantiation(&self) -> bool {
+        let state = &self.instantiation;
+        if state.walking.get() || state.tracker.is_dirty() {
+            return true;
+        }
+        let seen = state.roots.borrow();
+        let mut count = 0;
+        let mut same = true;
+        self.for_each_root(|root| {
+            same &= seen
+                .get(count)
+                .and_then(ItemTreeWeak::upgrade)
+                .is_some_and(|seen| ItemTreeRc::ptr_eq(&seen, root));
+            count += 1;
+        });
+        !same || count != seen.len()
+    }
+
+    /// KiliKili 补丁（#935）：走一遍所有的根，并记下读过的属性。
+    fn instantiate_roots(&self) -> bool {
+        let state = &self.instantiation;
+        state.passes.set(state.passes.get() + 1);
+        let walk = || {
+            let mut changed = false;
+            self.for_each_root(|root| {
+                changed |= crate::item_tree::ensure_item_tree_instantiated(root);
+            });
+            changed
+        };
+        if state.walking.get() {
+            // 重入（init 回调里又派发了事件）：同一个 tracker 再求值会清掉外层已经登记的
+            // 依赖，所以这一遍不登记，改成强制标脏，让下一次调用一定重走。
+            let changed = crate::properties::evaluate_no_tracking(walk);
+            state.tracker.set_dirty();
+            return changed;
+        }
+        let mut roots = Vec::new();
+        self.for_each_root(|root| roots.push(ItemTreeRc::downgrade(root)));
+        state.roots.replace(roots);
+        state.walking.set(true);
+        let changed = state.tracker.as_ref().evaluate_keeping_changes(walk);
+        state.walking.set(false);
+        changed
+    }
+
+    /// KiliKili 补丁（#935）：到现在走过多少遍整棵树，供测试计数。
+    pub fn instantiation_passes(&self) -> usize {
+        self.instantiation.passes.get()
     }
 
     /// When this window is a native popup, the window that lists it in its active popups.

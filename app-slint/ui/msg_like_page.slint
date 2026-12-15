@@ -20,6 +20,8 @@ import { MenuRow, ConfirmLayer } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ScrollView } from "std-widgets.slint";
+import { MediaAnimation, MediaViewport } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 「收到的赞」的一条。
 export struct LikeRow {
@@ -66,6 +68,10 @@ export global MsgLike {
     in property <FooterPhase> footer;
     in property <string> footer-error;
     in property <int> scroll-token;
+    // 三列都只摆可见区附近的几条（#938，做法见 virtual_list.slint）；`*items` 只用长度。
+    in property <[LikeRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
 
     // ---- 点赞详情。
     in property <string> detail-card;
@@ -75,6 +81,9 @@ export global MsgLike {
     in property <FooterPhase> detail-footer;
     in property <string> detail-footer-error;
     in property <int> detail-scroll-token;
+    in property <[LikeUserRow]> detail-slots;
+    in property <[SlotSpot]> detail-spots;
+    in property <SlotExtent> detail-slot-extent;
 
     // ---- 系统通知。
     in property <[SysMsgRow]> sys-items;
@@ -83,6 +92,9 @@ export global MsgLike {
     in property <FooterPhase> sys-footer;
     in property <string> sys-footer-error;
     in property <int> sys-scroll-token;
+    in property <[SysMsgRow]> sys-slots;
+    in property <[SlotSpot]> sys-spots;
+    in property <SlotExtent> sys-slot-extent;
 
     // ---- 长按菜单（空列表不显示）与确认框（标题空串不显示）。
     in property <[string]> menu-items;
@@ -104,6 +116,9 @@ export global MsgLike {
     callback menu-close();
     callback confirm-accept();
     callback confirm-cancel();
+    // （列表, 可见区, 刚建出来）→ 滚动位置的修正量；（列表, 量到的高度, 刚建出来）。
+    callback arrange(int, SlotView, bool) -> length;
+    callback sized(int, SlotSize, bool);
 }
 
 // 可长按的一行：按下 500ms 没松开算长按，右键直接算。
@@ -421,6 +436,87 @@ component SysMsgItem inherits MessageSurface {
     }
 }
 
+// 三列的槽位（#938）。条目会被换上别的数据接着用，回调一律用 `spot.index`。
+export component LikeSlots inherits SlotArea {
+    extent: MsgLike.slot-extent;
+    arrange(view, fresh) => {
+        return MsgLike.arrange(0, view, fresh);
+    }
+    for row[i] in MsgLike.slots: LikeItem {
+        property <SlotSpot> spot: MsgLike.spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        visible: spot.index >= 0;
+        item: row;
+        clicked => {
+            MsgLike.clicked(0, spot.index);
+        }
+        face-clicked => {
+            MsgLike.face-clicked(0, spot.index);
+        }
+        long-pressed => {
+            MsgLike.long-pressed(0, spot.index);
+        }
+        init => {
+            MsgLike.sized(0, measured, true);
+        }
+        changed measured => {
+            MsgLike.sized(0, measured, false);
+        }
+    }
+}
+
+// 每行一样高（`LikeUserItem` 的 69px，Rust 那边按 `Sizing::Fixed` 排），不用量。
+export component LikeUserSlots inherits SlotArea {
+    extent: MsgLike.detail-slot-extent;
+    arrange(view, fresh) => {
+        return MsgLike.arrange(1, view, fresh);
+    }
+    for row[i] in MsgLike.detail-slots: LikeUserItem {
+        property <SlotSpot> spot: MsgLike.detail-spots[i];
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        visible: spot.index >= 0;
+        item: row;
+        clicked => {
+            MsgLike.face-clicked(1, spot.index);
+        }
+    }
+}
+
+export component SysMsgSlots inherits SlotArea {
+    // 相邻两条之间的缝，算进条目自己的长度里（同动态的 `DynSlotsBase.gap`）。
+    in property <length> gap;
+    extent: MsgLike.sys-slot-extent;
+    arrange(view, fresh) => {
+        return MsgLike.arrange(2, view, fresh);
+    }
+    for row[i] in MsgLike.sys-slots: SysMsgItem {
+        property <SlotSpot> spot: MsgLike.sys-spots[i];
+        property <SlotSize> measured: { index: spot.index, size: self.height + root.gap };
+        x: 0px;
+        y: spot.main;
+        width: root.width;
+        visible: spot.index >= 0;
+        item: row;
+        long-pressed => {
+            MsgLike.long-pressed(2, spot.index);
+        }
+        link(l) => {
+            MsgLike.link(spot.index, l);
+        }
+        init => {
+            MsgLike.sized(2, measured, true);
+        }
+        changed measured => {
+            MsgLike.sized(2, measured, false);
+        }
+    }
+}
+
 // 列表外壳：加载骨架、空态 / 错误、到底加载与页脚。行放在 @children。
 component ListShell inherits PullToRefresh {
     at-top: sv.content-y >= -0.5px;
@@ -434,12 +530,18 @@ component ListShell inherits PullToRefresh {
     in property <string> footer-error;
     in property <int> scroll-token;
     in property <length> list-height;
+    in property <bool> page-active;
 
     changed scroll-token => {
         sv.content-y = 0;
     }
 
     property <bool> show-list: phase == FeedPhase.ready && has-items;
+    // 给 @children 里的槽位用：外层滚动区露出来的那一块，与上方条目量到高度后的修正。
+    out property <MediaViewport> viewport: MediaAnimation.clip-area(root.page-active && root.show-list, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+    public function shift(distance: length) {
+        sv.content-y -= distance;
+    }
 
     function maybe-load-more() {
         if show-list && footer == FooterPhase.idle {
@@ -559,11 +661,12 @@ export component LikeMePage inherits MessageCanvas {
         }
 
         body := Rectangle {
-            ListShell {
+            like-shell := ListShell {
                 x: 0;
                 y: 0;
                 width: body.width;
                 height: body.height;
+                page-active: root.visible;
                 list: 0;
                 has-items: MsgLike.items.length > 0;
                 phase: MsgLike.phase;
@@ -571,27 +674,18 @@ export component LikeMePage inherits MessageCanvas {
                 footer: MsgLike.footer;
                 footer-error: MsgLike.footer-error;
                 scroll-token: MsgLike.scroll-token;
-                list-height: col.preferred-height;
+                list-height: MsgLike.slot-extent.total;
                 MessageSurface {
                     width: body.width;
-                    height: col.preferred-height;
+                    height: MsgLike.slot-extent.total;
                 }
-                col := VerticalLayout {
+                LikeSlots {
                     x: 0;
                     y: 0;
                     width: body.width;
-                    height: self.preferred-height;
-                    for item[i] in MsgLike.items: LikeItem {
-                        item: item;
-                        clicked => {
-                            MsgLike.clicked(0, i);
-                        }
-                        face-clicked => {
-                            MsgLike.face-clicked(0, i);
-                        }
-                        long-pressed => {
-                            MsgLike.long-pressed(0, i);
-                        }
+                    viewport: like-shell.viewport;
+                    moved(distance) => {
+                        like-shell.shift(distance);
                     }
                 }
             }
@@ -618,11 +712,12 @@ export component LikeDetailPage inherits MessageCanvas {
         }
 
         body := Rectangle {
-            ListShell {
+            detail-shell := ListShell {
                 x: 0;
                 y: 0;
                 width: body.width;
                 height: body.height;
+                page-active: root.visible;
                 list: 1;
                 // 基线成功后即使没有人也照样画顶部卡片与空列表。
                 has-items: true;
@@ -667,10 +762,10 @@ export component LikeDetailPage inherits MessageCanvas {
                             background: Inbox.divider;
                         }
                     }
-                    for item[i] in MsgLike.detail-items: LikeUserItem {
-                        item: item;
-                        clicked => {
-                            MsgLike.face-clicked(1, i);
+                    LikeUserSlots {
+                        viewport: detail-shell.viewport;
+                        moved(distance) => {
+                            detail-shell.shift(distance);
                         }
                     }
                 }
@@ -698,11 +793,12 @@ export component SysMsgPage inherits MessageCanvas {
         }
 
         body := Rectangle {
-            ListShell {
+            sys-shell := ListShell {
                 x: 0;
                 y: 0;
                 width: body.width;
                 height: body.height;
+                page-active: root.visible;
                 list: 2;
                 has-items: MsgLike.sys-items.length > 0;
                 phase: MsgLike.sys-phase;
@@ -710,21 +806,15 @@ export component SysMsgPage inherits MessageCanvas {
                 footer: MsgLike.sys-footer;
                 footer-error: MsgLike.sys-footer-error;
                 scroll-token: MsgLike.sys-scroll-token;
-                list-height: col.preferred-height;
-                col := VerticalLayout {
+                list-height: MsgLike.sys-slot-extent.total;
+                SysMsgSlots {
                     x: 0;
                     y: 0;
                     width: body.width;
-                    height: self.preferred-height;
-                    spacing: Inbox.gutter;
-                    for item[i] in MsgLike.sys-items: SysMsgItem {
-                        item: item;
-                        long-pressed => {
-                            MsgLike.long-pressed(2, i);
-                        }
-                        link(l) => {
-                            MsgLike.link(i, l);
-                        }
+                    gap: Inbox.gutter;
+                    viewport: sys-shell.viewport;
+                    moved(distance) => {
+                        sys-shell.shift(distance);
                     }
                 }
             }

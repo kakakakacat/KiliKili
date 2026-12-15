@@ -1338,6 +1338,8 @@ export component WhisperDetailPage inherits MessageCanvas {
         if WhisperChat.can-send && WhisperChat.emote-open: HorizontalLayout {
             alignment: center;
             EmotePanel {
+                // 表情格的槽位几处面板共用（#938），页面藏着时别来报可见区。
+                page-active: root.visible;
                 width: parent.width;
                 height: min(260px, root.height * 0.45);
                 picked(p, i) => {

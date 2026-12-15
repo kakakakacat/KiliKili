@@ -51,11 +51,13 @@ use bili_domain::msg::{
 use bili_domain::msg_nav::{self, LikeTapKind, SysMsgLink, SysMsgSegment};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::Covers;
 use crate::reply_text::{self, Span};
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, LikeRow, LikeUserRow, MsgLike, SysMsgRow};
 
 /// 收到的赞的页号（`app.slint` 的 `page`）。
@@ -77,6 +79,14 @@ const LIKE_DEL_TP: i64 = 0;
 
 /// 标题昵称片段的占位链接（只为染主色，点了等于点整行）。
 const NAME_LINK: &str = "name";
+
+/// 没量过的一条先按多高占位，逻辑像素（#938）：收到的赞两三行、系统通知标题加几行正文。
+const LIKE_ESTIMATE: f32 = 100.0;
+const SYS_ESTIMATE: f32 = 130.0;
+/// 点赞详情每行一样高（`LikeUserItem` 的 69px）。
+const DETAIL_ROW: f32 = 69.0;
+/// 可见区上下各多摆多远，逻辑像素：约两三条，滚进来之前先量好高度。
+const OVERSCAN: f32 = 300.0;
 
 // ------------------------------------------------------------------ 状态
 
@@ -155,7 +165,7 @@ struct LikeEntry {
 struct LikeList {
     /// 显示顺序：先全部 latest，再全部 total。
     entries: Vec<LikeEntry>,
-    rows: Rc<VecModel<LikeRow>>,
+    rows: Rc<SlotList<LikeRow>>,
     cursor: Option<i64>,
     cursor_time: Option<i64>,
     unread: FeedUnreadSnapshot,
@@ -168,7 +178,7 @@ struct DetailList {
     counts: i64,
     card: String,
     items: Vec<LikeDetailItem>,
-    rows: Rc<VecModel<LikeUserRow>>,
+    rows: Rc<SlotList<LikeUserRow>>,
     pn: i64,
     last_mid: String,
     paging: Paging,
@@ -177,7 +187,7 @@ struct DetailList {
 struct SysList {
     items: Vec<SysMsgItem>,
     segments: Vec<Vec<SysMsgSegment>>,
-    rows: Rc<VecModel<SysMsgRow>>,
+    rows: Rc<SlotList<SysMsgRow>>,
     cursor: Option<i64>,
     unread: FeedUnreadSnapshot,
     paging: Paging,
@@ -248,6 +258,49 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
 
+    let like_rows = slot_list(
+        app,
+        Config::measured(LIKE_ESTIMATE, OVERSCAN),
+        |ui, extent| ui.set_slot_extent(extent),
+    );
+    let detail_rows = slot_list(
+        app,
+        Config {
+            sizing: Sizing::Fixed(DETAIL_ROW),
+            ..Config::measured(DETAIL_ROW, OVERSCAN)
+        },
+        |ui, extent| ui.set_detail_slot_extent(extent),
+    );
+    let sys_rows = slot_list(
+        app,
+        Config::measured(SYS_ESTIMATE, OVERSCAN),
+        |ui, extent| ui.set_sys_slot_extent(extent),
+    );
+    ui.set_slots(like_rows.rows(0));
+    ui.set_spots(like_rows.spots(0));
+    ui.set_detail_slots(detail_rows.rows(0));
+    ui.set_detail_spots(detail_rows.spots(0));
+    ui.set_sys_slots(sys_rows.rows(0));
+    ui.set_sys_spots(sys_rows.spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，不能要求 STATE 没被借着。
+    // 三列的数据类型不同，各自转一手。
+    {
+        let (like, detail, sys) = (like_rows.clone(), detail_rows.clone(), sys_rows.clone());
+        ui.on_arrange(move |l, view, fresh| match list_index(l) {
+            LIKE => like.arrange(&view, fresh),
+            DETAIL => detail.arrange(&view, fresh),
+            _ => sys.arrange(&view, fresh),
+        });
+    }
+    {
+        let (like, detail, sys) = (like_rows.clone(), detail_rows.clone(), sys_rows.clone());
+        ui.on_sized(move |l, sized, fresh| match list_index(l) {
+            LIKE => like.sized(&sized, fresh),
+            DETAIL => detail.sized(&sized, fresh),
+            _ => sys.sized(&sized, fresh),
+        });
+    }
+
     let state = State {
         window: app.as_weak(),
         rt,
@@ -255,7 +308,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         covers,
         like: LikeList {
             entries: Vec::new(),
-            rows: Rc::new(VecModel::default()),
+            rows: like_rows,
             cursor: None,
             cursor_time: None,
             unread: FeedUnreadSnapshot::default(),
@@ -267,7 +320,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             counts: 0,
             card: String::new(),
             items: Vec::new(),
-            rows: Rc::new(VecModel::default()),
+            rows: detail_rows,
             pn: 1,
             last_mid: "0".to_owned(),
             paging: Paging::new(),
@@ -275,7 +328,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         sys: SysList {
             items: Vec::new(),
             segments: Vec::new(),
-            rows: Rc::new(VecModel::default()),
+            rows: sys_rows,
             cursor: None,
             unread: FeedUnreadSnapshot::default(),
             paging: Paging::new(),
@@ -288,6 +341,25 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     }
     publish_overlay(&state);
     STATE.with_borrow_mut(|s| *s = Some(state));
+}
+
+/// 一列的数据与槽位（#938）。每列只有一种条目。
+fn slot_list<T: Clone + 'static>(
+    app: &AppWindow,
+    config: Config,
+    publish: fn(&MsgLike, crate::SlotExtent),
+) -> Rc<SlotList<T>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        config,
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                publish(&app.global::<MsgLike>(), extent);
+            }
+        },
+    ))
 }
 
 fn list_index(l: i32) -> usize {
@@ -363,7 +435,7 @@ fn reset(s: &mut State, l: usize) {
         LIKE => {
             let list = &mut s.like;
             list.entries.clear();
-            list.rows.set_vec(Vec::new());
+            list.rows.clear();
             list.cursor = None;
             list.cursor_time = None;
             list.unread.reset();
@@ -373,7 +445,7 @@ fn reset(s: &mut State, l: usize) {
             let list = &mut s.detail;
             list.card.clear();
             list.items.clear();
-            list.rows.set_vec(Vec::new());
+            list.rows.clear();
             list.pn = 1;
             "0".clone_into(&mut list.last_mid);
             list.paging.reset();
@@ -382,7 +454,7 @@ fn reset(s: &mut State, l: usize) {
             let list = &mut s.sys;
             list.items.clear();
             list.segments.clear();
-            list.rows.set_vec(Vec::new());
+            list.rows.clear();
             list.cursor = None;
             list.unread.reset();
             list.paging.reset();
@@ -599,7 +671,7 @@ fn detail_loaded(generation: u64, fresh: bool, result: Result<LikeDetail, LoadEr
                 }
                 if fresh {
                     list.items.clear();
-                    list.rows.set_vec(Vec::new());
+                    list.rows.clear();
                 }
                 let page_len = detail.items.len();
                 let from = list.items.len();
@@ -609,9 +681,11 @@ fn detail_loaded(generation: u64, fresh: bool, result: Result<LikeDetail, LoadEr
                 }
                 list.pn += 1;
                 let (now, off) = clock();
-                for item in &list.items[from..] {
-                    list.rows.push(detail_row(item, now, off));
-                }
+                list.rows.extend(
+                    list.items[from..]
+                        .iter()
+                        .map(|item| detail_row(item, now, off)),
+                );
                 list.paging.ok();
                 load_images(s, DETAIL);
             }
@@ -728,15 +802,18 @@ fn sys_loaded(
                 if fresh {
                     list.items.clear();
                     list.segments.clear();
-                    list.rows.set_vec(Vec::new());
+                    list.rows.clear();
                 }
+                let mut rows = Vec::with_capacity(items.len());
                 for item in items {
                     let segments =
                         bili_api::msg_text::sys_msg_segments(item.content.as_deref().unwrap_or(""));
-                    list.rows.push(sys_row(&item, &segments, &list.unread));
+                    rows.push(sys_row(&item, &segments, &list.unread));
                     list.items.push(item);
                     list.segments.push(segments);
                 }
+                // 一页一起接上，只排一次。
+                list.rows.extend(rows);
                 list.paging.ok();
             }
             Err(e) => {
@@ -825,6 +902,10 @@ fn rebuild_like(s: &State) {
     let (now, off) = clock();
     let list = &s.like;
     let mut rows = Vec::with_capacity(list.entries.len());
+    // 删掉的那行调用方已从 `rows` 里拿掉，这里只会多不会少；保险起见截掉多余的尾巴。
+    while list.rows.row_count() > list.entries.len() {
+        list.rows.remove(list.rows.row_count() - 1);
+    }
     for (i, e) in list.entries.iter().enumerate() {
         let first_of_section = i == 0 || list.entries[i - 1].latest != e.latest;
         let header = match (first_of_section, e.latest) {
@@ -834,7 +915,35 @@ fn rebuild_like(s: &State) {
         };
         rows.push(like_row(e, header, &list.unread, now, off));
     }
-    list.rows.set_vec(rows);
+    // 只改真变了的行、接上新的，不整个换掉：整个换掉的话槽位和量过的高度全丢，
+    // 翻页时看着的内容会跳（#938）。图先沿用这一格原来的，下面 `load_images` 按地址补对。
+    let model = &list.rows;
+    let old = model.row_count();
+    let mut tail = Vec::new();
+    for (i, mut row) in rows.into_iter().enumerate() {
+        let Some(prev) = (i < old).then(|| model.row_data(i)).flatten() else {
+            tail.push(row);
+            continue;
+        };
+        // 标题是新建的模型，按指针比永远不等，所以只比会变的那几项（分段标题、
+        // 本次新消息、不再通知、时间……）。删除时那一行调用方已经拿掉了。
+        let same = row.header == prev.header
+            && row.fresh == prev.fresh
+            && row.notice_off == prev.notice_off
+            && row.face_count == prev.face_count
+            && row.has_image == prev.has_image
+            && row.subtitle == prev.subtitle
+            && row.time == prev.time;
+        if !same {
+            row.face0 = prev.face0;
+            row.face1 = prev.face1;
+            row.face2 = prev.face2;
+            row.face3 = prev.face3;
+            row.image = prev.image;
+            model.set_row_data(i, row);
+        }
+    }
+    model.extend(tail);
     load_images(s, LIKE);
 }
 
@@ -947,7 +1056,6 @@ fn load_images(s: &State, l: usize) {
 }
 
 fn put_image(s: &State, l: usize, url: &str, image: &Image) {
-    use slint::Model;
     for (row, slot, u) in image_slots(s, l) {
         if u != url {
             continue;
@@ -987,7 +1095,7 @@ fn publish(s: &State, l: usize) {
     match l {
         LIKE => {
             let p = &s.like.paging;
-            ui.set_items(ModelRc::from(s.like.rows.clone()));
+            ui.set_items(s.like.rows.source());
             ui.set_phase(p.phase);
             ui.set_error(p.error.as_str().into());
             ui.set_footer(p.footer);
@@ -997,7 +1105,7 @@ fn publish(s: &State, l: usize) {
         DETAIL => {
             let p = &s.detail.paging;
             ui.set_detail_card(s.detail.card.as_str().into());
-            ui.set_detail_items(ModelRc::from(s.detail.rows.clone()));
+            ui.set_detail_items(s.detail.rows.source());
             ui.set_detail_phase(p.phase);
             ui.set_detail_error(p.error.as_str().into());
             ui.set_detail_footer(p.footer);
@@ -1006,7 +1114,7 @@ fn publish(s: &State, l: usize) {
         }
         _ => {
             let p = &s.sys.paging;
-            ui.set_sys_items(ModelRc::from(s.sys.rows.clone()));
+            ui.set_sys_items(s.sys.rows.source());
             ui.set_sys_phase(p.phase);
             ui.set_sys_error(p.error.as_str().into());
             ui.set_sys_footer(p.footer);
@@ -1298,6 +1406,7 @@ fn applied(s: &mut State, pending: Pending, action: Action) {
             match action {
                 Action::Delete => {
                     s.like.entries.remove(i);
+                    s.like.rows.remove(i);
                 }
                 Action::Notice(state) => s.like.entries[i].item.notice_state = Some(state),
             }

@@ -255,13 +255,17 @@ component ActionItem inherits Rectangle {
         spacing: 2px;
         alignment: center;
         // 默认 stretch 时定宽 20 的图标被排在格子最左（Image 的 x 被布局盖掉），
-        // 四项看着全靠左（#757 第 13 项）。横向居中。
-        cross-axis-alignment: center;
-        Image {
-            source: icon;
-            colorize: root.selected || root.glowing ? Design.accent : Design.text-primary;
-            width: 20px;
-            height: 20px;
+        // 四项看着全靠左（#757 第 13 项）：图标单独放一行居中。
+        // 计数撑满格子、文字居中（#932）：以前整列按首选宽度居中，番剧页把计数
+        // 换成更长的「298.6万」后宽度没跟上，「万」被裁掉。放不下时省略号收尾。
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: icon;
+                colorize: root.selected || root.glowing ? Design.accent : Design.text-primary;
+                width: 20px;
+                height: 20px;
+            }
         }
 
         Text {
@@ -269,6 +273,7 @@ component ActionItem inherits Rectangle {
             color: root.selected || root.glowing ? Design.accent : Design.text-secondary;
             font-size: Type.meta.size;
             horizontal-alignment: center;
+            overflow: elide;
         }
     }
 

@@ -46,31 +46,27 @@ pub fn install_han_fallback(collection: &mut fontique::Collection) {
     }
 }
 
-/// mpv 字幕（libass）用的字体目录（#861）。libass 不认 fontique 的注册，
-/// 系统回退又落到苹方：FreeType 画不了 `hvgl`，AI 字幕全是方框，且每帧缺字
-/// 回退拖慢 mpv 出帧，切到带 AI 字幕的稿件即严重卡顿、音画不同步。
-/// 把同一份 Noto Sans SC 落到缓存目录交给 `sub-fonts-dir`；已存在且大小一致
-/// 就不重写。写不出来返回 `None`，字幕照旧走系统回退。
-pub fn subtitle_fonts_dir() -> Option<std::path::PathBuf> {
-    let dir = std::path::PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/kk-fonts");
-    let file = dir.join("NotoSansSC-VF.ttf");
-    let fresh = std::fs::metadata(&file).is_ok_and(|m| m.len() == NOTO_SANS_SC.len() as u64);
-    if !fresh {
-        let write = || -> std::io::Result<()> {
-            std::fs::create_dir_all(&dir)?;
-            let tmp = dir.join("NotoSansSC-VF.ttf.tmp");
-            std::fs::write(&tmp, NOTO_SANS_SC)?;
-            std::fs::rename(&tmp, &file)
+/// 清掉旧版留下的 mpv 字幕字体缓存（#889，所有者 12-15 决定清掉）。
+///
+/// #861 起曾把同一份 Noto Sans SC 复制到
+/// `Library/Caches/kk-fonts/` 交给 libass；#889 改成自己画字幕后没人再读它。
+/// 进程里只做一次，放到后台线程删，不拖启动；目录不在就什么都不做。
+pub fn remove_legacy_subtitle_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let Some(home) = std::env::var_os("HOME") else {
+            return;
         };
-        if let Err(e) = write() {
-            eprintln!("[fonts] 字幕字体写不出来，AI 字幕会显示成方块：{e}");
-            return None;
+        let dir = std::path::PathBuf::from(home).join("Library/Caches/kk-fonts");
+        let spawned = std::thread::Builder::new()
+            .name("kk-fonts-cleanup".into())
+            .spawn(move || match std::fs::remove_dir_all(&dir) {
+                Ok(()) => eprintln!("[fonts] 已清掉旧的字幕字体缓存 {}", dir.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!("[fonts] 旧的字幕字体缓存删不掉：{e}"),
+            });
+        if let Err(e) = spawned {
+            eprintln!("[fonts] 起不了清理线程：{e}");
         }
-    }
-    Some(dir)
+    });
 }
-
-/// 给 mpv 的 `sub-font`。libass 0.17 只按 `name` 表 1 号（及全名）匹配，这份
-/// 可变字体的 1 号是默认实例的 "Noto Sans SC Thin"；写 16 号的 "Noto Sans SC"
-/// 匹配不上，会逐字走 CoreText 回退去开苹方、每字失败约 37ms 且不缓存（#861）。
-pub const SUBTITLE_FONT_FAMILY: &str = "Noto Sans SC Thin";

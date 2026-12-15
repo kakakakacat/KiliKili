@@ -41,8 +41,8 @@ pub struct SubtitleTrack {
 impl SubtitleTrack {
     /// 由解析出来的条目建一条轨。
     ///
-    /// - 内容按基线 `String.trim` 去首尾空白（含 BOM，与
-    ///   `subtitle_format::to_vtt` 一致），去完为空的不显示；
+    /// - 内容按基线 `String.trim` 去首尾空白（含 BOM，与基线 `json2Vtt` 一致），
+    ///   去完为空的不显示；
     /// - 结束不晚于开始的（坏数据）不显示，与 libass 对 VTT 的处理一致；
     /// - 服务端一般已按时间排好，但离线文件可能被改过，这里再稳定排一次。
     #[must_use]
@@ -134,7 +134,9 @@ impl SubtitleTrack {
     }
 }
 
-/// 基线 `String.trim`：Unicode 空白加上 U+FEFF（见 `subtitle_format`）。
+/// 基线 `String.trim` 的空白：Unicode `White_Space` **加上** U+FEFF（BOM）；Rust 的
+/// `char::is_whitespace` 只有前者。字幕文件以 BOM 开头并不稀奇，漏掉它会让第一
+/// 句前面多一个不可见字符。
 fn trim_like_baseline(value: &str) -> &str {
     value.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}')
 }

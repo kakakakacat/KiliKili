@@ -4,7 +4,7 @@
 //! `LocalIntroController` / `LocalIntroPanel`（「离线视频」标签页）、
 //! `PlDanmakuController` 读本地弹幕、`_initLocalSkipIfNeeded` 与本地字幕、
 //! 音量均衡。规则（媒体文件路径、离线列表顺序、续播位置、记哪个进度、换条
-//! 去向、本地片段 / 字幕 / 音量均衡参数的读法、字幕转 WebVTT、均衡滤镜）在
+//! 去向、本地片段 / 字幕 / 音量均衡参数的读法、字幕条目、均衡滤镜）在
 //! `bili_api::download::offline` 与 `bili_core::playback`；这里只管读文件、
 //! 开播与把列表摆到详情页上。
 //!

@@ -126,17 +126,6 @@ async fn fetch_body(config: &crate::http::TransportConfig, url: &str) -> Result<
     resp.text().await.map_err(|e| e.to_string())
 }
 
-/// 取一条字幕的 JSON 并转成 WebVTT，交给播放器（基线 `VideoHttp.getSubtitles`
-/// + `json2Vtt`）。请求头同离线下载那条（[`SUBTITLE_HEADERS`]）。
-///
-/// # Errors
-/// 网络失败、非 200、或 JSON 解析失败（见 [`parse_cues`]）。
-#[cfg(feature = "reqwest-transport")]
-pub async fn fetch_vtt(config: &crate::http::TransportConfig, url: &str) -> Result<String, String> {
-    let body = fetch_body(config, url).await?;
-    crate::download::offline::subtitle_vtt(&body)
-}
-
 /// 解析字幕文件正文。
 ///
 /// 返回 `None` 表示响应里没有 `body` 数组——基线此时返回 null（不是错误，

@@ -28,7 +28,6 @@ pub mod screen_orientation;
 pub mod share_link;
 pub mod soft_keyboard;
 pub mod strip_cover;
-pub mod subtitle_format;
 pub mod subtitle_style;
 pub mod subtitle_track;
 pub mod video_tag;

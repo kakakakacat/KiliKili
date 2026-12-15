@@ -41,12 +41,14 @@ use bili_domain::live::{
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use super::{CardData, cover_url, set_cover, to_card};
 use crate::covers::Covers;
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::{LoadError, auto_retry};
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, LiveSearch, LiveSearchUser as UserItem, VideoCard};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -56,12 +58,17 @@ pub const PAGE: i32 = 72;
 const KINDS: [&str; 2] = ["room", "user"];
 const ROOM: usize = 0;
 const USER: usize = 1;
+/// 主播一格的高（`live_search.slint` 的 `UserGrid.cell-h`）。
+const USER_ROW_HEIGHT: f32 = 60.0;
+/// 可见区上下各多摆多远（#938）。
+const USER_OVERSCAN: f32 = 300.0;
 
 /// 一个标签（基线一个 `LiveSearchChildController`）。
 struct Tab {
     pager: Pager,
     rooms_model: Rc<VecModel<VideoCard>>,
-    users_model: Rc<VecModel<UserItem>>,
+    /// 主播列表，界面只实例化可见区附近的几格（#938）。
+    users_model: Rc<SlotList<UserItem>>,
     /// 每项的房间号，与列表同序。
     room_ids: Vec<Option<i64>>,
     /// 服务端总数（基线 `counts`，`-1` 记作 `None`）。
@@ -74,11 +81,11 @@ struct Tab {
 }
 
 impl Tab {
-    fn new() -> Self {
+    fn new(users_model: Rc<SlotList<UserItem>>) -> Self {
         Self {
             pager: Pager::default(),
             rooms_model: Rc::new(VecModel::default()),
-            users_model: Rc::new(VecModel::default()),
+            users_model,
             room_ids: Vec::new(),
             total: None,
             phase: FeedPhase::Loading,
@@ -119,6 +126,28 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
 }
 
+/// 主播列表（#938）。`shown` 为假的那份属于「正在直播」标签，它不摆主播，总长不报给
+/// 界面。
+fn user_list(app: &AppWindow, shown: bool) -> Rc<SlotList<UserItem>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        Config {
+            sizing: Sizing::Fixed(USER_ROW_HEIGHT),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: USER_OVERSCAN,
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if shown && let Some(app) = weak.upgrade() {
+                app.global::<LiveSearch>().set_user_extent(extent);
+            }
+        },
+    ))
+}
+
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<LiveSearch>();
@@ -131,9 +160,14 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_load_more(|k| load_more(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_retry(|k| retry(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_refresh(|k| refresh(usize::try_from(k).unwrap_or(usize::MAX), true));
-    let tabs = [Tab::new(), Tab::new()];
+    let users = user_list(app, true);
+    let tabs = [Tab::new(user_list(app, false)), Tab::new(users.clone())];
     ui.set_rooms(ModelRc::from(tabs[ROOM].rooms_model.clone()));
-    ui.set_users(ModelRc::from(tabs[USER].users_model.clone()));
+    ui.set_users(users.source());
+    ui.set_user_slots(users.rows(0));
+    ui.set_user_spots(users.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange_users(move |view, fresh| users.arrange(&view, fresh));
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
@@ -662,7 +696,7 @@ fn load_faces(
     rt: &Handle,
     covers: &Arc<Covers>,
     generation: u64,
-    model: &VecModel<UserItem>,
+    model: &SlotList<UserItem>,
     from: usize,
 ) {
     for row in from..model.row_count() {

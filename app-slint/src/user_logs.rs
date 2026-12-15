@@ -21,6 +21,7 @@
 //! 1 硬币记录、2 经验记录）打开日志页。
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use bili_api::http::TransportConfig;
@@ -30,7 +31,8 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::session::{Session, api};
-use crate::{AppWindow, DeviceRow, FeedPhase, LogRow, UserLogs};
+use crate::slots::SlotList;
+use crate::{AppWindow, DeviceRow, FeedPhase, LogRow, SlotExtent, UserLogs};
 
 /// 登录设备页的页号（`app.slint` 的 `page`）。日志表格页是 9，三种日志
 /// 共用一页、换数据源，由 `app.slint` 的 `open-log` 打开。
@@ -105,6 +107,42 @@ struct State {
     generation: u64,
     /// 日志页当前是哪一种（刷新用）。
     kind: LogKind,
+    /// 设备与日志行，界面只实例化可见区附近的几行（#938）。
+    devices: Rc<SlotList<DeviceRow>>,
+    rows: Rc<SlotList<LogRow>>,
+}
+
+/// 一行大约多高（设备两行字、日志一行字）；量到几行后改用平均值。
+const DEVICE_ESTIMATE: f32 = 58.0;
+const ROW_ESTIMATE: f32 = 33.0;
+/// 可见区上下各多摆多远。
+const OVERSCAN: f32 = 300.0;
+
+fn slot_list<T: Clone + 'static>(
+    app: &AppWindow,
+    estimate: f32,
+    publish: fn(&UserLogs<'_>, SlotExtent),
+) -> Rc<SlotList<T>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        virtual_list::Config::measured(estimate, OVERSCAN),
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                publish(&app.global::<UserLogs>(), extent);
+            }
+        },
+    ))
+}
+
+/// 收到的结果交给对应的列表（`deliver` 的回调里用：那时 STATE 已经放开）。
+fn devices() -> Option<Rc<SlotList<DeviceRow>>> {
+    with_state(|s| s.devices.clone())
+}
+
+fn log_rows() -> Option<Rc<SlotList<LogRow>>> {
+    with_state(|s| s.rows.clone())
 }
 
 crate::ui_local::ui_local! {
@@ -129,12 +167,43 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>) {
             load_log(kind);
         }
     });
+    let devices = slot_list(app, DEVICE_ESTIMATE, |ui, e| ui.set_device_extent(e));
+    let rows = slot_list(app, ROW_ESTIMATE, |ui, e| ui.set_row_extent(e));
+    ui.set_devices(devices.source());
+    ui.set_device_slots(devices.rows(0));
+    ui.set_device_spots(devices.spots(0));
+    ui.set_rows(rows.source());
+    ui.set_row_slots(rows.rows(0));
+    ui.set_row_spots(rows.spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    {
+        let (devices, rows) = (devices.clone(), rows.clone());
+        ui.on_arrange(move |list, view, fresh| {
+            if list == 0 {
+                devices.arrange(&view, fresh)
+            } else {
+                rows.arrange(&view, fresh)
+            }
+        });
+    }
+    {
+        let (devices, rows) = (devices.clone(), rows.clone());
+        ui.on_sized(move |list, sized, fresh| {
+            if list == 0 {
+                devices.sized(&sized, fresh);
+            } else {
+                rows.sized(&sized, fresh);
+            }
+        });
+    }
     STATE.set(Some(State {
         window: app.as_weak(),
         rt,
         session,
         generation: 0,
         kind: LogKind::Login,
+        devices,
+        rows,
     }));
 }
 
@@ -178,11 +247,15 @@ fn load_devices() {
         let result = fetch_devices(&session).await;
         deliver(generation, move |ui| match result {
             Ok(rows) => {
-                ui.set_devices(ModelRc::new(VecModel::from(rows)));
+                if let Some(list) = devices() {
+                    list.set_vec(rows);
+                }
                 ui.set_device_phase(FeedPhase::Ready);
             }
             Err(text) => {
-                ui.set_devices(ModelRc::default());
+                if let Some(list) = devices() {
+                    list.clear();
+                }
                 ui.set_device_error(text.into());
                 ui.set_device_phase(FeedPhase::Error);
             }
@@ -244,7 +317,9 @@ fn load_log(kind: LogKind) {
             c: spec.headers[2].into(),
         });
         ui.set_flex(ModelRc::new(VecModel::from(spec.flex.to_vec())));
-        ui.set_rows(ModelRc::default());
+        if let Some(list) = log_rows() {
+            list.clear();
+        }
         ui.set_log_error("".into());
         ui.set_log_phase(FeedPhase::Loading);
     }
@@ -252,7 +327,9 @@ fn load_log(kind: LogKind) {
         let result = fetch_log(&session, kind).await;
         deliver(generation, move |ui| match result {
             Ok(rows) => {
-                ui.set_rows(ModelRc::new(VecModel::from(rows)));
+                if let Some(list) = log_rows() {
+                    list.set_vec(rows);
+                }
                 ui.set_log_phase(FeedPhase::Ready);
             }
             Err(text) => {

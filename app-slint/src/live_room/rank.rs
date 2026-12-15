@@ -28,11 +28,12 @@ use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::image_url;
 use bili_domain::live::{LiveContributionRankItem, LiveContributionRankType};
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
 use super::{medal_parts, window, with_state};
 use crate::retry::LoadError;
 use crate::session::api;
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, LiveRank, LiveRankRow};
 
 /// 一页的人数由 `bili_api` 写死为 100；基线只取第一页。
@@ -73,7 +74,8 @@ struct RankState {
     room_id: i64,
     tabs: Vec<Tab>,
     current: usize,
-    rows: Option<Rc<VecModel<LiveRankRow>>>,
+    /// 界面只实例化可见区附近的几行（#938）。
+    rows: Option<Rc<SlotList<LiveRankRow>>>,
     scroll_token: i32,
 }
 
@@ -85,6 +87,11 @@ fn with_rank<R>(f: impl FnOnce(&mut RankState) -> R) -> Option<R> {
     RANK.with(|cell| cell.try_borrow_mut().ok().map(|mut s| f(&mut s)))
 }
 
+/// 一行的高（`RankItem` 的 60）。
+const ROW_HEIGHT: f32 = 60.0;
+/// 可见区上下各多摆多远（#938）。
+const ROW_OVERSCAN: f32 = 300.0;
+
 pub(super) fn install(app: &AppWindow) {
     let g = app.global::<LiveRank>();
     let titles: Vec<SharedString> = LiveContributionRankType::ALL
@@ -92,8 +99,29 @@ pub(super) fn install(app: &AppWindow) {
         .map(|t| t.title().into())
         .collect();
     g.set_tabs(ModelRc::new(VecModel::from(titles)));
-    let rows = Rc::new(VecModel::<LiveRankRow>::default());
-    g.set_items(ModelRc::from(rows.clone()));
+    let weak = app.as_weak();
+    let rows = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(ROW_HEIGHT),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: ROW_OVERSCAN,
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveRank>().set_slot_extent(extent);
+            }
+        },
+    ));
+    g.set_items(rows.source());
+    g.set_slots(rows.rows(0));
+    g.set_spots(rows.spots(0));
+    // 不经 `with_rank`：界面建槽位的途中就会调到，那时 RANK 可能正借着。
+    let list = rows.clone();
+    g.on_arrange(move |view, fresh| list.arrange(&view, fresh));
     with_rank(|r| r.rows = Some(rows));
     g.on_open_panel(open);
     g.on_close(close);

@@ -50,6 +50,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span, SpanStyle};
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::store::Store;
 use crate::{
     AppWindow, ArticleCardRow, ArticleFeed, ArticleListFeed, ArticlePicRow, ArticleRow, FeedPhase,
@@ -58,6 +59,10 @@ use crate::{
 
 /// 详情页页号（`app.slint` 的 `page`）。
 pub const ARTICLE_PAGE: i32 = 41;
+/// 文集页一行的高：卡片 98 加行间 10（`article_page.slint` 的 `ArticleListPage`）。
+const LIST_ROW_HEIGHT: f32 = 108.0;
+/// 可见区上下各多摆多远（#938）。
+const LIST_OVERSCAN: f32 = 400.0;
 /// 文集页页号。
 pub const LIST_PAGE: i32 = 42;
 
@@ -154,7 +159,8 @@ struct State {
     list_id: String,
     list_generation: u64,
     list: Option<ArticleList>,
-    list_items: Rc<VecModel<SpaceHomeCard>>,
+    /// 文集的篇目，界面只实例化可见区附近的几行（#938）。
+    list_items: Rc<SlotList<SpaceHomeCard>>,
     list_face_url: String,
     list_cover_url: String,
 }
@@ -189,7 +195,23 @@ pub fn install(
 ) {
     let rows = Rc::new(VecModel::<ArticleRow>::default());
     let top_pics = Rc::new(VecModel::<ArticlePicRow>::default());
-    let list_items = Rc::new(VecModel::<SpaceHomeCard>::default());
+    let weak = app.as_weak();
+    let list_items = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(LIST_ROW_HEIGHT),
+            lanes: 1,
+            spacing: 0.,
+            cross_spacing: 0.,
+            overscan: LIST_OVERSCAN,
+        },
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<ArticleListFeed>().set_slot_extent(extent);
+            }
+        },
+    ));
     let ui = app.global::<ArticleFeed>();
     ui.set_rows(ModelRc::from(rows.clone()));
     ui.set_top_pics(ModelRc::from(top_pics.clone()));
@@ -203,7 +225,12 @@ pub fn install(
     ui.on_menu(menu);
     ui.on_copy_row(copy_row);
     let list = app.global::<ArticleListFeed>();
-    list.set_items(ModelRc::from(list_items.clone()));
+    list.set_items(list_items.source());
+    list.set_slots(list_items.rows(0));
+    list.set_spots(list_items.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let slots = list_items.clone();
+    list.on_arrange(move |view, fresh| slots.arrange(&view, fresh));
     list.on_retry(|| {
         if let Some(id) = with_state(|s| s.list_id.clone()) {
             load_list(&id);
@@ -1716,13 +1743,13 @@ fn list_loaded(generation: u64, result: Result<ArticleList, DomainError>) {
                 }
             })
             .collect();
+        let mut urls = vec![face.clone(), cover.clone()];
+        urls.extend(cards.iter().map(|c| c.cover_url.to_string()));
         s.list_items.set_vec(cards);
-        s.list_face_url = face.clone();
-        s.list_cover_url = cover.clone();
+        s.list_face_url = face;
+        s.list_cover_url = cover;
         s.list = Some(list);
         ui.set_phase(FeedPhase::Ready);
-        let mut urls = vec![face, cover];
-        urls.extend(s.list_items.iter().map(|c| c.cover_url.to_string()));
         fetch_images(s, urls);
     });
 }

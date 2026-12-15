@@ -16,6 +16,8 @@ import { Badge, MenuRow, ConfirmLayer } from "history_page.slint";
 import { GridMetrics, Shell, FavTile, EmptyState, Footer, FavItemCard } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { PopIn } from "pop_in.slint";
+import { MediaAnimation, MediaViewport } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 订阅列表里的一项。文案都由 Rust 写好。
 export struct SubCard {
@@ -32,7 +34,11 @@ export struct SubCard {
 }
 
 export global Sub {
+    // 全部条目，界面只用它的条数；摆出来的是 `slots`（#938）。
     in property <[SubCard]> items;
+    in property <[SubCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -46,6 +52,7 @@ export global Sub {
     callback refresh();
     callback load-more();
     callback retry();
+    callback arrange(SlotView, bool) -> length;
     callback clicked(int);
     // 卡片右下角的「取消订阅」。
     callback cancel(int);
@@ -64,7 +71,11 @@ export global SubDetail {
     // 页码倒序。
     in property <bool> page-desc;
 
+    // 全部条目，界面只用它的条数；摆出来的是 `slots`（#938）。
     in property <[FavItemCard]> items;
+    in property <[FavItemCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
     in property <bool> refreshing;
@@ -76,6 +87,7 @@ export global SubDetail {
     callback refresh();
     callback load-more();
     callback retry();
+    callback arrange(SlotView, bool) -> length;
     callback clicked(int);
     callback up-clicked();
     callback set-page-desc(bool);
@@ -293,8 +305,10 @@ component SubHeader inherits Rectangle {
     }
 }
 
-// 通用网格：`header` 为真时第一行是可折叠合集头部。行高不一，
-// 用 ScrollView 自算 content-height（ListView 虚拟化时高度估不准，见 #343）。
+// 通用网格：`header` 为真时第一行是可折叠合集头部。内容高度按条数自己算，
+// 触底翻页只看它。格子由 @children 摆：订阅页与合集详情放一个 `SlotArea`，
+// 位置、列数、格高用下面的 `area-*` / `cols` / `row-h`，只摆可见区附近的几张
+// （#938）；空间页各标签照旧用 `cell-x` / `cell-y` 逐格摆。
 export component SubGrid inherits PullToRefresh {
     in property <bool> pull-enabled;
     available: pull-enabled;
@@ -313,8 +327,25 @@ export component SubGrid inherits PullToRefresh {
     out property <length> cell-h: m.cell-h - 2 * m.margin;
     out property <bool> flat: m.flat;
     out property <length> head-h: header ? 139px : 0px;
+    // 摆它的页面露着（藏起来时 `viewport` 为空，槽位不再跟着排）。
+    in property <bool> shown: true;
+    // 给 `SlotArea` 用：占位的位置与宽度、列数、格高（含行距）、格子在一格里的
+    // 左边距，以及滚动区露出来的那一块。列距、行距随档位变，Rust 那边间距为 0：
+    // 每格都含右边、下边的缝，所以占位比可用宽度多一个列距。
+    out property <length> area-x: m.pad;
+    out property <length> area-y: head-h + m.top;
+    out property <length> area-w: m.avail + m.gap-x;
+    out property <int> cols: m.cols;
+    out property <length> cell-pitch: m.cell-h + m.gap-y;
+    out property <length> margin: m.margin;
+    out property <MediaViewport> viewport: MediaAnimation.clip-area(root.shown, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
     callback load-more();
     callback retry();
+
+    // 槽位上方的条目换了尺寸，看着的内容要留在原处（`SlotArea.moved`）。
+    public function shift(distance: length) {
+        list.content-y -= distance;
+    }
 
     pure public function cell-x(i: int) -> length {
         m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin
@@ -472,18 +503,36 @@ export component SubPage inherits Rectangle {
             retry => {
                 Sub.retry();
             }
-            for item[index] in Sub.items: SubTile {
-                item: item;
-                flat: grid.flat;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    Sub.clicked(index);
+            shown: root.visible;
+            SlotArea {
+                x: grid.area-x;
+                y: grid.area-y;
+                width: grid.area-w;
+                viewport: grid.viewport;
+                extent: Sub.extent;
+                lanes: grid.cols;
+                fixed-size: grid.cell-pitch;
+                arrange(view, fresh) => {
+                    return Sub.arrange(view, fresh);
                 }
-                cancel => {
-                    Sub.cancel(index);
+                moved(distance) => {
+                    grid.shift(distance);
+                }
+                for item[i] in Sub.slots: SubTile {
+                    property <SlotSpot> spot: Sub.spots[i];
+                    item: item;
+                    flat: grid.flat;
+                    x: spot.cross + grid.margin;
+                    y: spot.main;
+                    width: grid.cell-w;
+                    height: grid.cell-h;
+                    visible: spot.index >= 0;
+                    clicked => {
+                        Sub.clicked(spot.index);
+                    }
+                    cancel => {
+                        Sub.cancel(spot.index);
+                    }
                 }
             }
         }
@@ -548,16 +597,34 @@ export component SubDetailPage inherits Rectangle {
             retry => {
                 SubDetail.retry();
             }
-            for item[index] in SubDetail.items: FavTile {
-                item: item;
-                flat: grid.flat;
-                owner: false;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    SubDetail.clicked(index);
+            shown: root.visible;
+            SlotArea {
+                x: grid.area-x;
+                y: grid.area-y;
+                width: grid.area-w;
+                viewport: grid.viewport;
+                extent: SubDetail.extent;
+                lanes: grid.cols;
+                fixed-size: grid.cell-pitch;
+                arrange(view, fresh) => {
+                    return SubDetail.arrange(view, fresh);
+                }
+                moved(distance) => {
+                    grid.shift(distance);
+                }
+                for item[i] in SubDetail.slots: FavTile {
+                    property <SlotSpot> spot: SubDetail.spots[i];
+                    item: item;
+                    flat: grid.flat;
+                    owner: false;
+                    x: spot.cross + grid.margin;
+                    y: spot.main;
+                    width: grid.cell-w;
+                    height: grid.cell-h;
+                    visible: spot.index >= 0;
+                    clicked => {
+                        SubDetail.clicked(spot.index);
+                    }
                 }
             }
         }

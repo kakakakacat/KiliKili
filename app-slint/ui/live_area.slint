@@ -13,6 +13,8 @@ import { Tab, TextButton } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { Button, ScrollView } from "std-widgets.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 export struct LiveTagItem {
     name: string,
@@ -36,13 +38,17 @@ export global LiveTags {
     in property <string> error;
     in property <[string]> groups;
     in property <int> current;
-    // 当前分组的分区。
+    // 当前分组的分区：全部的（界面只用条数）与摆出来的槽位（#938）。
     in property <[LiveTagItem]> items;
+    in property <[LiveTagItem]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> extent;
     // 换分组时自增，宫格回到顶部。
     in property <int> scroll-token;
 
     callback edit();
     callback select-group(int);
+    callback arrange(SlotView, bool) -> length;
     callback tap-item(int);
     callback tap-fav(int);
     callback retry();
@@ -289,14 +295,32 @@ export component LiveAreaPage inherits Rectangle {
                     // 上 12、下 100（基线 padding）。
                     content-height: 12px + max(0, rows * 90px - 10px) + 100px;
                     content-width: self.visible-width;
-                    for item[i] in LiveTags.items: TagCell {
-                        x: mod(i, grid.cols) * (grid.cell-w + 10px);
-                        y: 12px + floor(i / grid.cols) * 90px;
-                        width: grid.cell-w;
-                        height: 80px;
-                        item: item;
-                        clicked => {
-                            LiveTags.tap-item(i);
+                    // 只摆可见区附近的几格（#938）；格距 10 固定，在 Rust 的排法里。
+                    SlotArea {
+                        x: 0;
+                        y: 12px;
+                        width: grid.visible-width;
+                        viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.visible-width, grid.visible-height);
+                        extent: LiveTags.extent;
+                        lanes: grid.cols;
+                        fixed-size: 80px;
+                        arrange(view, fresh) => {
+                            return LiveTags.arrange(view, fresh);
+                        }
+                        moved(distance) => {
+                            grid.content-y -= distance;
+                        }
+                        for item[i] in LiveTags.slots: TagCell {
+                            property <SlotSpot> spot: LiveTags.spots[i];
+                            x: spot.cross;
+                            y: spot.main;
+                            width: spot.cross-size;
+                            height: 80px;
+                            visible: spot.index >= 0;
+                            item: item;
+                            clicked => {
+                                LiveTags.tap-item(spot.index);
+                            }
                         }
                     }
                 }

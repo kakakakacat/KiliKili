@@ -36,16 +36,17 @@ use bili_core::display_format::timestamp_ms;
 use bili_domain::download::{self as rules, PageGroup};
 use bili_domain::download_update::{UpdateKind, UpdateSummary};
 use bili_store::download::LocalEntry;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use super::update::{self, NotStarted};
 use super::{
     CardKind, ENTRIES_PAGE, GroupTarget, OFFLINE_PAGE, Options, Pending, SEARCH_PAGE, SEASON_PAGE,
-    State, Which, ask, close_confirm, close_options, confirm_accept, delete_completed, entries_at,
-    entry_card, group_key, group_parts, leave_select, load_cover, option_picked, page_card,
-    rebuild_groups, rebuild_search, show_entry_menu, show_more, show_options, toast, total_size,
-    window, with_state,
+    State, Which, ask, card_list, close_confirm, close_options, confirm_accept, delete_completed,
+    entries_at, entry_card, group_key, group_parts, leave_select, load_cover, option_picked,
+    page_card, rebuild_groups, rebuild_search, show_entry_menu, show_more, show_options, toast,
+    total_size, window, with_state,
 };
+use crate::slots::SlotList;
 use crate::{AppWindow, CacheCard, OfflineEntries, OfflineSeason, OfflineUpdate};
 
 /// 合集分 P 页（基线 `DownloadPagePage`）。
@@ -88,12 +89,11 @@ fn index(i: i32) -> Option<usize> {
     usize::try_from(i).ok()
 }
 
-pub(super) fn install(app: &AppWindow) -> (Rc<VecModel<CacheCard>>, Rc<VecModel<CacheCard>>) {
-    let season_cards = Rc::new(VecModel::default());
-    let entry_cards = Rc::new(VecModel::default());
+pub(super) fn install(app: &AppWindow) -> (Rc<SlotList<CacheCard>>, Rc<SlotList<CacheCard>>) {
+    let season_cards = bind_cards!(app, OfflineSeason);
+    let entry_cards = bind_cards!(app, OfflineEntries);
 
     let ui = app.global::<OfflineSeason>();
-    ui.set_items(ModelRc::from(season_cards.clone()));
     ui.on_toggle_select(|| toggle_select(SEASON_PAGE));
     ui.on_clicked(season_clicked);
     ui.on_long_pressed(season_long_pressed);
@@ -119,7 +119,6 @@ pub(super) fn install(app: &AppWindow) -> (Rc<VecModel<CacheCard>>, Rc<VecModel<
     ui.on_options_cancel(close_options);
 
     let ui = app.global::<OfflineEntries>();
-    ui.set_items(ModelRc::from(entry_cards.clone()));
     ui.on_toggle_select(|| toggle_select(ENTRIES_PAGE));
     ui.on_clicked(entries_clicked);
     ui.on_long_pressed(|i| {
@@ -355,7 +354,7 @@ pub(super) fn publish(page: i32) {
     });
 }
 
-fn set_checked(model: &VecModel<CacheCard>, i: usize, checked: bool) {
+fn set_checked(model: &SlotList<CacheCard>, i: usize, checked: bool) {
     if let Some(mut card) = model.row_data(i)
         && card.checked != checked
     {

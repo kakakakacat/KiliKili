@@ -1098,12 +1098,18 @@ export component SpacePage inherits Rectangle {
                             w: sv.width;
                             width: parent.width;
                             height: parent.height;
+                            // 网格虚拟化（#938）：可见区取整页滚动区露出的那块。
+                            viewport: MediaAnimation.clip-area(root.visible && root.on-contribute, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+                            moved(distance) => {
+                                sv.content-y -= distance;
+                            }
                         }
 
-                        // 滚到第 n 张（定位、加载上一页后保持位置）。
+                        // 滚到第 n 张（定位、加载上一页后保持位置）。位置由 Rust 按虚拟化
+                        // 核心的排法给（`SpaceVideo.jump-y`）。
                         property <int> jump: SpaceVideo.jump-token;
                         changed jump => {
-                            sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.item-y(SpaceVideo.jump-index)));
+                            sv.content-y = max(min(0px, sv.visible-height - content.preferred-height), -(self.y + video.jump-y()));
                         }
                     }
 
@@ -1116,6 +1122,10 @@ export component SpacePage inherits Rectangle {
                             w: sv.width;
                             width: parent.width;
                             height: parent.height;
+                            viewport: MediaAnimation.clip-area(root.visible && root.on-tabs, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+                            moved(distance) => {
+                                sv.content-y -= distance;
+                            }
                         }
                     }
 

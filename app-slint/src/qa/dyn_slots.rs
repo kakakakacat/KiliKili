@@ -180,13 +180,12 @@ impl Page {
         );
         let top = HEADER + self.app.get_scroll();
         let mut clicked = 0;
-        for (k, (index, at)) in spots.iter().enumerate() {
-            // 点卡片露出来那一截的最上沿、贴左边 4：卡片内容都缩进了 12，这里只有
-            // 卡片自己的点按区。卡片比可见区还高时顶边可能在可见区外，所以不点顶边。
-            let y = (top + at).max(0.) + 4.;
-            // 下一张的起点减去缝 10 是这张的底边。
-            let bottom = spots.get(k + 1).map_or(600., |next| top + next.1 - 10.);
-            if y >= 600. || y + 2. >= bottom {
+        for (index, at) in &spots {
+            // 点卡片顶边往下 4、贴左边 4：卡片内容都缩进了 12，这里只有卡片自己的点按区。
+            // 不点露出来的随便哪一截：底下一截是转发 / 评论 / 点赞那一行。卡片都比可见区
+            // 矮，每个位置总有一张露出顶边。
+            let y = top + at + 4.;
+            if !(0. ..600.).contains(&y) {
                 continue;
             }
             self.opened.borrow_mut().clear();

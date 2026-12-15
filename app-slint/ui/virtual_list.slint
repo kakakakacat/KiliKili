@@ -1,7 +1,8 @@
 // 列表虚拟化的界面这一半（#935）。哪些条目摆出来、摆在哪，由 Rust 算
 //（rust/crates/virtual-list，接线在 src/slots.rs）；这里只把可见区报过去、按槽位摆。
 //
-// Slint 不能把条目组件当参数传，所以每个列表自己写 `for`，放进 `SlotArea` 里：
+// Slint 不能把条目组件当参数传，所以每个列表自己写 `for`，放进占位组件里。
+// 竖向列表用 `SlotArea`：
 //
 //   SlotArea {
 //       for row[i] in Feed.slots: XxxItem {
@@ -16,6 +17,42 @@
 //       }
 //   }
 //
+// 横向列表用 `SlotRow`：主轴换成 x，量的是宽度。
+//
+//   SlotRow {
+//       height: 120px;
+//       for row[i] in Feed.slots: XxxChip {
+//           property <SlotSpot> spot: Feed.spots[i];
+//           property <SlotSize> sized: { index: spot.index, size: self.width };
+//           x: spot.main;
+//           height: parent.height;
+//           width: self.preferred-width;
+//           visible: spot.index >= 0;
+//           init / changed sized 同上
+//       }
+//   }
+//
+// 网格仍用 `SlotArea`，列数由页面按宽度算好交给 `lanes`，条目的 x / 宽度用 `spot.cross`
+// / `spot.cross-size`。每格一样高时把高度交给 `fixed-size`（多半随列宽变），条目不用报
+// sized；各格高低不一就照竖向列表那样报，同一行按最高的那格对齐。
+//
+//   grid := SlotArea {
+//       lanes: max(1, floor((self.width + 8px) / (160px + 8px)));
+//       fixed-size: (self.width - 8px * (self.lanes - 1)) / self.lanes * 9 / 16 + 48px;
+//       for row[i] in Feed.slots: XxxCard {
+//           property <SlotSpot> spot: Feed.spots[i];
+//           x: spot.cross;
+//           y: spot.main;
+//           width: spot.cross-size;
+//           height: grid.fixed-size;
+//           visible: spot.index >= 0;
+//       }
+//   }
+//
+// 列与列、行与行的间距在 Rust 的 `virtual_list::Config` 里（`cross_spacing` /
+// `spacing`），页面算列数和格高时要用同一个数。间距随紧凑档等变化的话，`Config` 里
+// 设 0，把间距算进条目自己的尺寸里（见动态的 `DynCardSlots`）。
+//
 // 条目组件会被换上别的数据接着用：展开、点赞这类状态必须在数据里，回调要用
 // `spot.index`（第几条），不能用 `i`（第几个槽位）。
 import { MediaViewport } from "media_image.slint";
@@ -24,16 +61,30 @@ import { MediaViewport } from "media_image.slint";
 export struct SlotSpot { index: int, main: length, cross: length, cross-size: length }
 // 整个列表的长度；revision 加一表示量到了新尺寸，要重新排。
 export struct SlotExtent { total: length, revision: int }
-// 可见区，以列表自己的起点为原点。
-export struct SlotView { offset: length, extent: length, cross: length, revision: int }
+// 可见区，以列表自己的起点为原点。lanes / fixed-size 为 0 表示页面不管，用 Rust 那边
+// `Config` 里的值。
+export struct SlotView {
+    offset: length,
+    extent: length,
+    cross: length,
+    revision: int,
+    lanes: int,
+    fixed-size: length,
+}
 export struct SlotSize { index: int, size: length }
 
-// 竖向列表的占位：和上方内容共用外层的滚动区，自己不滚，高度就是全部条目的总高。
+// 竖向列表（含网格）的占位：和上方内容共用外层的滚动区，自己不滚，高度就是全部条目的
+// 总高。
 export component SlotArea inherits Rectangle {
     // 外层滚动区露出来的那一块（窗口坐标），同动图用的 `MediaAnimation.clip-area`。
     // 高度为 0 表示页面藏着，这时保持原样。
     in property <MediaViewport> viewport;
     in property <SlotExtent> extent;
+    // 网格的列数，0 是不管（普通列表）。列数和宽度放在同一次报告里，换列数与重排在
+    // 同一轮完成，不会先按旧列数摆一帧。
+    in property <int> lanes;
+    // 每条一样高时的高度，0 是不管。随宽度变时由页面算，同上一起报。
+    in property <length> fixed-size;
     // 可见区变了，重新排。第二个参数：这个占位刚建出来。返回滚动位置的修正量。
     callback arrange(SlotView, bool) -> length;
     // 看着的内容往下挪了这么多（上方的条目量到了真实高度），外层要把滚动位置加上它。
@@ -45,6 +96,8 @@ export component SlotArea inherits Rectangle {
         extent: root.viewport.height,
         cross: root.width,
         revision: root.extent.revision,
+        lanes: root.lanes,
+        fixed-size: root.fixed-size,
     };
     function sync(fresh: bool) {
         let distance = root.arrange(root.view, fresh);
@@ -53,6 +106,41 @@ export component SlotArea inherits Rectangle {
         }
     }
     // `changed` 只认建出来之后的变化，第一次要自己报。
+    init => { root.sync(true); }
+    changed view => { root.sync(false); }
+}
+
+// 横向列表的占位：同 `SlotArea`，只是主轴换成 x——宽度是全部条目的总宽，可见区按外层
+// 滚动区露出来的那一段 x 算，`spot.main` 是 x、`spot.cross` 是 y。高度由页面给。
+// 刻意没和 `SlotArea` 合成一个带方向开关的组件：Slint 没法按条件「不绑」宽或高。
+export component SlotRow inherits Rectangle {
+    // 横向滚动区露出来的那一块（窗口坐标），不是外面竖向页面的。宽度为 0 表示页面藏着，
+    // 这时保持原样。
+    in property <MediaViewport> viewport;
+    in property <SlotExtent> extent;
+    // 多行横向网格的行数，0 是不管。
+    in property <int> lanes;
+    // 每条一样宽时的宽度，0 是不管。
+    in property <length> fixed-size;
+    callback arrange(SlotView, bool) -> length;
+    // 看着的内容往右挪了这么多，外层要把滚动位置加上它（`content-x -= distance`）。
+    callback moved(length);
+    width: root.extent.total;
+
+    private property <SlotView> view: {
+        offset: root.viewport.x - root.absolute-position.x,
+        extent: root.viewport.width,
+        cross: root.height,
+        revision: root.extent.revision,
+        lanes: root.lanes,
+        fixed-size: root.fixed-size,
+    };
+    function sync(fresh: bool) {
+        let distance = root.arrange(root.view, fresh);
+        if distance != 0px {
+            root.moved(distance);
+        }
+    }
     init => { root.sync(true); }
     changed view => { root.sync(false); }
 }

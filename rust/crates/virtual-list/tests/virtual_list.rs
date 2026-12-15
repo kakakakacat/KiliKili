@@ -277,6 +277,33 @@ fn grid_lines_up_rows_and_follows_lane_changes() {
     close(list.take_shift(), 200.);
 }
 
+/// 宿主常见的顺序：列表先建好（空的），数据进来，之后才第一次报可见区、列数和格高。
+/// 往空列表里插入不能把锚点挪出末尾，否则换列数时会算出一大截修正（#938）。
+#[test]
+fn first_layout_after_filling_an_empty_grid_starts_at_the_top() {
+    let mut list = VirtualList::new(Config {
+        sizing: Sizing::Fixed(100.),
+        lanes: 1,
+        spacing: 8.,
+        cross_spacing: 8.,
+        overscan: 100.,
+    });
+    list.relayout();
+    list.splice(0, 0, &[0; 500], Hold::Flow);
+    list.relayout();
+    list.set_viewport(Viewport {
+        offset: -50.,
+        extent: 600.,
+        cross: 400.,
+    });
+    list.set_lanes(3);
+    list.set_fixed_size(168.);
+    let update = list.relayout();
+    close(list.take_shift(), 0.);
+    assert!(update.binds.iter().any(|b| b.index == 0), "{update:?}");
+    close(list.placement(0).main, 0.);
+}
+
 #[test]
 fn uneven_grid_row_takes_the_tallest() {
     let mut list = VirtualList::new(Config {

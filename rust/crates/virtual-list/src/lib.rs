@@ -219,8 +219,14 @@ impl VirtualList {
         for slot in self.pools.iter_mut().flatten() {
             *slot = slot.and_then(moved);
         }
-        // 锚点自己被删时由补到它位置上的那条接替。
-        self.anchor = moved(held).unwrap_or(at);
+        // 锚点自己被删时由补到它位置上的那条接替。锚点原本不指着任何一条（空列表、
+        // 还没排过）时不跟着挪：否则往空列表里插 n 条，锚点会被当成插入点之后的那条
+        // 挪到 n、越过末尾，之后换列数、换格高按它算出一大截修正，把可见区推出列表。
+        self.anchor = if held < self.len() - added + removed {
+            moved(held).unwrap_or(at)
+        } else {
+            held.min(self.len().saturating_sub(1))
+        };
         if hold == Hold::Content {
             self.shift += self.row_start(self.anchor / self.config.lanes) - before;
         }
@@ -261,7 +267,7 @@ impl VirtualList {
         if !matches!(self.config.sizing, Sizing::Fixed(old) if old != size) {
             return;
         }
-        let row = self.anchor / self.config.lanes;
+        let row = self.anchor.min(self.len().saturating_sub(1)) / self.config.lanes;
         let before = self.row_start(row);
         self.config.sizing = Sizing::Fixed(size);
         self.sizes.fill(size);
@@ -275,10 +281,11 @@ impl VirtualList {
         if lanes == self.config.lanes {
             return;
         }
-        let before = self.row_start(self.anchor / self.config.lanes);
+        let anchor = self.anchor.min(self.len().saturating_sub(1));
+        let before = self.row_start(anchor / self.config.lanes);
         self.config.lanes = lanes;
         self.mark_stale(0);
-        self.shift += self.row_start(self.anchor / lanes) - before;
+        self.shift += self.row_start(anchor / lanes) - before;
     }
 
     /// 滚动或可见区变了。副轴变了的话量过的尺寸都不再可信，留着当估值、等重新量。

@@ -43,6 +43,7 @@ use tokio::runtime::Handle;
 use crate::covers::{Covers, Pixels};
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{
     AppWindow, FeedPhase, FooterPhase, SpaceHomeCard, SpaceOpusCard, SpaceOpusCollectionCard,
     SpacePosts,
@@ -170,7 +171,9 @@ struct State {
     /// 摆着的那份（mid, 标签）；投稿标签不在这四个上时为 `None`。
     current: Option<(i64, Kind)>,
     lists: Vec<List>,
-    rows: Rc<VecModel<SpaceHomeCard>>,
+    /// 专栏 / 音频 / 漫画的网格（#938 虚拟化，见 [`crate::space::grid_slots`]）。图文是
+    /// 瀑布流、文集区默认只露一行，都没改。
+    rows: Rc<SlotList<SpaceHomeCard>>,
     opus: Rc<VecModel<SpaceOpusCard>>,
     collections: Rc<VecModel<SpaceOpusCollectionCard>>,
     /// 界面最近一次报的宽度（瀑布流按它排）。
@@ -204,10 +207,22 @@ fn play_all() {
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<SpacePosts>();
-    let rows = Rc::new(VecModel::default());
+    let weak = app.as_weak();
+    let rows = crate::space::grid_slots(move |extent| {
+        if let Some(app) = weak.upgrade() {
+            app.global::<SpacePosts>().set_row_extent(extent);
+        }
+    });
     let opus = Rc::new(VecModel::default());
     let collections = Rc::new(VecModel::default());
-    ui.set_rows(ModelRc::from(rows.clone()));
+    ui.set_rows(rows.source());
+    ui.set_row_slots(rows.rows(0));
+    ui.set_row_spots(rows.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange_rows({
+        let rows = rows.clone();
+        move |view, fresh| rows.arrange(&view, fresh)
+    });
     ui.set_opus(ModelRc::from(opus.clone()));
     ui.set_collections(ModelRc::from(collections.clone()));
     ui.on_clicked(clicked);
@@ -779,7 +794,7 @@ fn publish(s: &mut State, cards: bool) {
         .map(|o| o.cover.as_ref().map(|c| c.ratio))
         .collect();
     s.token = s.token.wrapping_add(1);
-    sync(&s.rows, rows, |a, b| {
+    sync_slots(&s.rows, rows, |a, b| {
         a.cover_url == b.cover_url && a.title == b.title
     });
     sync(&s.opus, opus, |a, b| {
@@ -803,6 +818,23 @@ fn sync<T: Clone + 'static>(model: &VecModel<T>, cards: Vec<T>, same: impl Fn(&T
         for c in cards.into_iter().skip(old) {
             model.push(c);
         }
+    } else {
+        model.set_vec(cards);
+    }
+}
+
+/// 同 [`sync`]，给虚拟化的网格（#938）。
+fn sync_slots<T: Clone + 'static>(
+    model: &SlotList<T>,
+    cards: Vec<T>,
+    same: impl Fn(&T, &T) -> bool,
+) {
+    let old = model.row_count();
+    let same_prefix = old > 0
+        && old <= cards.len()
+        && (0..old).all(|r| model.row_data(r).is_some_and(|c| same(&c, &cards[r])));
+    if same_prefix {
+        model.extend(cards.into_iter().skip(old));
     } else {
         model.set_vec(cards);
     }

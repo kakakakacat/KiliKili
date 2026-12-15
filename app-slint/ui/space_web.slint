@@ -17,11 +17,18 @@ import { IconButton } from "popular_page.slint";
 import { MenuRow, TextButton } from "history_page.slint";
 import { Scrim } from "follow_tags.slint";
 import { PopIn } from "pop_in.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { CoverSlots } from "space_slots.slint";
 
 export global SpaceWeb {
     // 标题栏：UP 主昵称。
     in property <string> title;
+    // 全部卡片，只用来看有几张；摆出来的是槽位（#938，见 ui/virtual_list.slint）。
     in property <[FavItemCard]> items;
+    in property <[FavItemCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -52,6 +59,7 @@ export global SpaceWeb {
     callback jump-accept();
     callback jump-cancel();
     callback clicked(int);
+    callback arrange(SlotView, bool) -> length;
     callback load-more();
     callback retry();
     callback refresh();
@@ -219,16 +227,30 @@ export component SpaceWebPage inherits Rectangle {
             retry => {
                 SpaceWeb.retry();
             }
-            for item[index] in SpaceWeb.items: FavTile {
-                item: item;
-                flat: grid.flat;
-                owner: false;
-                x: grid.cell-x(index);
-                y: grid.cell-y(index);
-                width: grid.cell-w;
-                height: grid.cell-h;
-                clicked => {
-                    SpaceWeb.clicked(index);
+            // 网格虚拟化（#938）。`SubGrid` 的滚动区铺满它自己，可见区就取它的方框；
+            // 滚动位置在 `SubGrid` 里面够不着，换列数后不跟着挪（同改之前）。
+            slots := CoverSlots {
+                w: grid.width;
+                x: self.pad;
+                y: self.top;
+                viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.width, grid.height);
+                extent: SpaceWeb.slot-extent;
+                arrange(view, fresh) => {
+                    return SpaceWeb.arrange(view, fresh);
+                }
+                for item[i] in SpaceWeb.slots: FavTile {
+                    property <SlotSpot> spot: SpaceWeb.spots[i];
+                    x: spot.cross + slots.margin;
+                    y: spot.main;
+                    width: slots.cell-w;
+                    height: slots.cell-h;
+                    visible: spot.index >= 0;
+                    item: item;
+                    flat: slots.flat;
+                    owner: false;
+                    clicked => {
+                        SpaceWeb.clicked(spot.index);
+                    }
                 }
             }
         }

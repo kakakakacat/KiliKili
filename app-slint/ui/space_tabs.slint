@@ -16,6 +16,9 @@ import { GridMetrics, Shell, Footer, EmptyState } from "fav_page.slint";
 import { SubTile, SubCard } from "sub_page.slint";
 import { TallTile, SpaceHomeCard } from "space_home.slint";
 import { Badge } from "history_page.slint";
+import { MediaViewport } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { CoverSlots } from "space_slots.slint";
 
 // 收藏页的一组。
 export struct SpaceFavGroup {
@@ -56,8 +59,16 @@ export global SpaceTabs {
     in property <FooterPhase> footer;
     in property <string> footer-error;
     in property <[SpaceFavGroup]> groups;
+    // 追番、课堂的全部卡片，只用来看有几张；摆出来的是槽位（#938，见
+    // ui/virtual_list.slint）。
     in property <[SpaceHomeCard]> pgc;
+    in property <[SpaceHomeCard]> pgc-slots;
+    in property <[SlotSpot]> pgc-spots;
+    in property <SlotExtent> pgc-extent;
     in property <[SubCard]> cheese;
+    in property <[SubCard]> cheese-slots;
+    in property <[SlotSpot]> cheese-spots;
+    in property <SlotExtent> cheese-extent;
     in property <[SpaceShopCard]> shop;
     // 小店底部按钮的字；空串不画。
     in property <string> shop-more;
@@ -74,6 +85,8 @@ export global SpaceTabs {
     callback open-shop-more();
     callback load-more();
     callback retry();
+    // 网格的可见区。第一个参数：0 追番、1 课堂。
+    callback arrange(int, SlotView, bool) -> length;
 }
 
 // 收藏的一组：标题行 + 网格 + 「查看更多内容」。高度由宽度算出来。
@@ -264,9 +277,13 @@ component ShopTile inherits Rectangle {
     }
 }
 
-// 四个标签的内容。`body-h` 给使用处定高度。
+// 四个标签的内容。`body-h` 给使用处定高度。自己不滚，和空间页的资料卡、标签栏共用外层
+// 滚动区。
 export component SpaceTabsBody inherits Rectangle {
     in property <length> w;
+    // 外层滚动区露出来的那一块；网格换列数后看着的那一行挪了多少（#938）。
+    in property <MediaViewport> viewport;
+    callback moved(length);
 
     property <bool> ready: SpaceTabs.phase == FeedPhase.ready && SpaceTabs.count > 0;
 
@@ -356,41 +373,62 @@ export component SpaceTabsBody inherits Rectangle {
         }
     }
 
-    // 追番。
-    if ready && SpaceTabs.kind == 1: Rectangle {
-        x: 0;
-        y: 0;
-        width: root.w;
-        height: pgc-h;
-        for c[i] in SpaceTabs.pgc: TallTile {
-            x: pad + mod(i, p-cols) * (p-cell-w + gap);
-            y: pad + floor(i / p-cols) * (p-cell-h + gap);
+    // 追番（#938 虚拟化）。间距是定值，但宽出的那一列间距照封面网格的做法算进格子里，
+    // 核心那边间距一律为 0。
+    if ready && SpaceTabs.kind == 1: SlotArea {
+        x: pad;
+        y: pad;
+        width: p-avail + gap;
+        lanes: p-cols;
+        fixed-size: p-cell-h + gap;
+        viewport: root.viewport;
+        extent: SpaceTabs.pgc-extent;
+        arrange(view, fresh) => {
+            return SpaceTabs.arrange(0, view, fresh);
+        }
+        moved(distance) => {
+            root.moved(distance);
+        }
+        for c[i] in SpaceTabs.pgc-slots: TallTile {
+            property <SlotSpot> spot: SpaceTabs.pgc-spots[i];
+            x: spot.cross;
+            y: spot.main;
             width: p-cell-w;
             height: p-cell-h;
+            visible: spot.index >= 0;
             item: c;
             flat: m.flat;
             clicked => {
-                SpaceTabs.clicked(i);
+                SpaceTabs.clicked(spot.index);
             }
         }
     }
 
-    // 课堂。
-    if ready && SpaceTabs.kind == 2: Rectangle {
-        x: 0;
-        y: 7px;
-        width: root.w;
-        height: cheese-h - 7px;
-        for c[i] in SpaceTabs.cheese: SubTile {
-            x: m.pad + mod(i, m.cols) * (m.cell-w + m.gap-x) + m.margin;
-            y: m.top + floor(i / m.cols) * c-row-h;
-            width: m.cell-w - 2 * m.margin;
-            height: m.cell-h - 2 * m.margin;
+    // 课堂（#938 虚拟化）。
+    if ready && SpaceTabs.kind == 2: cheese-grid := CoverSlots {
+        w: root.w;
+        x: self.pad;
+        y: 7px + self.top;
+        viewport: root.viewport;
+        extent: SpaceTabs.cheese-extent;
+        arrange(view, fresh) => {
+            return SpaceTabs.arrange(1, view, fresh);
+        }
+        moved(distance) => {
+            root.moved(distance);
+        }
+        for c[i] in SpaceTabs.cheese-slots: SubTile {
+            property <SlotSpot> spot: SpaceTabs.cheese-spots[i];
+            x: spot.cross + cheese-grid.margin;
+            y: spot.main;
+            width: cheese-grid.cell-w;
+            height: cheese-grid.cell-h;
+            visible: spot.index >= 0;
             item: c;
-            flat: m.flat;
+            flat: cheese-grid.flat;
             cancellable: false;
             clicked => {
-                SpaceTabs.clicked(i);
+                SpaceTabs.clicked(spot.index);
             }
         }
     }

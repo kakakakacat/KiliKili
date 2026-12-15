@@ -92,6 +92,13 @@ impl<T: Clone + 'static> SlotList<T> {
         self.source.row_data(index)
     }
 
+    /// 第 `index` 条（越界时给末尾）所在行的顶边，以列表自己的起点为原点。给「滚到第 n 条」
+    /// 用（空间页投稿的定位、加载上一页后保持位置）。网格按界面最近一次报来的列数、格高
+    /// 算；界面还没报过时用 `Config` 里的初值，所以占位要先建出来、报过一次再定位。
+    pub fn placement(&self, index: usize) -> f32 {
+        self.core.borrow_mut().placement(index).main
+    }
+
     pub fn set_row_data(&self, index: usize, row: T) {
         if index >= self.source.row_count() {
             return;

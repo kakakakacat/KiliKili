@@ -65,18 +65,44 @@ pub fn player_fullscreen(on: bool, vertical_video: bool, screen_ratio: f64) {
 }
 
 /// 播放状态变了：在播时屏幕常亮；开了「后台画中画」时把在播视频的尺寸交给
-/// 系统，按 Home 时进画中画（`None` 表示不该进）。
+/// 系统，退到后台时进画中画（#928：只有正在播放才进，暂停、播完、没视频都不进）。
 pub fn playing_changed(playing: bool, video_size: Option<(u32, u32)>) {
+    LAST_PLAYING.with(|l| l.set((playing, video_size)));
     #[cfg(target_os = "android")]
-    {
-        crate::android_host::set_keep_screen_on(playing);
-        let auto_pip = crate::store::current_settings().bool("autoPiP");
-        crate::android_host::set_pip_source(video_size.filter(|_| playing && auto_pip));
-    }
+    crate::android_host::set_keep_screen_on(playing);
     #[cfg(target_os = "ios")]
     crate::ios_host::set_keep_screen_on(playing);
-    #[cfg(not(target_os = "android"))]
-    let _ = (playing, video_size);
+    refresh_pip();
+}
+
+thread_local! {
+    /// 最近一次报来的播放状态：切「后台画中画」设置时要按它立即重算。
+    static LAST_PLAYING: std::cell::Cell<(bool, Option<(u32, u32)>)> =
+        const { std::cell::Cell::new((false, None)) };
+}
+
+/// 退到后台时能不能自动进画中画：正在播放、开了「后台画中画」、有视频画面。
+/// 返回在播视频的尺寸，`None` 表示不该进。
+fn auto_pip_source(
+    playing: bool,
+    video_size: Option<(u32, u32)>,
+    auto_pip: bool,
+) -> Option<(u32, u32)> {
+    video_size.filter(|&(w, h)| playing && auto_pip && w > 0 && h > 0)
+}
+
+/// 按最近的播放状态和当前设置，告诉系统现在能不能自动进画中画。播放状态变了、
+/// 设置页切「后台画中画」时都调。
+pub fn refresh_pip() {
+    let (playing, video_size) = LAST_PLAYING.with(std::cell::Cell::get);
+    let auto_pip = crate::store::current_settings().bool("autoPiP");
+    let source = auto_pip_source(playing, video_size, auto_pip);
+    #[cfg(target_os = "android")]
+    crate::android_host::set_pip_source(source);
+    #[cfg(target_os = "ios")]
+    crate::ios_host::pip_set_auto(source.is_some());
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let _ = source;
 }
 
 fn apply(o: Orientation) {
@@ -111,4 +137,20 @@ fn set_system_bars_hidden(hidden: bool) {
     crate::ios_host::set_system_bars_hidden(hidden);
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let _ = hidden;
+}
+
+#[cfg(test)]
+mod pip_tests {
+    use super::auto_pip_source;
+
+    #[test]
+    fn only_while_playing_with_setting_on() {
+        let size = Some((1920, 1080));
+        assert_eq!(auto_pip_source(true, size, true), size);
+        // 暂停、播完（都报 playing = false）、没开设置、没有画面都不进。
+        assert_eq!(auto_pip_source(false, size, true), None);
+        assert_eq!(auto_pip_source(true, size, false), None);
+        assert_eq!(auto_pip_source(true, None, true), None);
+        assert_eq!(auto_pip_source(true, Some((0, 0)), true), None);
+    }
 }

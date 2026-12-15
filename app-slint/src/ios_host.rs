@@ -30,6 +30,7 @@ unsafe extern "C" {
     fn kk_ios_pip_setup(playing: extern "C" fn(c_int), active: extern "C" fn(c_int)) -> c_int;
     fn kk_ios_pip_timeline(position: f64, duration: f64, paused: c_int);
     fn kk_ios_pip_active() -> c_int;
+    fn kk_ios_pip_set_auto(on: c_int);
     fn kk_ios_pip_clear();
     fn kk_ios_pip_stop();
     pub(crate) fn kk_ios_pip_enqueue(pixbuf: *mut c_void);
@@ -186,6 +187,13 @@ pub fn pip_timeline(position_s: f64, duration_s: f64, paused: bool) {
         // SAFETY: 主线程上调用。
         unsafe { kk_ios_pip_timeline(position_s, duration_s, c_int::from(paused)) };
     }
+}
+
+/// 退到后台时能不能自动进小窗（#928）：只有正在播放、开了「后台画中画」才开。
+/// 控制器还没装好时也记下，装的时候用上。
+pub fn pip_set_auto(on: bool) {
+    // SAFETY: 主线程上调用；只写一个标志、切控制器的属性。
+    unsafe { kk_ios_pip_set_auto(c_int::from(on)) };
 }
 
 /// 停播时清空显示层，免得退到桌面时弹出一个黑的小窗。

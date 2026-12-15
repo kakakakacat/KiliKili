@@ -178,6 +178,9 @@ export global DetailFeed {
     // 离线播放（#652）：详情页只有「离线视频」一个标签，列出全部已下完的
     // 条目，点一条原地换播；没有评论与相关视频。
     in property <bool> offline;
+    // 番剧 / 影视详情播放页（#903）：同基线按 `videoType` 换简介面板，信息卡与
+    // 分集横条见 `PgcDetail`。
+    in property <bool> pgc;
     in property <[OfflineRow]> offline-rows;
     in property <int> offline-current: -1;
     callback offline-pick(int);
@@ -1161,6 +1164,159 @@ component Intro inherits VerticalLayout {
     }
 }
 
+// ---- 番剧 / 影视详情播放页（#903）----
+// 对照 `v0.1.0:lib/pages/video/introduction/pgc/view.dart`：左封面（右下评分）右
+// 信息（标题、播放 / 弹幕、更新状态、地区与开播时间），下面多季切换条、正片
+// 分集横条、花絮各组。选哪一集、字段怎么回退在 Rust（`bili_domain::pgc_play`），
+// 字由 src/pgc_detail.rs 拼好。
+
+// 一组花絮（PV、特别篇…）。
+export struct PgcSectionView {
+    title: string,
+    rows: [PartRow],
+    // 正在播的那一集在这一组里的下标；不在这一组为 -1。
+    current: int,
+}
+
+// 由 Rust（src/pgc_detail.rs）写入。
+export global PgcDetail {
+    in property <image> cover;
+    in property <string> title;
+    // 「9.6分」；没有评分为空。
+    in property <string> rating;
+    // 「12.3万播放 · 4.5万弹幕」。
+    in property <string> stat;
+    // `new_ep.desc`（「已完结, 全12话」「连载中, 每周六更新」）。
+    in property <string> update;
+    // 「日本  2024年4月开播」。
+    in property <string> area-time;
+    // 多季切换条（多于一季才有）。
+    in property <[PartRow]> seasons;
+    in property <int> season-current: -1;
+    // 正片分集。行的 `duration` 放第二行（长标题）。
+    in property <[PartRow]> episodes;
+    in property <int> episode-current: -1;
+    // 正片横条标题行：左「正在播放：…」或「选集（n）」，右更新状态。
+    in property <string> episodes-heading;
+    in property <string> episodes-position;
+    in property <[PgcSectionView]> sections;
+    callback pick-season(int);
+    // 第一个参数是花絮组下标，正片为 -1。
+    callback pick-episode(int, int);
+}
+
+component PgcInfoCard inherits HorizontalLayout {
+    in property <bool> compact;
+    spacing: 12px;
+    Rectangle {
+        width: root.compact ? 92px : 104px;
+        height: self.width * 4 / 3;
+        border-radius: 8px;
+        clip: true;
+        background: Design.pressed;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: PgcDetail.cover;
+            image-fit: cover;
+        }
+
+        if PgcDetail.rating != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 6px;
+            width: rating-text.preferred-width + 10px;
+            height: 18px;
+            border-radius: 4px;
+            background: Design.accent;
+            rating-text := Text {
+                text: PgcDetail.rating;
+                color: Design.on-accent;
+                font-size: 11px;
+                font-weight: 500;
+            }
+        }
+    }
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 4px;
+        horizontal-stretch: 1;
+        Text {
+            text: PgcDetail.title;
+            color: Design.text-primary;
+            font-size: Type.detail-title(root.compact).size;
+            font-weight: Type.detail-title(root.compact).weight;
+            wrap: word-wrap;
+            max-height: 2 * Type.detail-title(root.compact).line + 2px;
+            overflow: elide;
+        }
+
+        if PgcDetail.stat != "": Text {
+            text: PgcDetail.stat;
+            color: Design.text-secondary;
+            font-size: Type.meta.size;
+            overflow: elide;
+        }
+
+        if PgcDetail.update != "": Text {
+            text: PgcDetail.update;
+            color: Design.text-secondary;
+            font-size: Type.meta.size;
+            overflow: elide;
+        }
+
+        if PgcDetail.area-time != "": Text {
+            text: PgcDetail.area-time;
+            color: Design.text-secondary;
+            font-size: Type.meta.size;
+            overflow: elide;
+        }
+    }
+}
+
+// 多季、正片、花絮三种横条。横滑槽位：正片用分 P 的 +2，第一组花絮用合集的
+// +1（PGC 模式下这两个 UGC 条子不出现，见 `DetailPage.strip-zone`）；多季条
+// 与其余花絮不登记。
+component PgcStrips inherits VerticalLayout {
+    in property <int> zone-base: -1;
+    spacing: 12px;
+    if PgcDetail.seasons.length > 1: ChipStrip {
+        heading: "选季";
+        rows: PgcDetail.seasons;
+        current: PgcDetail.season-current;
+        picked(i) => {
+            if i != PgcDetail.season-current {
+                PgcDetail.pick-season(i);
+            }
+        }
+    }
+
+    if PgcDetail.episodes.length > 0: ChipStrip {
+        zone: root.zone-base < 0 ? -1 : root.zone-base + 2;
+        heading: PgcDetail.episodes-heading;
+        position: PgcDetail.episodes-position;
+        rows: PgcDetail.episodes;
+        current: PgcDetail.episode-current;
+        picked(i) => {
+            if i != PgcDetail.episode-current {
+                PgcDetail.pick-episode(-1, i);
+            }
+        }
+    }
+
+    for sec[k] in PgcDetail.sections: ChipStrip {
+        zone: k == 0 && root.zone-base >= 0 ? root.zone-base + 1 : -1;
+        heading: sec.title;
+        rows: sec.rows;
+        current: sec.current;
+        picked(i) => {
+            if i != sec.current {
+                PgcDetail.pick-episode(k, i);
+            }
+        }
+    }
+}
+
 // 分 P 横条（「选集（n）」）：放在快捷操作下面、「简介 / 评论」标签之上，
 // 不在简介里（#757 第 23 项，所有者要求）。
 component PartsStrip inherits ChipStrip {
@@ -1637,7 +1793,9 @@ export component DetailPage inherits Rectangle {
         let intro = root.tab == 0 && !DetailFeed.offline;
         return (intro && PlayAll.shown && SwipeZones.hit(base, x, y))
             || (intro && DetailFeed.season.length > 0 && SwipeZones.hit(base + 1, x, y))
-            || (DetailFeed.parts.length > 1 && SwipeZones.hit(base + 2, x, y));
+            || (DetailFeed.parts.length > 1 && SwipeZones.hit(base + 2, x, y))
+            || (DetailFeed.pgc && PgcDetail.sections.length > 0 && SwipeZones.hit(base + 1, x, y))
+            || (DetailFeed.pgc && PgcDetail.episodes.length > 0 && SwipeZones.hit(base + 2, x, y));
     }
     // 窄桌面窗口沿用 Watch 稿，只有触屏竖屏用基线的可折叠播放区。
     property <bool> portrait-layout: Theme.touch && !root.wide && root.height >= root.width && !DetailFeed.offline;
@@ -1886,7 +2044,15 @@ export component DetailPage inherits Rectangle {
                                 }
 
                                 // 标题、UP 主与快捷操作收进一张玻璃卡片（#769 概念稿）。
-                                GlassCard {
+                                // 番剧（#903）换成信息卡；点赞等操作随 #905 接上。
+                                if DetailFeed.pgc: GlassCard {
+                                    pad: 18px;
+                                    PgcInfoCard {
+                                        compact: false;
+                                    }
+                                }
+
+                                if !DetailFeed.pgc: GlassCard {
                                     pad: 18px;
                                     TitleBlock {
                                         compact: false;
@@ -1908,6 +2074,10 @@ export component DetailPage inherits Rectangle {
 
                                 if DetailFeed.parts.length > 1: PartsStrip {
                                     zone: 2;
+                                }
+
+                                if DetailFeed.pgc: PgcStrips {
+                                    zone-base: 0;
                                 }
 
                                 wide-tab-anchor := Rectangle { height: 45px; }
@@ -2027,7 +2197,13 @@ export component DetailPage inherits Rectangle {
                                     // 手机：UP 主一行在上、标题在下占满整行（#757 第 13 项，
                                     // 所有者要求，与设计稿的先标题后 UP 主相反）。两者合一张
                                     // 玻璃卡片，快捷操作另一张（#769 概念稿）。
-                                    GlassCard {
+                                    if DetailFeed.pgc: GlassCard {
+                                        PgcInfoCard {
+                                            compact: true;
+                                        }
+                                    }
+
+                                    if !DetailFeed.pgc: GlassCard {
                                         UpInfo {
                                             compact: true;
                                         }
@@ -2038,7 +2214,7 @@ export component DetailPage inherits Rectangle {
                                         }
                                     }
 
-                                    GlassCard {
+                                    if !DetailFeed.pgc: GlassCard {
                                         pad: 4px;
                                         // 每项最宽 64（取自里面的竖排），放进卡片后不再被
                                         // 拉开，改成均分留白。
@@ -2049,6 +2225,10 @@ export component DetailPage inherits Rectangle {
 
                                     if DetailFeed.parts.length > 1: PartsStrip {
                                         zone: 5;
+                                    }
+
+                                    if DetailFeed.pgc: PgcStrips {
+                                        zone-base: 3;
                                     }
 
                                     narrow-tab-anchor := Rectangle { height: 45px; }

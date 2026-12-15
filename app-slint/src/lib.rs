@@ -246,6 +246,7 @@ mod my_reply;
 mod nav;
 mod pager;
 mod pgc;
+mod pgc_detail;
 mod pgc_index;
 mod pgc_review;
 mod play_all;
@@ -554,6 +555,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 内置网页（#661）：注入 cookie 要读主账号。
     web_page::install(&app, session.clone());
     video_actions::install(&app, rt.handle().clone(), session.clone(), store.clone());
+    pgc_detail::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     detail::install(&app, rt.handle().clone(), covers, session);
     link::install(&app, rt.handle().clone());
     nav::install(&app);
@@ -565,6 +567,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     if let Ok(bvid) = std::env::var("KK_VIDEO") {
         nav::open_video(&bvid);
+    }
+    // 调试：`KK_PGC=ep123` / `ss123` 进番剧详情播放页（#903）。
+    if let Ok(id) = std::env::var("KK_PGC") {
+        link::push_from_url(&format!("https://www.bilibili.com/bangumi/play/{id}"));
     }
     if let Ok(text) = std::env::var("KK_SEARCH") {
         if app.get_page() == 4 {

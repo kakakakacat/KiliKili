@@ -755,6 +755,8 @@ struct DetailHint {
     ep_id: Option<i64>,
     /// 详情的 `is_upower_exclusive`（#888）：试看时据此提示「充电专属」。
     upower_exclusive: Option<bool>,
+    /// 番剧详情播放页（#903）的季 id：有它就直接按 PGC 取流。
+    season_id: Option<i64>,
 }
 
 /// 详情页登记这条 BV 的取流线索（番剧分集 #867、是否充电专属 #888）。
@@ -765,6 +767,20 @@ pub fn note_detail(bvid: &str, ep_id: Option<i64>, upower_exclusive: Option<bool
             bvid: bvid.to_owned(),
             ep_id,
             upower_exclusive,
+            season_id: None,
+        });
+    });
+}
+
+/// 番剧详情播放页（#903）登记这一集：取流直接走 PGC（`/ogv/player/playview`，
+/// 基线 PGC 页的 `videoType == pgc`），带上分集与季 id。必须在开播之前调。
+pub fn note_pgc(bvid: &str, ep_id: i64, season_id: i64) {
+    with_core(|c| {
+        c.detail_hint = Some(DetailHint {
+            bvid: bvid.to_owned(),
+            ep_id: Some(ep_id),
+            upower_exclusive: None,
+            season_id: Some(season_id),
         });
     });
 }
@@ -1118,11 +1134,13 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
             c.prefs.video_quality = q;
         }
         let p1080 = settings.bool("p1080");
-        let (ep_id, upower_exclusive) = c
+        let (ep_id, upower_exclusive, season_id) = c
             .detail_hint
             .as_ref()
             .filter(|h| h.bvid == bvid)
-            .map_or((None, None), |h| (h.ep_id, h.upower_exclusive));
+            .map_or((None, None, None), |h| {
+                (h.ep_id, h.upower_exclusive, h.season_id)
+            });
         stop_playback(c);
         c.target = Some((bvid.clone(), cid));
         c.start_ms = start_ms;
@@ -1143,6 +1161,7 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
         let hint = fetch::Hint {
             ep_id,
             upower_exclusive,
+            season_id,
         };
         (c.request, c.rt.clone(), c.session.clone(), p1080, hint)
     });

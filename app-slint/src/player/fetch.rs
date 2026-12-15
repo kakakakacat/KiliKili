@@ -35,6 +35,9 @@ pub struct Hint {
     pub ep_id: Option<i64>,
     /// 是否充电专属（#888）。
     pub upower_exclusive: Option<bool>,
+    /// 番剧详情播放页（#903）登记的季 id：有它就直接按 PGC 取流（基线 PGC 页
+    /// `videoType == pgc`），不先走 UGC 接口再被拒。
+    pub season_id: Option<i64>,
 }
 
 /// 取流失败：`message` 是诊断用的原文（哪一步、哪个接口、业务码），进日志；
@@ -96,7 +99,10 @@ pub async fn fetch(
     let Hint {
         ep_id,
         upower_exclusive,
+        season_id,
     } = hint;
+    // 番剧详情播放页（#903）：ep_id 与 season_id 都给了才直接按 PGC 取。
+    let pgc_direct = season_id.is_some() && ep_id.is_some();
     let (cid, title, ep_id, upower_exclusive) = if cid > 0 {
         (cid, String::new(), ep_id, upower_exclusive)
     } else {
@@ -126,10 +132,14 @@ pub async fn fetch(
         // 番剧 / 影视的一集（#867）：UGC 接口拒绝时改按 PGC 取（基线这类稿件
         // 在详情页直接跳 PGC 页，Slint 的番剧播放页还没迁）。
         ep_id,
-        season_id: None,
+        season_id: season_id.filter(|_| pgc_direct),
         cid,
         qn: bili_core::play_plan::REQUEST_QUALITY,
-        video_type: VideoType::Ugc,
+        video_type: if pgc_direct {
+            VideoType::Pgc
+        } else {
+            VideoType::Ugc
+        },
         // 基线 `tryLook = !登录 && Pref.p1080`。「登录」看的是取流账号
         // （`Accounts.get(AccountType.video).isLogin`）。
         try_look: !play_logged_in && p1080,
@@ -147,7 +157,15 @@ pub async fn fetch(
         wts,
     )
     .await
-    .map_err(step("取流", bili_api::request::path::PLAY_URL_UGC, true))?;
+    .map_err(step(
+        "取流",
+        if pgc_direct {
+            bili_api::request::path::PLAY_URL_OGV
+        } else {
+            bili_api::request::path::PLAY_URL_UGC
+        },
+        true,
+    ))?;
     Ok(Fetched {
         title,
         cid,

@@ -57,6 +57,9 @@ enum Entry {
     MsgSetting(i32),
     /// 离线播放（#652），记条目目录。用的是详情页。
     Offline(std::path::PathBuf),
+    /// 番剧 / 影视详情播放页（#903），记（季 id, 分集 id）。用的是详情页。
+    /// 摆出来之后改记成（季 id, 无），返回时停在这一季最后播的那一集。
+    Pgc(Option<i64>, Option<i64>),
     /// 比赛详情（#656），记比赛 id。
     Match(i64),
     /// 部落（#656），记部落 id。
@@ -78,7 +81,7 @@ impl Entry {
     fn page(&self) -> i32 {
         match self {
             Self::Page(p) => *p,
-            Self::Video(_) | Self::Offline(_) => VIDEO_PAGE,
+            Self::Video(_) | Self::Offline(_) | Self::Pgc(..) => VIDEO_PAGE,
             Self::Space(_) => crate::space::SPACE_PAGE,
             Self::Dyn(_) => crate::dyn_detail::DYN_DETAIL_PAGE,
             Self::Article(..) => crate::article::ARTICLE_PAGE,
@@ -359,6 +362,35 @@ pub fn open_offline(entry_dir: &std::path::Path) {
     crate::download::play::open(entry_dir);
 }
 
+/// 打开番剧 / 影视详情播放页（#903，基线 `PageUtils.viewPgc`）。季 id 与
+/// 分集 id 至少给一个；`progress_ms` 是起播位置（链接里的 `progress`）。
+pub fn open_pgc(season_id: Option<i64>, ep_id: Option<i64>, progress_ms: Option<i64>) {
+    if season_id.is_none() && ep_id.is_none() {
+        return;
+    }
+    leave_play_all_unless_on_detail();
+    push(Entry::Pgc(season_id, ep_id));
+    set_page(VIDEO_PAGE);
+    crate::pgc_detail::open(season_id, ep_id, progress_ms);
+}
+
+/// 番剧页原地换季（基线 `changeSeason`）：替换栈顶而不是压栈。
+pub fn replace_pgc(season_id: i64) {
+    note_pgc(season_id);
+    crate::pgc_detail::open(Some(season_id), None, None);
+}
+
+/// 番剧页摆出了哪一季：栈顶的番剧记录改记成这一季（链接进来时只知道分集
+/// id），返回时按季重摆、停在最后播的那一集。
+pub fn note_pgc(season_id: i64) {
+    STATE.with_borrow_mut(|s| {
+        let Some(s) = s.as_mut() else { return };
+        if let Some(top @ Entry::Pgc(..)) = s.stack.last_mut() {
+            *top = Entry::Pgc(Some(season_id), None);
+        }
+    });
+}
+
 /// 在当前详情页原地换一条视频（合集条目，#373）：替换栈顶而不是压栈，
 /// 返回时直接回到进详情页之前的那一页。对齐基线：合集是在播放页里切换。
 pub fn replace_video(bvid: &str) {
@@ -606,6 +638,7 @@ pub fn back() {
     match top {
         Some(Entry::Video(bvid)) => crate::detail::open(&bvid),
         Some(Entry::Offline(dir)) => crate::download::play::open(&dir),
+        Some(Entry::Pgc(season_id, ep_id)) => crate::pgc_detail::open(season_id, ep_id, None),
         Some(Entry::Space(mid)) => crate::space::restore(mid),
         Some(Entry::Dyn(id)) => crate::dyn_detail::restore(&id),
         Some(Entry::Article(kind, id)) => crate::article::restore(kind, &id),

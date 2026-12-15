@@ -10,7 +10,7 @@
 import { ListView } from "std-widgets.slint";
 import { Design, Motion } from "design.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ScrollDirection } from "scroll_direction.slint";
 
 export struct RankZoneView {
@@ -154,6 +154,7 @@ export component RankPage inherits Rectangle {
                     row-list: true;
                     bottom-reserve: root.bottom-reserve;
                     items: zone.items;
+                    slots: FeedSlots.rank + i;
                     phase: zone.phase;
                     error: zone.error;
                     footer: zone.footer;

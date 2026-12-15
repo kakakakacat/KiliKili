@@ -17,7 +17,7 @@ import { Theme } from "theme.slint";
 import { Tab } from "history_page.slint";
 import { IconButton } from "popular_page.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
@@ -396,6 +396,7 @@ export component LiveSearchPage inherits Rectangle {
                 main-spacing: 8px;
                 cross-spacing: 8px;
                 items: LiveSearch.rooms;
+                slots: FeedSlots.live-search;
                 phase: LiveSearch.room-phase;
                 error: LiveSearch.room-error;
                 footer: LiveSearch.room-footer;

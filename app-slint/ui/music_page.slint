@@ -15,7 +15,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { VideoCard } from "cover_card.slint";
 import { TopBar } from "follow_page.slint";
 import { EmptyState } from "fav_page.slint";
@@ -618,6 +618,7 @@ export component MusicVideosPage inherits Rectangle {
             refresh => { MusicVideos.retry(); }
             vertical-stretch: 1;
             items: MusicVideos.items;
+            slots: FeedSlots.music;
             phase: MusicVideos.phase;
             error: MusicVideos.error;
             footer: MusicVideos.phase == FeedPhase.ready ? FooterPhase.end : FooterPhase.idle;

@@ -45,11 +45,14 @@ use virtual_list::{Config, Sizing};
 
 use super::{CardData, cover_url, set_cover, to_card};
 use crate::covers::Covers;
+use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::{LoadError, auto_retry};
 use crate::session::{Session, api};
 use crate::slots::SlotList;
-use crate::{AppWindow, FeedPhase, FooterPhase, LiveSearch, LiveSearchUser as UserItem, VideoCard};
+use crate::{
+    AppWindow, FeedPhase, FeedSlots, FooterPhase, LiveSearch, LiveSearchUser as UserItem, VideoCard,
+};
 
 /// 页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 72;
@@ -66,7 +69,8 @@ const USER_OVERSCAN: f32 = 300.0;
 /// 一个标签（基线一个 `LiveSearchChildController`）。
 struct Tab {
     pager: Pager,
-    rooms_model: Rc<VecModel<VideoCard>>,
+    /// 只摆可见区附近的几行（#938）。
+    rooms_model: Rc<FeedList>,
     /// 主播列表，界面只实例化可见区附近的几格（#938）。
     users_model: Rc<SlotList<UserItem>>,
     /// 每项的房间号，与列表同序。
@@ -81,10 +85,10 @@ struct Tab {
 }
 
 impl Tab {
-    fn new(users_model: Rc<SlotList<UserItem>>) -> Self {
+    fn new(rooms_model: Rc<FeedList>, users_model: Rc<SlotList<UserItem>>) -> Self {
         Self {
             pager: Pager::default(),
-            rooms_model: Rc::new(VecModel::default()),
+            rooms_model,
             users_model,
             room_ids: Vec::new(),
             total: None,
@@ -160,9 +164,21 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_load_more(|k| load_more(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_retry(|k| retry(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_refresh(|k| refresh(usize::try_from(k).unwrap_or(usize::MAX), true));
+    // 各标签都有一份直播间网格和一份主播列表，只有「直播间」标签的网格和「主播」
+    // 标签的列表摆到界面上，另外两份是占位。
+    let slots = app.global::<FeedSlots>();
     let users = user_list(app, true);
-    let tabs = [Tab::new(user_list(app, false)), Tab::new(users.clone())];
-    ui.set_rooms(ModelRc::from(tabs[ROOM].rooms_model.clone()));
+    let tabs = [
+        Tab::new(
+            FeedList::attach(&slots, feed_slots::LIVE_SEARCH),
+            user_list(app, false),
+        ),
+        Tab::new(
+            FeedList::detached(&slots, feed_slots::LIVE_SEARCH),
+            users.clone(),
+        ),
+    ];
+    ui.set_rooms(tabs[ROOM].rooms_model.items());
     ui.set_users(users.source());
     ui.set_user_slots(users.rows(0));
     ui.set_user_spots(users.spots(0));
@@ -657,13 +673,7 @@ fn finish(generation: u64, kind: usize, ticket: Ticket, result: Result<Fetched, 
 }
 
 /// 给 `from` 之后的卡片取封面。
-fn load_covers(
-    rt: &Handle,
-    covers: &Arc<Covers>,
-    generation: u64,
-    model: &VecModel<VideoCard>,
-    from: usize,
-) {
+fn load_covers(rt: &Handle, covers: &Arc<Covers>, generation: u64, model: &FeedList, from: usize) {
     for row in from..model.row_count() {
         let Some(card) = model.row_data(row) else {
             continue;

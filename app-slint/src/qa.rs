@@ -13,6 +13,7 @@ mod player_menu;
 mod reply_compose;
 mod reply_text;
 mod search_page;
+mod slot_axes;
 mod slots;
 mod tree_walk;
 mod window_backing;

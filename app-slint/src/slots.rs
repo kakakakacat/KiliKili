@@ -46,7 +46,7 @@ pub struct SlotList<T: Clone + 'static> {
 
 impl<T: Clone + 'static> SlotList<T> {
     /// `kinds` 种条目，`kind_of` 给出每条是哪一种。`publish` 把总长交给界面
-    /// （绑到 `SlotArea.extent`）。
+    /// （绑到 `SlotArea` / `SlotRow` 的 `extent`）。
     pub fn new(
         config: Config,
         kinds: usize,
@@ -135,7 +135,7 @@ impl<T: Clone + 'static> SlotList<T> {
         self.relayout();
     }
 
-    /// 界面报来可见区（`SlotArea.arrange`），返回滚动位置要加上的修正量。
+    /// 界面报来可见区（`SlotArea` / `SlotRow` 的 `arrange`），返回滚动位置要加上的修正量。
     pub fn arrange(&self, view: &SlotView, fresh: bool) -> f32 {
         if view.extent <= 0. {
             return 0.;
@@ -145,16 +145,30 @@ impl<T: Clone + 'static> SlotList<T> {
             self.request_arrange();
             return 0.;
         }
-        self.core.borrow_mut().set_viewport(Viewport {
-            offset: view.offset,
-            extent: view.extent,
-            cross: view.cross,
-        });
+        {
+            let mut core = self.core.borrow_mut();
+            core.set_viewport(Viewport {
+                offset: view.offset,
+                extent: view.extent,
+                cross: view.cross,
+            });
+            // 列数与格高由页面随宽度算好、和宽度一起报来，这里照办，不在 Rust 里再按宽度
+            // 推一遍：各页的规则本来就写在 Slint 里、互不相同（按最小列宽取下整、按最大
+            // 列宽取上整、紧凑档至少几列……），格高还跟字号、主题尺寸走，搬过来就成了
+            // 两处各写一半。两者同在一次报告里，换列数和重排是同一轮，不会先按旧列数
+            // 摆一帧。核心的 `set_lanes` / `set_fixed_size` 自己会保住看着的那一行。
+            if let Ok(lanes @ 1..) = usize::try_from(view.lanes) {
+                core.set_lanes(lanes);
+            }
+            if view.fixed_size > 0. {
+                core.set_fixed_size(view.fixed_size);
+            }
+        }
         self.relayout();
         self.core.borrow_mut().take_shift()
     }
 
-    /// 界面量到了一条的高度。`fresh`：这个槽位刚建出来。
+    /// 界面量到了一条的主轴尺寸（竖向是高、横向是宽）。`fresh`：这个槽位刚建出来。
     pub fn sized(&self, sized: &SlotSize, fresh: bool) {
         // 会在实例化界面树的途中被调到，这里只记下来，不动模型。
         let Ok(index) = usize::try_from(sized.index) else {

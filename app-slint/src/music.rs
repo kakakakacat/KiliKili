@@ -42,9 +42,12 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
+use crate::feed_slots::{self, FeedList};
 use crate::reply::Target;
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, MusicArtist, MusicFeed, MusicTick, MusicVideos, VideoCard};
+use crate::{
+    AppWindow, FeedPhase, FeedSlots, MusicArtist, MusicFeed, MusicTick, MusicVideos, VideoCard,
+};
 
 /// 页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 110;
@@ -83,7 +86,8 @@ struct State {
 
     videos_id: String,
     videos_generation: u64,
-    videos: Rc<VecModel<VideoCard>>,
+    /// 只摆可见区附近的几行（#938）。
+    videos: Rc<FeedList>,
 }
 
 crate::ui_local::ui_local! {
@@ -115,7 +119,7 @@ fn copy(text: &str) {
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let artists = Rc::new(VecModel::<MusicArtist>::default());
-    let videos = Rc::new(VecModel::<VideoCard>::default());
+    let videos = FeedList::attach(&app.global::<FeedSlots>(), feed_slots::MUSIC);
     let ui = app.global::<MusicFeed>();
     ui.set_artists(ModelRc::from(artists.clone()));
     ui.on_retry(reload);
@@ -127,7 +131,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_share(share);
     ui.on_wish(wish);
     let v = app.global::<MusicVideos>();
-    v.set_items(ModelRc::from(videos.clone()));
+    v.set_items(videos.items());
     v.on_retry(reload_videos);
     STATE.set(Some(State {
         window: app.as_weak(),

@@ -30,15 +30,16 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::live::{
     LiveFeedEndHint, LiveFollowItem, LiveFollowingPage, live_feed_reached_end,
 };
-use slint::{ComponentHandle, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Weak};
 use tokio::runtime::Handle;
 
 use super::{CardData, cover_url, set_cover, to_card};
 use crate::covers::Covers;
+use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, FooterPhase, LiveFollow, VideoCard};
+use crate::{AppWindow, FeedPhase, FeedSlots, FooterPhase, LiveFollow};
 
 /// 页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 74;
@@ -51,7 +52,7 @@ struct State {
     /// 每次打开加一，对不上的回调丢掉。
     generation: u64,
     pager: Pager,
-    model: Rc<VecModel<VideoCard>>,
+    model: Rc<FeedList>,
     /// 每张卡的房间号，与 `model` 同序。
     rooms: Vec<Option<i64>>,
     scroll_token: i32,
@@ -67,9 +68,9 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
-    let model = Rc::new(VecModel::default());
+    let model = FeedList::attach(&app.global::<FeedSlots>(), feed_slots::LIVE_FOLLOW);
     let ui = app.global::<LiveFollow>();
-    ui.set_items(ModelRc::from(model.clone()));
+    ui.set_items(model.items());
     ui.on_tap_card(|i| tap_card(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_load_more(load_more);
     ui.on_retry(retry);

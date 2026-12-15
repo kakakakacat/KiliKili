@@ -23,10 +23,11 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
+use crate::feed_slots::{self, FeedList};
 use crate::feeds::{CardData, hot_card, set_cover, to_card};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, PopularFeed, VideoCard};
+use crate::{AppWindow, FeedPhase, FeedSlots, PopularFeed};
 
 /// 入站必刷只取第一页，与基线一致（`PopularPreciousPage` 不调
 /// `onLoadMore`）。每页 100 条（`popular_precious_request` 里写死）。
@@ -51,8 +52,9 @@ struct State {
     rt: Handle,
     covers: Arc<Covers>,
     session: Arc<Session>,
-    series: Rc<VecModel<VideoCard>>,
-    precious: Rc<VecModel<VideoCard>>,
+    /// 只摆可见区附近的几行（#938）。
+    series: Rc<FeedList>,
+    precious: Rc<FeedList>,
     /// 期号列表，与 `PopularFeed.series-names` 同序。空 = 还没取到。
     series_list: Vec<PopularSeriesListItem>,
     /// 当前（或正在取的）期号。
@@ -66,7 +68,7 @@ struct State {
 }
 
 impl State {
-    fn model(&self, which: Which) -> &Rc<VecModel<VideoCard>> {
+    fn model(&self, which: Which) -> &Rc<FeedList> {
         match which {
             Which::Series => &self.series,
             Which::Precious => &self.precious,
@@ -93,10 +95,11 @@ struct SeriesFetched {
 /// 必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let ui = app.global::<PopularFeed>();
-    let series = Rc::new(VecModel::<VideoCard>::default());
-    let precious = Rc::new(VecModel::<VideoCard>::default());
-    ui.set_series_items(series.clone().into());
-    ui.set_precious_items(precious.clone().into());
+    let slots = app.global::<FeedSlots>();
+    let series = FeedList::attach(&slots, feed_slots::SERIES);
+    let precious = FeedList::attach(&slots, feed_slots::PRECIOUS);
+    ui.set_series_items(series.items());
+    ui.set_precious_items(precious.items());
     // 基线 `HotPage` 建出来时读 `Pref.showHotRcmd`（重启生效，#624）。
     ui.set_show_entrances(crate::store::current_settings().bool("showHotRcmd"));
     ui.set_entrance_icons(ModelRc::new(VecModel::from(vec![
@@ -403,7 +406,7 @@ fn finish_precious(generation: u64, result: Result<Vec<CardData>, LoadError>) {
 
 /// 给整张列表取封面。缓存命中的当场贴上，其余异步取回再贴；贴的时候按
 /// 地址比对（`set_cover`），刷新后同一行换了视频也不会贴错。
-fn load_covers(rt: &Handle, covers: &Arc<Covers>, which: Which, model: &VecModel<VideoCard>) {
+fn load_covers(rt: &Handle, covers: &Arc<Covers>, which: Which, model: &FeedList) {
     for row in 0..model.row_count() {
         let Some(card) = model.row_data(row) else {
             continue;

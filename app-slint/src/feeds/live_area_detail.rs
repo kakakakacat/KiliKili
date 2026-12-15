@@ -43,10 +43,11 @@ use tokio::runtime::Handle;
 
 use super::{CardData, cover_url, live_card, pick_cover, set_cover, to_card};
 use crate::covers::Covers;
+use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::{LoadError, auto_retry};
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, FooterPhase, LiveAreaCell, LiveAreaDetail, VideoCard};
+use crate::{AppWindow, FeedPhase, FeedSlots, FooterPhase, LiveAreaCell, LiveAreaDetail};
 
 /// 页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 70;
@@ -58,7 +59,9 @@ struct Child {
     pager: Pager,
     /// 有请求在飞（基线 `isLoading`）。
     busy: bool,
-    model: Rc<VecModel<VideoCard>>,
+    /// 只摆可见区附近的几行（#938）。各子分区轮流摆在同一个网格上，切过去时
+    /// `show`。
+    model: Rc<FeedList>,
     /// 每张卡的房间号与 `(封面, 首帧)`，与 `model` 同序。
     rooms: Vec<Option<i64>>,
     covers: Vec<(String, String)>,
@@ -75,13 +78,13 @@ struct Child {
 }
 
 impl Child {
-    fn new(area_id: i64, parent_id: i64) -> Self {
+    fn new(area_id: i64, parent_id: i64, slots: &FeedSlots<'_>) -> Self {
         Self {
             area_id,
             parent_id,
             pager: Pager::default(),
             busy: false,
-            model: Rc::new(VecModel::default()),
+            model: FeedList::detached(slots, feed_slots::LIVE_AREA),
             rooms: Vec::new(),
             covers: Vec::new(),
             tags: Vec::new(),
@@ -230,15 +233,16 @@ fn areas_loaded(generation: u64, result: Result<Vec<LiveArea>, LoadError>) {
             return false;
         };
         let ui = app.global::<LiveAreaDetail>();
+        let slots = app.global::<FeedSlots>();
         if areas.is_empty() {
-            s.children = vec![Child::new(s.area_id, s.parent_id)];
+            s.children = vec![Child::new(s.area_id, s.parent_id, &slots)];
             s.current = 0;
             ui.set_tabbed(false);
         } else {
             s.current = areas.iter().position(|a| a.id == s.area_id).unwrap_or(0);
             s.children = areas
                 .iter()
-                .map(|a| Child::new(a.id, a.parent_id))
+                .map(|a| Child::new(a.id, a.parent_id, &slots))
                 .collect();
             let names: Vec<SharedString> = areas
                 .iter()
@@ -265,7 +269,8 @@ fn show_current() {
         let ui = app.global::<LiveAreaDetail>();
         ui.set_current_tab(i32::try_from(s.current).unwrap_or(0));
         let c = s.child()?;
-        ui.set_items(ModelRc::from(c.model.clone()));
+        ui.set_items(c.model.items());
+        c.model.show();
         publish(&ui, c);
         publish_tags(&ui, c);
         let first = !c.started;
@@ -574,7 +579,7 @@ fn load_covers(
     covers: &Arc<Covers>,
     generation: u64,
     index: usize,
-    model: &VecModel<VideoCard>,
+    model: &FeedList,
     from: usize,
 ) {
     for row in from..model.row_count() {

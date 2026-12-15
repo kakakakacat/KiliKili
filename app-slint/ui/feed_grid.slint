@@ -3,7 +3,7 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 到底自动加载下一页、页脚状态。数据与分页状态机在 Rust（src/feed.rs），
 // 这里只负责摆放和把「快到底了」告诉 Rust。
 
-import { ListView, Button } from "std-widgets.slint";
+import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { CoverCard, HeroCard, RankRow, ShelfCard, VideoCard } from "cover_card.slint";
 import { HeroBanner } from "hero_banner.slint";
@@ -11,6 +11,8 @@ import { GlassState } from "glass_chips.slint";
 import { Design } from "design.slint";
 import { VerticalScroll } from "tab_swipe.slint";
 import { BottomEdgeGuard, ScrollDirection, ScrollDirectionTracker } from "scroll_direction.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MediaAnimation } from "media_image.slint";
 
 export enum FeedPhase {
     // 首屏还没回来。
@@ -30,12 +32,40 @@ export enum FooterPhase {
     end,
 }
 
+// 一个网格的槽位（#938）：只摆可见区附近的几行，做法见 virtual_list.slint。
+export struct FeedSlotSet {
+    rows: [VideoCard],
+    spots: [SlotSpot],
+}
+
+// 各处 `FeedGrid` 的槽位放在一起，按编号取（src/feed_slots.rs）。编号固定，
+// 与 Rust 那边的常量一一对应；分区排行的第 n 个分区是 `rank + n`。
+export global FeedSlots {
+    in property <[FeedSlotSet]> sets;
+    in property <[SlotExtent]> extents;
+    callback arrange(int, SlotView, bool) -> length;
+
+    out property <int> rcmd: 0;
+    out property <int> hot: 1;
+    out property <int> live: 2;
+    out property <int> music: 3;
+    out property <int> live-area: 4;
+    out property <int> live-search: 5;
+    out property <int> live-follow: 6;
+    out property <int> series: 7;
+    out property <int> precious: 8;
+    out property <int> rank: 9;
+}
+
 export component FeedGrid inherits PullToRefresh {
     in property <bool> pull-enabled;
     available: root.pull-enabled && root.phase != FeedPhase.loading;
     at-top: !list.visible || list.content-y >= -1px;
 
+    // 全部卡片：只用来数条数、给轮播取前几张。摆出来的卡片来自 `slots`。
     in property <[VideoCard]> items;
+    // 用 `FeedSlots` 里第几套槽位（#938），-1 是没有（只显示轮播 / 状态）。
+    in property <int> slots: -1;
     in property <FeedPhase> phase;
     in property <string> error;
     in property <FooterPhase> footer;
@@ -70,9 +100,9 @@ export component FeedGrid inherits PullToRefresh {
     in property <bool> tappable;
     callback tapped(int);
     // 列表头（#575 首页直播的「我的关注」）：子元素摆在第一行卡片之前、随列表
-    // 滚动，高度由使用处给；0 表示没有。只在列表有卡片时显示。ListView 只
-    // 认一个 `for`，所以列表里第一行多让出这段高度，子元素叠在列表上方、跟着
-    // `content-y` 移动；滚轮落在列表头上时转给列表。
+    // 滚动，高度由使用处给；0 表示没有。只在列表有卡片时显示。列表顶上让出
+    // 这段高度，子元素叠在列表上方、跟着 `content-y` 移动；滚轮落在列表头上时
+    // 转给列表。
     in property <length> header-height: 0px;
     // 设计规格 v1.0（#700）的首页推荐格：手机双列 174 / 桌面四列 332 起，按
     // 可用宽度算列数；卡片换成 `ShelfCard`。目前只有首页的推荐、热门打开。
@@ -104,7 +134,7 @@ export component FeedGrid inherits PullToRefresh {
     property <length> gap-y: rows-mode ? 10px : v1 ? (compact ? Design.content-gap : 24px) : flat ? Theme.flat-main-spacing : main-spacing;
     property <length> margin: v1 || flat ? 0px : Theme.card-margin;
     // 卡片在行内的纵向偏移：无卡片档让出悬停底外扩的那圈，否则首行的
-    // 外扩会被 ListView 的视口裁掉。v1 的首行离频道栏 12。
+    // 外扩会被滚动区的视口裁掉。v1 的首行离频道栏 12。
     property <length> top: v1 ? 12px : flat ? Theme.hover-bleed : Theme.card-margin;
 
     // 列数与卡片尺寸，公式照基线的 `SliverGridDelegateWithExtentAndRatio`：
@@ -222,90 +252,120 @@ export component FeedGrid inherits PullToRefresh {
         }
     }
 
-    list := ListView {
-        visible: phase == FeedPhase.ready && items.length > 0;
-        // 页脚占最后一行；第一行顶上让出列表头。
-        for r in rows + 1: Rectangle {
-            property <length> head: r == 0 ? header-height : 0px;
-            height: head + (r < rows ? row-h(r) : 64px + bottom-reserve);
+    property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
+    // 大卡那一行（含行距）的高度，没有大卡时为 0。
+    property <length> hero-row: has-hero ? hero-h + gap-y : 0px;
+    property <FeedSlotSet> set: FeedSlots.sets[root.slots];
+    // 网格左上角在本组件里的位置（随滚动变），测试按槽位算该点哪里（src/qa/feed_grid.rs）。
+    out property <length> slots-x: grid.absolute-position.x - root.absolute-position.x;
+    out property <length> slots-y: grid.absolute-position.y - root.absolute-position.y;
 
-            if has-hero && r == 0: HeroBanner {
-                items: root.items;
-                count: root.banner-count;
-                compact: root.compact;
-                active: root.banner-active && list.content-y + hero-h + top > 0px;
-                x: pad;
-                y: head + top;
-                width: avail;
-                height: hero-h;
+    // 原先是按行的 ListView；现在外层自己滚，卡片只摆可见区附近的几行（#938）。
+    // 列表头让出的高度、大卡那一行、页脚都在网格之外，各占自己的位置。
+    list := ScrollView {
+        visible: show-list;
+        // 网格右边多出的那份列间距不能撑出横向滚动。
+        content-width: self.visible-width;
+        content-height: header-height + hero-row + grid.height + 64px + bottom-reserve;
+
+        if has-hero: HeroBanner {
+            items: root.items;
+            count: root.banner-count;
+            compact: root.compact;
+            active: root.banner-active && list.content-y + hero-h + top > 0px;
+            x: pad;
+            y: header-height + top;
+            width: avail;
+            height: hero-h;
+        }
+
+        // 格宽里带着一份列间距，于是核心的列间距、行间距都是 0：间距随紧凑档、卡片
+        // 档变，按格算进去就不用再报给 Rust。最后一列多出的那份间距伸到右边留白里。
+        grid := SlotArea {
+            x: pad;
+            y: header-height + hero-row;
+            width: avail + gap-x;
+            viewport: MediaAnimation.clip-area(root.visible && root.show-list, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
+            extent: FeedSlots.extents[root.slots];
+            lanes: cols;
+            fixed-size: cell-h + gap-y;
+            arrange(view, fresh) => {
+                return FeedSlots.arrange(root.slots, view, fresh);
+            }
+            moved(distance) => {
+                list.content-y -= distance;
             }
 
-            if r < rows && rows-mode: RankRow {
-                item: items[r];
-                rank: root.ranked ? r + 1 : 0;
-                cover-width: root.row-cover-w;
-                x: pad;
-                y: head + top;
-                width: avail;
+            // 条目会换上别的数据接着用：下标一律从 `spot` 来。网格不含轮播那几张，
+            // 加回 `banner-count` 才是 `items` 里的下标。
+            for row[i] in root.set.rows: Rectangle {
+                property <SlotSpot> spot: root.set.spots[i];
+                property <int> at: spot.index + root.banner-count;
+                x: spot.cross;
+                y: spot.main + top;
+                width: cell-w;
                 height: cell-h;
-            }
+                visible: spot.index >= 0;
 
-            if r < rows && v1 && !rows-mode && !(has-hero && r == 0): Rectangle {
-                for c in cols: ShelfCard {
-                    visible: index(r, c) < items.length;
-                    item: items[index(r, c)];
+                if rows-mode: RankRow {
+                    item: row;
+                    rank: root.ranked ? at + 1 : 0;
+                    cover-width: root.row-cover-w;
+                    width: parent.width;
+                    height: parent.height;
+                }
+
+                if v1 && !rows-mode: ShelfCard {
+                    item: row;
                     live: root.live;
-                    rank: root.ranked ? index(r, c) + 1 : 0;
+                    rank: root.ranked ? at + 1 : 0;
                     compact: compact;
                     tappable: root.tappable;
                     tapped => {
-                        root.tapped(index(r, c));
+                        root.tapped(at);
                     }
                     more => {
-                        root.more(index(r, c));
+                        root.more(at);
                     }
-                    x: pad + c * (cell-w + gap-x);
-                    y: head + top;
-                    width: cell-w;
-                    height: cell-h;
+                    width: parent.width;
+                    height: parent.height;
                 }
-            }
 
-            if r < rows && !v1: Rectangle {
-                for c in cols: CoverCard {
-                    visible: r * cols + c < items.length;
-                    item: items[r * cols + c];
+                if !v1: CoverCard {
+                    item: row;
                     flat: flat;
                     tappable: root.tappable;
                     tapped => {
-                        root.tapped(r * cols + c);
+                        root.tapped(at);
                     }
                     more => {
-                        root.more(r * cols + c);
+                        root.more(at);
                     }
-                    x: pad + c * (cell-w + gap-x) + margin;
-                    y: head + top;
+                    x: margin;
+                    y: margin;
                     width: cell-w - 2 * margin;
                     height: cell-h - 2 * margin;
                 }
             }
+        }
 
-            if r == rows: Rectangle {
-                y: head;
-                height: 64px;
-                Text {
-                    text: footer == FooterPhase.loading ? "加载中…"
-                        : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
-                        : footer == FooterPhase.end ? "没有更多了" : "";
-                    color: footer == FooterPhase.error ? Theme.error : v1 ? Design.text-secondary : Theme.outline;
-                    font-size: 12px;
-                }
+        Rectangle {
+            x: 0px;
+            y: grid.y + grid.height;
+            width: list.visible-width;
+            height: 64px;
+            Text {
+                text: footer == FooterPhase.loading ? "加载中…"
+                    : footer == FooterPhase.error ? "加载失败：\{footer-error}，点击重试"
+                    : footer == FooterPhase.end ? "没有更多了" : "";
+                color: footer == FooterPhase.error ? Theme.error : v1 ? Design.text-secondary : Theme.outline;
+                font-size: 12px;
+            }
 
-                TouchArea {
-                    enabled: footer == FooterPhase.error;
-                    clicked => {
-                        retry();
-                    }
+            TouchArea {
+                enabled: footer == FooterPhase.error;
+                clicked => {
+                    retry();
                 }
             }
         }

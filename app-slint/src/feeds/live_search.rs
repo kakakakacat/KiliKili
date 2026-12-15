@@ -44,10 +44,13 @@ use tokio::runtime::Handle;
 
 use super::{CardData, cover_url, set_cover, to_card};
 use crate::covers::Covers;
+use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::{LoadError, auto_retry};
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, FooterPhase, LiveSearch, LiveSearchUser as UserItem, VideoCard};
+use crate::{
+    AppWindow, FeedPhase, FeedSlots, FooterPhase, LiveSearch, LiveSearchUser as UserItem, VideoCard,
+};
 
 /// 页号（`app.slint` 的 `page`）。
 pub const PAGE: i32 = 72;
@@ -60,7 +63,8 @@ const USER: usize = 1;
 /// 一个标签（基线一个 `LiveSearchChildController`）。
 struct Tab {
     pager: Pager,
-    rooms_model: Rc<VecModel<VideoCard>>,
+    /// 只摆可见区附近的几行（#938）。
+    rooms_model: Rc<FeedList>,
     users_model: Rc<VecModel<UserItem>>,
     /// 每项的房间号，与列表同序。
     room_ids: Vec<Option<i64>>,
@@ -74,10 +78,10 @@ struct Tab {
 }
 
 impl Tab {
-    fn new() -> Self {
+    fn new(rooms_model: Rc<FeedList>) -> Self {
         Self {
             pager: Pager::default(),
-            rooms_model: Rc::new(VecModel::default()),
+            rooms_model,
             users_model: Rc::new(VecModel::default()),
             room_ids: Vec::new(),
             total: None,
@@ -131,8 +135,13 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_load_more(|k| load_more(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_retry(|k| retry(usize::try_from(k).unwrap_or(usize::MAX)));
     ui.on_refresh(|k| refresh(usize::try_from(k).unwrap_or(usize::MAX), true));
-    let tabs = [Tab::new(), Tab::new()];
-    ui.set_rooms(ModelRc::from(tabs[ROOM].rooms_model.clone()));
+    // 用户标签不摆封面网格，它那份只是占位，不摆到界面上。
+    let slots = app.global::<FeedSlots>();
+    let tabs = [
+        Tab::new(FeedList::attach(&slots, feed_slots::LIVE_SEARCH)),
+        Tab::new(FeedList::detached(&slots, feed_slots::LIVE_SEARCH)),
+    ];
+    ui.set_rooms(tabs[ROOM].rooms_model.items());
     ui.set_users(ModelRc::from(tabs[USER].users_model.clone()));
     STATE.set(Some(State {
         window: app.as_weak(),
@@ -623,13 +632,7 @@ fn finish(generation: u64, kind: usize, ticket: Ticket, result: Result<Fetched, 
 }
 
 /// 给 `from` 之后的卡片取封面。
-fn load_covers(
-    rt: &Handle,
-    covers: &Arc<Covers>,
-    generation: u64,
-    model: &VecModel<VideoCard>,
-    from: usize,
-) {
+fn load_covers(rt: &Handle, covers: &Arc<Covers>, generation: u64, model: &FeedList, from: usize) {
     for row in from..model.row_count() {
         let Some(card) = model.row_data(row) else {
             continue;

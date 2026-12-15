@@ -17,7 +17,7 @@ import { Tab } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ChipRow, IconToggle } from "live_page.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -190,6 +190,7 @@ export component LiveAreaDetailPage inherits Rectangle {
                 main-spacing: 8px;
                 cross-spacing: 8px;
                 items: LiveAreaDetail.items;
+                slots: FeedSlots.live-area;
                 phase: LiveAreaDetail.phase;
                 error: LiveAreaDetail.error;
                 footer: LiveAreaDetail.footer;

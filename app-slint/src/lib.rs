@@ -216,6 +216,7 @@ mod fav_edit;
 mod fav_panel;
 mod fav_pick;
 mod fav_tabs;
+mod feed_slots;
 mod feeds;
 mod file_dialog;
 mod follow;

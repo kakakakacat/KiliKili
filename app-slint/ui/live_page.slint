@@ -20,7 +20,7 @@
 
 import { Theme } from "theme.slint";
 import { VideoCard } from "cover_card.slint";
-import { FeedGrid, FeedPhase, FooterPhase } from "feed_grid.slint";
+import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ScrollDirection } from "scroll_direction.slint";
 import { Design, Motion, Type } from "design.slint";
 import { BottomSheet } from "bottom_sheet.slint";
@@ -667,6 +667,7 @@ export component LivePage inherits Rectangle {
                 LiveFeed.open-room(i);
             }
             items: LiveFeed.items;
+            slots: FeedSlots.live;
             phase: LiveFeed.phase;
             error: LiveFeed.error;
             footer: LiveFeed.footer;

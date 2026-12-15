@@ -180,16 +180,20 @@ impl Page {
         );
         let top = HEADER + self.app.get_scroll();
         let mut clicked = 0;
-        for (index, at) in &spots {
-            // 卡片左上角往里一点：作者行左边是头像，点头像会进空间，避开它。
-            let y = top + at + 4.;
-            if !(0. ..600.).contains(&y) {
+        for (k, (index, at)) in spots.iter().enumerate() {
+            // 点卡片露出来那一截的最上沿、贴左边 4：卡片内容都缩进了 12，这里只有
+            // 卡片自己的点按区。卡片比可见区还高时顶边可能在可见区外，所以不点顶边。
+            let y = (top + at).max(0.) + 4.;
+            // 下一张的起点减去缝 10 是这张的底边。
+            let bottom = spots.get(k + 1).map_or(600., |next| top + next.1 - 10.);
+            if y >= 600. || y + 2. >= bottom {
                 continue;
             }
             self.opened.borrow_mut().clear();
-            super::click(self.app.window(), 390., y);
+            super::click(self.app.window(), 4., y);
             let expected = i32::try_from(*index).expect("行号");
-            assert_eq!(*self.opened.borrow(), [expected], "{spots:?}");
+            let opened = self.opened.borrow().clone();
+            assert_eq!(opened, [expected], "点 y={y}，列表顶在 {top}，{spots:?}");
             clicked += 1;
         }
         assert!(clicked > 0);

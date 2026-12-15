@@ -25,15 +25,55 @@ use bili_domain::pgc::{PgcIndexItem, TimelineDay, TimelineEpisode};
 use bili_domain::pgc_home::PgcHomeTab;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use tokio::runtime::Handle;
+use virtual_list::{Config, Sizing};
 
 use crate::covers::{Covers, Pixels};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
-use crate::{AppWindow, FeedPhase, FooterPhase, PgcCard, PgcFeed, PgcTabView, TimelineDayView};
+use crate::slots::SlotList;
+use crate::{
+    AppWindow, FeedPhase, FooterPhase, PgcCard, PgcFeed, PgcSlots, PgcTabView, SlotExtent,
+    TimelineDayView,
+};
 
 /// 界面上的顺序：0 番剧、1 影视（与 `PgcFeed.tabs` 的下标一致）。
 const TABS: [PgcHomeTab; 2] = [PgcHomeTab::Bangumi, PgcHomeTab::Cinema];
+
+/// 可见区前后各多摆多远（#938）：约一行竖版卡片，快速滚动时不露白。
+const OVERSCAN: f32 = 300.0;
+
+/// 竖版封面网格的排法（推荐与索引页共用）。列数与格高由界面按宽度算好报来，这里只是
+/// 初值；行距、列距随档位变，算进格子自己的尺寸里，这里为 0。
+pub(crate) fn grid_config() -> Config {
+    Config {
+        sizing: Sizing::Fixed(200.),
+        lanes: 3,
+        spacing: 0.,
+        cross_spacing: 0.,
+        overscan: OVERSCAN,
+    }
+}
+
+/// 一组卡片槽位，`publish` 把总长交给界面。
+pub(crate) fn card_list(
+    config: Config,
+    publish: impl Fn(SlotExtent) + 'static,
+) -> Rc<SlotList<PgcCard>> {
+    Rc::new(SlotList::new(config, 1, |_: &PgcCard| 0, publish))
+}
+
+/// 每组槽位交给界面的那一份，按下标排。
+pub(crate) fn slot_sets(lists: &[Rc<SlotList<PgcCard>>]) -> ModelRc<PgcSlots> {
+    let sets: Vec<PgcSlots> = lists
+        .iter()
+        .map(|l| PgcSlots {
+            rows: l.rows(0),
+            spots: l.spots(0),
+        })
+        .collect();
+    Rc::new(VecModel::from(sets)).into()
+}
 
 /// 时间表胶囊上的星期几。显示文案，宿主字面量（#343「不在本单」）。
 const WEEKDAYS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
@@ -42,9 +82,15 @@ struct Tab {
     tab: PgcHomeTab,
     pager: Pager,
     started: bool,
-    items: Rc<VecModel<PgcCard>>,
-    /// 时间表每天一个模型；与 `PgcTabView.days` 的行一一对应。
+    /// 推荐网格，界面只实例化可见区附近的几张（#938）。
+    items: Rc<SlotList<PgcCard>>,
+    /// 时间表每天一个模型；与 `PgcTabView.days` 的行一一对应。界面只拿它数条数，
+    /// 摆出来的是 `strip`。
     days: Vec<Rc<VecModel<PgcCard>>>,
+    /// 时间表横条：选中那天的分集（#938）。
+    strip: Rc<SlotList<PgcCard>>,
+    /// 横条眼下摆的是第几天。
+    shown_day: usize,
     /// 时间表请求的代数：刷新时作废在飞的那次。
     timeline_gen: u64,
     /// 时间表数据被整体替换的次数，界面据此把选中的日期复位到今天。
@@ -99,14 +145,39 @@ enum Target {
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
     let show_timeline = crate::store::current_settings().bool("showPgcTimeline");
+    let grid_extents = Rc::new(VecModel::from(vec![SlotExtent::default(); TABS.len()]));
+    let strip_extents = Rc::new(VecModel::from(vec![SlotExtent::default(); TABS.len()]));
+    let grids: Vec<Rc<SlotList<PgcCard>>> = (0..TABS.len())
+        .map(|i| {
+            let extents = grid_extents.clone();
+            card_list(grid_config(), move |e| extents.set_row_data(i, e))
+        })
+        .collect();
+    // 横条的卡宽随窗口变（界面报来），卡与卡之间固定 10（`Timeline` 的 `gap`）。
+    let strips: Vec<Rc<SlotList<PgcCard>>> = (0..TABS.len())
+        .map(|i| {
+            let extents = strip_extents.clone();
+            let config = Config {
+                sizing: Sizing::Fixed(96.),
+                lanes: 1,
+                spacing: 10.,
+                cross_spacing: 0.,
+                overscan: OVERSCAN,
+            };
+            card_list(config, move |e| extents.set_row_data(i, e))
+        })
+        .collect();
     let tabs: Vec<Tab> = TABS
         .iter()
-        .map(|&tab| Tab {
+        .zip(grids.iter().zip(&strips))
+        .map(|(&tab, (items, strip))| Tab {
             tab,
             pager: Pager::default(),
             started: false,
-            items: Rc::new(VecModel::default()),
+            items: items.clone(),
             days: Vec::new(),
+            strip: strip.clone(),
+            shown_day: 0,
             timeline_gen: 0,
             timeline_token: 0,
             timeline: show_timeline && tab.has_timeline(),
@@ -122,7 +193,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
             error: SharedString::default(),
             footer: FooterPhase::Idle,
             footer_error: SharedString::default(),
-            items: t.items.clone().into(),
+            items: t.items.source(),
             timeline_phase: FeedPhase::Loading,
             timeline_error: SharedString::default(),
             timeline_token: 0,
@@ -133,6 +204,23 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let views = Rc::new(VecModel::from(views));
     let ui = app.global::<PgcFeed>();
     ui.set_tabs(views.clone().into());
+    ui.set_grids(slot_sets(&grids));
+    ui.set_strips(slot_sets(&strips));
+    ui.set_grid_extents(grid_extents.into());
+    ui.set_strip_extents(strip_extents.into());
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    ui.on_arrange_grid(move |i, view, fresh| {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| grids.get(i))
+            .map_or(0., |l| l.arrange(&view, fresh))
+    });
+    ui.on_arrange_strip(move |i, view, fresh| {
+        usize::try_from(i)
+            .ok()
+            .and_then(|i| strips.get(i))
+            .map_or(0., |l| l.arrange(&view, fresh))
+    });
     ui.on_select(|i| tab_index(i).map_or((), select));
     ui.on_refresh(|i| tab_index(i).map_or((), refresh));
     ui.on_retry(|i| tab_index(i).map_or((), retry));
@@ -143,6 +231,11 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open(open_card);
     ui.on_timeline_day(|i, d| {
         if let (Some(i), Ok(d)) = (tab_index(i), usize::try_from(d)) {
+            with_state(|s| {
+                if let Some(tab) = s.tabs.get_mut(i) {
+                    show_day(tab, d);
+                }
+            });
             load_covers(i, Target::Day(d), 0);
         }
     });
@@ -161,6 +254,17 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     if let Some(i) = app.get_current_tab().checked_sub(4).and_then(tab_index) {
         select(i);
     }
+}
+
+/// 把第 `d` 天的分集换进时间表横条。
+fn show_day(tab: &mut Tab, d: usize) {
+    tab.shown_day = d;
+    let cards = tab
+        .days
+        .get(d)
+        .map(|m| m.iter().collect::<Vec<_>>())
+        .unwrap_or_default();
+    tab.strip.set_vec(cards);
 }
 
 fn tab_index(i: i32) -> Option<usize> {
@@ -283,9 +387,7 @@ fn finish_index(i: usize, ticket: Ticket, result: Result<Vec<CardData>, LoadErro
             }
             (Outcome::Append, Ok(cards)) => {
                 from = Some(model.row_count());
-                for c in cards {
-                    model.push(to_card(c));
-                }
+                model.extend(cards.into_iter().map(to_card));
                 v.footer = footer;
             }
             (Outcome::FirstFailed, Err(e)) => {
@@ -366,6 +468,7 @@ fn finish_timeline(i: usize, generation: u64, result: Result<Vec<DayData>, LoadE
                     })
                     .collect();
                 tab.timeline_token += 1;
+                show_day(tab, today);
                 let views: Vec<TimelineDayView> = days
                     .iter()
                     .zip(&tab.days)
@@ -485,57 +588,80 @@ pub(crate) fn open_card(season_id: i32, ep_id: i32) {
     crate::nav::open_pgc(id(season_id), id(ep_id), None);
 }
 
-fn model_of(tab: &Tab, target: Target) -> Option<Rc<VecModel<PgcCard>>> {
+fn card_at(tab: &Tab, target: Target, row: usize) -> Option<PgcCard> {
     match target {
-        Target::Items => Some(tab.items.clone()),
-        Target::Day(d) => tab.days.get(d).cloned(),
+        Target::Items => tab.items.row_data(row),
+        Target::Day(d) => tab.days.get(d)?.row_data(row),
+    }
+}
+
+fn card_count(tab: &Tab, target: Target) -> usize {
+    match target {
+        Target::Items => tab.items.row_count(),
+        Target::Day(d) => tab.days.get(d).map_or(0, |m| m.row_count()),
+    }
+}
+
+/// 贴封面。时间表那天正摆在横条上的话，横条里那一张也换上。
+fn put_cover(tab: &Tab, target: Target, row: usize, url: &str, px: &Pixels) {
+    let Some(card) = card_at(tab, target, row).and_then(|c| with_cover(c, url, px)) else {
+        return;
+    };
+    match target {
+        Target::Items => tab.items.set_row_data(row, card),
+        Target::Day(d) => {
+            if let Some(model) = tab.days.get(d) {
+                model.set_row_data(row, card.clone());
+            }
+            if tab.shown_day == d {
+                tab.strip.set_row_data(row, card);
+            }
+        }
     }
 }
 
 /// 给 `from` 之后还没有封面的卡片取封面。时间表只在某天被选中时才取那一天
 /// 的（十几天一起取要几百张图）；已经贴上的不再取，所以反复点同一天无妨。
 fn load_covers(i: usize, target: Target, from: usize) {
-    let Some((model, rt, covers)) = with_state(|s| {
-        let model = model_of(s.tabs.get(i)?, target)?;
-        Some((model, s.rt.clone(), s.covers.clone()))
-    })
-    .flatten() else {
-        return;
-    };
-    for row in from..model.row_count() {
-        let Some(card) = model.row_data(row) else {
-            continue;
+    with_state(|s| {
+        let Some(tab) = s.tabs.get(i) else {
+            return;
         };
-        let url = card.cover_url.to_string();
-        if url.is_empty() || card.cover.size().width > 0 {
-            continue;
-        }
-        if let Some(px) = covers.cached(&url) {
-            set_cover(&model, row, &url, &px);
-            continue;
-        }
-        let covers = covers.clone();
-        rt.spawn(async move {
-            if let Some(px) = covers.load(&url).await {
-                let _ = slint::invoke_from_event_loop(move || {
-                    let model = with_state(|s| s.tabs.get(i).and_then(|t| model_of(t, target)));
-                    if let Some(model) = model.flatten() {
-                        set_cover(&model, row, &url, &px);
-                    }
-                });
+        for row in from..card_count(tab, target) {
+            let Some(card) = card_at(tab, target, row) else {
+                continue;
+            };
+            let url = card.cover_url.to_string();
+            if url.is_empty() || card.cover.size().width > 0 {
+                continue;
             }
-        });
-    }
+            if let Some(px) = s.covers.cached(&url) {
+                put_cover(tab, target, row, &url, &px);
+                continue;
+            }
+            let covers = s.covers.clone();
+            s.rt.spawn(async move {
+                if let Some(px) = covers.load(&url).await {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        with_state(|s| {
+                            if let Some(tab) = s.tabs.get(i) {
+                                put_cover(tab, target, row, &url, &px);
+                            }
+                        });
+                    });
+                }
+            });
+        }
+    });
 }
 
-/// 只有那一行的封面地址仍是这张图时才贴：刷新后同一行可能已经换了条目。
-pub(crate) fn set_cover(model: &VecModel<PgcCard>, row: usize, url: &str, px: &Pixels) {
-    if let Some(mut card) = model.row_data(row)
-        && card.cover_url.as_str() == url
-    {
+/// 换上封面后的卡片。只有那一行的封面地址仍是这张图时才换：刷新后同一行可能已经
+/// 换了条目，这时给 `None`。
+pub(crate) fn with_cover(mut card: PgcCard, url: &str, px: &Pixels) -> Option<PgcCard> {
+    (card.cover_url.as_str() == url).then(|| {
         card.cover = Image::from_rgba8(px.clone());
-        model.set_row_data(row, card);
-    }
+        card
+    })
 }
 
 #[cfg(test)]

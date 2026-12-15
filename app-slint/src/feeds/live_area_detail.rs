@@ -47,6 +47,7 @@ use crate::feed_slots::{self, FeedList};
 use crate::pager::{Outcome, Pager, Ticket};
 use crate::retry::{LoadError, auto_retry};
 use crate::session::{Session, api};
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FeedSlots, FooterPhase, LiveAreaCell, LiveAreaDetail};
 
 /// 页号（`app.slint` 的 `page`）。
@@ -115,6 +116,8 @@ struct State {
     current: usize,
     first_frame: bool,
     scroll_token: i32,
+    /// 「显示菜单」的宫格，界面只实例化可见区附近的几格（#938）。
+    cells: Rc<SlotList<LiveAreaCell>>,
 }
 
 impl State {
@@ -133,7 +136,24 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 /// 接到窗口上。必须在 UI 线程调。
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Session>) {
+    let weak = app.as_weak();
+    let cells = Rc::new(SlotList::new(
+        super::live_area::area_grid_config(),
+        1,
+        |_: &LiveAreaCell| 0,
+        move |e| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveAreaDetail>().set_cell_extent(e);
+            }
+        },
+    ));
     let ui = app.global::<LiveAreaDetail>();
+    ui.set_cells(cells.source());
+    ui.set_cell_slots(cells.rows(0));
+    ui.set_cell_spots(cells.spots(0));
+    // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+    let list = cells.clone();
+    ui.on_arrange_cells(move |view, fresh| list.arrange(&view, fresh));
     ui.on_select_tab(|i| select_tab(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_select_tag(|i| select_tag(usize::try_from(i).unwrap_or(usize::MAX)));
     ui.on_toggle_first_frame(toggle_first_frame);
@@ -157,6 +177,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         current: 0,
         first_frame: false,
         scroll_token: 0,
+        cells,
     }));
 }
 
@@ -171,6 +192,7 @@ pub fn open(area_id: i64, parent_id: i64, parent_name: &str) {
         s.children.clear();
         s.current = 0;
         s.first_frame = false;
+        s.cells.clear();
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveAreaDetail>();
             ui.set_title(parent_name.into());
@@ -178,7 +200,6 @@ pub fn open(area_id: i64, parent_id: i64, parent_name: &str) {
             ui.set_tabbed(false);
             ui.set_tabs(ModelRc::default());
             ui.set_current_tab(0);
-            ui.set_cells(ModelRc::default());
             ui.set_menu_open(false);
             ui.set_menu_scroll_y(0.0);
             ui.set_first_frame(false);
@@ -718,30 +739,25 @@ fn open_menu() {
             .filter(|(_, c)| !c.icon_url.is_empty() && s.covers.cached(&c.icon_url).is_none())
             .map(|(i, c)| (i, c.icon_url.to_string()))
             .collect();
-        let model = Rc::new(VecModel::from(cells));
-        let ui = app.global::<LiveAreaDetail>();
-        ui.set_cells(ModelRc::from(model));
-        ui.set_menu_open(true);
+        s.cells.set_vec(cells);
+        app.global::<LiveAreaDetail>().set_menu_open(true);
         let generation = s.generation;
         for (i, url) in pending {
             let covers = s.covers.clone();
-            let window = s.window.clone();
             s.rt.spawn(async move {
                 if let Some(px) = covers.load(&url).await {
                     let _ = slint::invoke_from_event_loop(move || {
-                        if with_state(|s| s.generation) != Some(generation) {
-                            return;
-                        }
-                        let Some(app) = window.upgrade() else {
-                            return;
-                        };
-                        let cells = app.global::<LiveAreaDetail>().get_cells();
-                        if let Some(mut c) = cells.row_data(i)
-                            && c.icon_url.as_str() == url
-                        {
-                            c.icon = Image::from_rgba8(px);
-                            cells.set_row_data(i, c);
-                        }
+                        with_state(|s| {
+                            if s.generation != generation {
+                                return;
+                            }
+                            if let Some(mut c) = s.cells.row_data(i)
+                                && c.icon_url.as_str() == url
+                            {
+                                c.icon = Image::from_rgba8(px);
+                                s.cells.set_row_data(i, c);
+                            }
+                        });
                     });
                 }
             });

@@ -52,14 +52,50 @@ use bili_domain::download::{self as rules, CardKind, PageGroup, SeasonGroup};
 use bili_domain::download_update::{EntryMenuItem, UpdateKind};
 use bili_domain::settings::HostPlatform;
 use bili_store::download::{self as disk, LocalEntry};
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use super::update;
 use crate::covers::Covers;
+use crate::slots::SlotList;
 use crate::{
     AppWindow, CacheCard, Downloading, OfflineCache, OfflineEntries, OfflineSearch, OfflineSeason,
+    SlotExtent,
 };
+
+/// 一份卡片网格（#938）：界面只实例化可见区附近的几张。列数与格高由界面按宽度算好
+/// 报来，这里只是初值；行距、列距随档位变，算进格子自己的尺寸里，这里为 0。
+fn card_list(publish: impl Fn(SlotExtent) + 'static) -> Rc<SlotList<CacheCard>> {
+    let config = virtual_list::Config {
+        sizing: virtual_list::Sizing::Fixed(240.),
+        lanes: 2,
+        spacing: 0.,
+        cross_spacing: 0.,
+        overscan: 300.,
+    };
+    Rc::new(SlotList::new(config, 1, |_: &CacheCard| 0, publish))
+}
+
+/// 建一份卡片网格并接到 `$global` 上（`items` / `slots` / `spots` / `extent` /
+/// `arrange`，五个全局的形状一样，见 offline_cache.slint 的 `CacheGrid`）。
+/// `arrange` 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
+macro_rules! bind_cards {
+    ($app:expr, $global:ty) => {{
+        let weak = $app.as_weak();
+        let list = card_list(move |e| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<$global>().set_extent(e);
+            }
+        });
+        let ui = $app.global::<$global>();
+        ui.set_items(list.source());
+        ui.set_slots(list.rows(0));
+        ui.set_spots(list.spots(0));
+        let l = list.clone();
+        ui.on_arrange(move |view, fresh| l.arrange(&view, fresh));
+        list
+    }};
+}
 
 mod parts;
 
@@ -160,28 +196,28 @@ struct State {
     completed: Vec<LocalEntry>,
     loaded: bool,
     groups: Vec<SeasonGroup>,
-    cards: Rc<VecModel<CacheCard>>,
+    cards: Rc<SlotList<CacheCard>>,
     selecting: bool,
     /// 选中的项（[`group_key`]）。
     selected: HashSet<String>,
     /// 顶上那一格当前画的 cid。
     head_cid: Option<i64>,
     tasks: Vec<TaskView>,
-    task_cards: Rc<VecModel<CacheCard>>,
+    task_cards: Rc<SlotList<CacheCard>>,
     task_selecting: bool,
     task_selected: HashSet<i64>,
     /// 搜索结果（条目目录），保持列表顺序。
     results: Vec<PathBuf>,
-    search_cards: Rc<VecModel<CacheCard>>,
+    search_cards: Rc<SlotList<CacheCard>>,
     search_selecting: bool,
     search_selected: HashSet<PathBuf>,
     pending: Option<Pending>,
     options: Option<Options>,
     /// 合集分 P 页、条目页（#651）。
     season: Option<parts::SeasonView>,
-    season_cards: Rc<VecModel<CacheCard>>,
+    season_cards: Rc<SlotList<CacheCard>>,
     entries: Option<parts::EntriesView>,
-    entry_cards: Rc<VecModel<CacheCard>>,
+    entry_cards: Rc<SlotList<CacheCard>>,
     /// 开着加载框的那次批量更新。
     busy: Option<parts::Busy>,
     /// 每份卡片（[`Which`]）重建一次加一，丢掉旧的封面。
@@ -216,12 +252,11 @@ fn desktop() -> bool {
 }
 
 pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
-    let cards = Rc::new(VecModel::default());
-    let task_cards = Rc::new(VecModel::default());
-    let search_cards = Rc::new(VecModel::default());
+    let cards = bind_cards!(app, OfflineCache);
+    let task_cards = bind_cards!(app, Downloading);
+    let search_cards = bind_cards!(app, OfflineSearch);
 
     let ui = app.global::<OfflineCache>();
-    ui.set_items(ModelRc::from(cards.clone()));
     ui.set_desktop(desktop());
     ui.on_open(open);
     ui.on_search(|| {
@@ -265,7 +300,6 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
     ui.on_options_cancel(close_options);
 
     let ui = app.global::<Downloading>();
-    ui.set_items(ModelRc::from(task_cards.clone()));
     ui.on_toggle_select(|| {
         with_state(|s| {
             s.task_selecting = !s.task_selecting;
@@ -306,7 +340,6 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>) {
     ui.on_options_cancel(close_options);
 
     let ui = app.global::<OfflineSearch>();
-    ui.set_items(ModelRc::from(search_cards.clone()));
     ui.on_submit(submit_search);
     ui.on_toggle_select(|| {
         // 基线：搜出结果之前点「多选」不响应。

@@ -20,6 +20,8 @@ import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ChipRow, IconToggle } from "live_page.slint";
 import { ScrollView } from "std-widgets.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 「显示菜单」宫格里的一格。
 export struct LiveAreaCell {
@@ -39,7 +41,11 @@ export global LiveAreaDetail {
     in property <bool> tabbed;
     in property <[string]> tabs;
     in property <int> current-tab;
+    // 菜单宫格：全部的（界面只用条数）与摆出来的槽位（#938）。
     in property <[LiveAreaCell]> cells;
+    in property <[LiveAreaCell]> cell-slots;
+    in property <[SlotSpot]> cell-spots;
+    in property <SlotExtent> cell-extent;
     in-out property <bool> menu-open;
     in-out property <length> menu-scroll-y;
     in property <bool> first-frame;
@@ -60,6 +66,7 @@ export global LiveAreaDetail {
     callback select-tag(int);
     callback toggle-first-frame();
     callback open-menu();
+    callback arrange-cells(SlotView, bool) -> length;
     callback pick-cell(int);
     callback search();
     callback tap-card(int);
@@ -260,14 +267,32 @@ export component LiveAreaDetailPage inherits Rectangle {
                 // 上 12、下 100（基线 padding）。
                 content-height: 12px + max(0, rows * 90px - 10px) + 100px;
                 content-width: self.visible-width;
-                for item[i] in LiveAreaDetail.cells: AreaCell {
-                    x: mod(i, grid.cols) * (grid.cell-w + 10px);
-                    y: 12px + floor(i / grid.cols) * 90px;
-                    width: grid.cell-w;
-                    height: 80px;
-                    item: item;
-                    clicked => {
-                        LiveAreaDetail.pick-cell(i);
+                // 只摆可见区附近的几格（#938）；格距 10 固定，在 Rust 的排法里。
+                SlotArea {
+                    x: 0;
+                    y: 12px;
+                    width: grid.visible-width;
+                    viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.visible-width, grid.visible-height);
+                    extent: LiveAreaDetail.cell-extent;
+                    lanes: grid.cols;
+                    fixed-size: 80px;
+                    arrange(view, fresh) => {
+                        return LiveAreaDetail.arrange-cells(view, fresh);
+                    }
+                    moved(distance) => {
+                        grid.content-y -= distance;
+                    }
+                    for item[i] in LiveAreaDetail.cell-slots: AreaCell {
+                        property <SlotSpot> spot: LiveAreaDetail.cell-spots[i];
+                        x: spot.cross;
+                        y: spot.main;
+                        width: spot.cross-size;
+                        height: 80px;
+                        visible: spot.index >= 0;
+                        item: item;
+                        clicked => {
+                            LiveAreaDetail.pick-cell(spot.index);
+                        }
                     }
                 }
             }

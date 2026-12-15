@@ -46,6 +46,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use super::{toast, window, with_state, write_context};
 use crate::session::api;
+use crate::slots::SlotList;
 use crate::{AppWindow, LiveEmoteCell, LiveEmotePack, LiveSend};
 
 /// 松开后多久上报点赞（基线 `Timer(const Duration(milliseconds: 800), onLike)`）。
@@ -54,6 +55,12 @@ const LIKE_DELAY: Duration = Duration::from_millis(800);
 /// 表情弹幕的 `dm_type` 与 `emoticonOptions`（基线写死的值，原样照抄）。
 const EMOTICON_DM_TYPE: i64 = 1;
 const EMOTICON_OPTIONS: &str = "[object Object]";
+
+/// 表情格的行距与列距，同 `live_send.slint` 的 `EmoteGrid` 算列数用的 8。
+const EMOTE_GAP: f32 = 8.;
+
+/// 表情格可见区上下各多摆多远，逻辑像素：约两行。
+const EMOTE_OVERSCAN: f32 = 100.;
 
 /// 普通表情包（插文字）的 `pkg_type`。
 const PKG_TEXT: i64 = 3;
@@ -85,6 +92,10 @@ struct SendState {
     /// 每个包的格子模型（图回来后就地换上）。
     cells: Vec<Rc<VecModel<LiveEmoteCell>>>,
     packs: Option<Rc<VecModel<LiveEmotePack>>>,
+    /// 当前这一包的表情格，只摆可见区附近的几格（#938）。换包时整包换进来。
+    grid: Option<Rc<SlotList<LiveEmoteCell>>>,
+    /// `grid` 里装的是第几包。
+    grid_pack: Option<usize>,
     images: HashMap<String, Image>,
     pending: HashSet<String>,
     like_count: i32,
@@ -103,7 +114,34 @@ pub(super) fn install(app: &AppWindow) {
     let g = app.global::<LiveSend>();
     let packs = Rc::new(VecModel::<LiveEmotePack>::default());
     g.set_packs(ModelRc::from(packs.clone()));
-    with_send(|s| s.packs = Some(packs));
+    // 格高随包变（按包里第一个表情的宽高），由界面经 `fixed-size` 报来，这里的 40
+    // 只是报来之前的占位。
+    let weak = app.as_weak();
+    let grid = Rc::new(SlotList::new(
+        virtual_list::Config {
+            sizing: virtual_list::Sizing::Fixed(40.),
+            lanes: 1,
+            spacing: EMOTE_GAP,
+            cross_spacing: EMOTE_GAP,
+            overscan: EMOTE_OVERSCAN,
+        },
+        1,
+        |_: &LiveEmoteCell| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                app.global::<LiveSend>().set_emote_extent(extent);
+            }
+        },
+    ));
+    g.set_emote_slots(grid.rows(0));
+    g.set_emote_spots(grid.spots(0));
+    // 不经 `with_send`：界面建槽位的途中就会调到。
+    let arrange = grid.clone();
+    g.on_emote_arrange(move |view, fresh| arrange.arrange(&view, fresh));
+    with_send(|s| {
+        s.packs = Some(packs);
+        s.grid = Some(grid);
+    });
     g.on_open_panel(open);
     g.on_close(close);
     g.on_edited(|text| update_can_send(&text));
@@ -111,11 +149,7 @@ pub(super) fn install(app: &AppWindow) {
     g.on_clear(clear);
     g.on_remove_at(remove_at);
     g.on_emote_toggle(emote_toggle);
-    g.on_emote_select(|i| {
-        if let Some(app) = window() {
-            app.global::<LiveSend>().set_pack(i);
-        }
-    });
+    g.on_emote_select(select_pack);
     g.on_emote_pick(|p, i| {
         emote_pick(
             usize::try_from(p).unwrap_or(usize::MAX),
@@ -234,6 +268,10 @@ pub(super) fn reset() {
         if let Some(p) = &s.packs {
             p.clear();
         }
+        if let Some(grid) = &s.grid {
+            grid.clear();
+        }
+        s.grid_pack = None;
         s.like_count = 0;
         s.like_timer = None;
     });
@@ -503,10 +541,26 @@ fn on_emotes(generation: u64, result: Result<Vec<LiveEmotePackage>, DomainError>
         }
         s.packages = list;
     });
-    g.set_pack(0);
+    select_pack(0);
     g.set_emote_phase(1);
     for url in to_load {
         load_image(url);
+    }
+}
+
+/// 换到第 `pack` 包：界面的 `pack` 与表情格一起换。
+fn select_pack(pack: i32) {
+    let Some(app) = window() else { return };
+    app.global::<LiveSend>().set_pack(pack);
+    let picked = with_send(|s| {
+        let p = usize::try_from(pack).ok().filter(|p| *p < s.cells.len());
+        s.grid_pack = p;
+        let cells = p.map(|p| s.cells[p].iter().collect::<Vec<_>>());
+        Some((s.grid.clone()?, cells))
+    })
+    .flatten();
+    if let Some((grid, cells)) = picked {
+        grid.set_vec(cells.unwrap_or_default());
     }
 }
 
@@ -547,13 +601,17 @@ fn paint(s: &SendState, url: &str, image: &Image) {
             }
         }
     }
-    for cells in &s.cells {
+    for (p, cells) in s.cells.iter().enumerate() {
+        let grid = s.grid.as_ref().filter(|_| s.grid_pack == Some(p));
         for i in 0..cells.row_count() {
             if let Some(mut c) = cells.row_data(i)
                 && c.url == url
             {
                 c.image = image.clone();
-                cells.set_row_data(i, c);
+                cells.set_row_data(i, c.clone());
+                if let Some(grid) = grid {
+                    grid.set_row_data(i, c);
+                }
             }
         }
     }
@@ -713,7 +771,7 @@ pub(super) fn debug_run(app: &AppWindow, action: &str) -> bool {
         .strip_prefix("live-emote-pack=")
         .and_then(|n| n.parse().ok())
     {
-        g.set_pack(n);
+        select_pack(n);
     } else if let Some((p, i)) = action
         .strip_prefix("live-emote-pick=")
         .and_then(|v| v.split_once(','))

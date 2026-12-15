@@ -29,7 +29,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::im::{ImMessage, msg_type};
 use bili_domain::im_chat::{self as rules, ChatAction};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use tokio::task::AbortHandle;
 
 use super::{toast, window, with_state};

@@ -5,16 +5,21 @@
 //! `init_no_event_loop()` 不会互相冲突。
 
 mod bottom_sheet;
+mod chat_slots;
 mod dyn_slots;
 mod dyn_up_slots;
+mod emote_slots;
 mod hero_banner;
 mod home_refresh;
+mod live_slots;
 mod login_panel;
 mod messages;
+mod msg_slots;
 mod player_menu;
 mod reply_compose;
 mod reply_text;
 mod search_page;
+mod session_slots;
 mod slot_axes;
 mod slots;
 mod space_slots;

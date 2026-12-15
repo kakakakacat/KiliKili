@@ -16,6 +16,7 @@ import { MenuRow, ConfirmLayer } from "history_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView, Button } from "std-widgets.slint";
 import { FadeIn, PopIn } from "pop_in.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
 // 列表里的一条会话（基线 `WhisperSessionItem`）。
 export struct SessionCard {
@@ -72,6 +73,16 @@ export global Whisper {
     in property <[int]> feed-unread: [0, 0, 0, 0];
 
     // ---- 列表 0：主列表；列表 1：二级会话列表。
+    // `items` / `sec-items` 是全部会话，界面只用长度；摆出来的是 `slots` / `sec-slots`
+    // 这几个槽位（#938，见 virtual_list.slint）。行高一样，不用量。
+    in property <[SessionCard]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
+    in property <[SessionCard]> sec-slots;
+    in property <[SlotSpot]> sec-spots;
+    in property <SlotExtent> sec-slot-extent;
+    // （列表, 可见区, 是否刚建出来）→ 滚动修正量。
+    callback arrange(int, SlotView, bool) -> length;
     in property <[SessionCard]> items;
     in property <FeedPhase> phase: FeedPhase.loading;
     in property <string> error;
@@ -448,8 +459,11 @@ component FeedEntries inherits MessageSurface {
 
 // 会话列表：骨架、错误 / 空态、到底加载、页脚。`top-pad` 是列表上方留给
 // 页面自己摆的头部（主列表的四个入口）。
-component SessionList inherits PullToRefresh {
+// 导出给 `qa/session_slots.rs` 直接摆。
+export component SessionList inherits PullToRefresh {
     in property <bool> page-active;
+    // 滚动位置，测试读写用。
+    in-out property <length> scroll-y <=> sv.content-y;
     at-top: sv.content-y >= -0.5px;
     refreshing: phase == FeedPhase.loading;
     refresh => { Whisper.refresh(list); }
@@ -548,24 +562,41 @@ component SessionList inherits PullToRefresh {
                 Whisper.retry(list);
             }
         }
-        for item[i] in (show-list ? items : []): SessionRow {
-            media-viewport: MediaAnimation.clip-area(root.page-active, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+        // 只摆可见区附近的几行（#938）。行会换上别的会话接着用，回调一律用 `spot.index`。
+        if show-list: slots := SlotArea {
             x: 0;
-            y: top-pad + i * cell-h;
+            y: root.top-pad;
             width: root.width;
-            height: cell-h;
-            item: item;
-            clicked => {
-                // 正在编辑的会话再次被选中时不能重开，否则会清空输入框。
-                if item.peer == "" || item.peer != Whisper.selected-peer {
-                    Whisper.clicked(list, i);
+            viewport: MediaAnimation.clip-area(root.page-active, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+            extent: root.list == 0 ? Whisper.slot-extent : Whisper.sec-slot-extent;
+            fixed-size: root.cell-h;
+            arrange(view, fresh) => {
+                return Whisper.arrange(root.list, view, fresh);
+            }
+            moved(distance) => {
+                sv.content-y -= distance;
+            }
+            for item[i] in (root.list == 0 ? Whisper.slots : Whisper.sec-slots): SessionRow {
+                property <SlotSpot> spot: root.list == 0 ? Whisper.spots[i] : Whisper.sec-spots[i];
+                media-viewport: slots.viewport;
+                x: 0;
+                y: spot.main;
+                width: slots.width;
+                height: root.cell-h;
+                visible: spot.index >= 0;
+                item: item;
+                clicked => {
+                    // 正在编辑的会话再次被选中时不能重开，否则会清空输入框。
+                    if item.peer == "" || item.peer != Whisper.selected-peer {
+                        Whisper.clicked(root.list, spot.index);
+                    }
                 }
-            }
-            face-clicked => {
-                Whisper.face-clicked(list, i);
-            }
-            long-pressed => {
-                Whisper.long-pressed(list, i);
+                face-clicked => {
+                    Whisper.face-clicked(root.list, spot.index);
+                }
+                long-pressed => {
+                    Whisper.long-pressed(root.list, spot.index);
+                }
             }
         }
 

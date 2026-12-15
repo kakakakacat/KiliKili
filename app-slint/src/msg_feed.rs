@@ -34,13 +34,14 @@ use bili_core::{display_format, image_url};
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::link_route::LinkContext;
 use bili_domain::msg::{AtFeedItem, FeedCursor, FeedUnreadSnapshot, ReplyFeedItem};
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
+use slint::{ComponentHandle, Image, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::Covers;
 use crate::reply_text::{self, Span};
 use crate::retry::LoadError;
 use crate::session::Session;
+use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, MsgFeed, MsgFeedRow};
 
 /// 回复我的的页号（`app.slint` 的 `page`）。
@@ -55,6 +56,12 @@ const DEL_TP: [i64; 2] = [1, 2];
 
 /// 标题昵称片段的占位链接（只为染主色，点了等于点整行）。
 const NAME_LINK: &str = "name";
+
+/// 没量过的一条先按多高占位，逻辑像素（标题、一两行正文、时间）。
+const ROW_ESTIMATE: f32 = 110.0;
+
+/// 可见区上下各多摆多远，逻辑像素：约两三条，滚进来之前先量好高度。
+const ROW_OVERSCAN: f32 = 300.0;
 
 // ------------------------------------------------------------------ 状态
 
@@ -132,7 +139,7 @@ struct Page {
 
 struct List {
     items: Vec<Entry>,
-    rows: Rc<VecModel<MsgFeedRow>>,
+    rows: Rc<SlotList<MsgFeedRow>>,
     cursor: Option<i64>,
     cursor_time: Option<i64>,
     end: bool,
@@ -147,10 +154,10 @@ struct List {
 }
 
 impl List {
-    fn new() -> Self {
+    fn new(rows: Rc<SlotList<MsgFeedRow>>) -> Self {
         Self {
             items: Vec::new(),
-            rows: Rc::new(VecModel::default()),
+            rows,
             cursor: None,
             cursor_time: None,
             end: false,
@@ -169,12 +176,10 @@ impl List {
     fn reset(&mut self) {
         let generation = self.generation + 1;
         let scroll_token = self.scroll_token.wrapping_add(1);
-        let rows = self.rows.clone();
-        *self = Self::new();
+        *self = Self::new(self.rows.clone());
         self.generation = generation;
         self.scroll_token = scroll_token;
-        rows.set_vec(Vec::new());
-        self.rows = rows;
+        self.rows.clear();
     }
 }
 
@@ -218,19 +223,55 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_settings(|l| settings(list_index(l)));
     ui.on_confirm_accept(confirm_accept);
     ui.on_confirm_cancel(confirm_cancel);
+    let lists = [
+        slot_list(app, |ui, extent| ui.set_reply_slot_extent(extent)),
+        slot_list(app, |ui, extent| ui.set_at_slot_extent(extent)),
+    ];
+    ui.set_reply_slots(lists[0].rows(0));
+    ui.set_reply_spots(lists[0].spots(0));
+    ui.set_at_slots(lists[1].rows(0));
+    ui.set_at_spots(lists[1].spots(0));
+    // 这两个不经 `with_state`：界面建槽位的途中就会调到，不能要求 STATE 没被借着。
+    let pick = {
+        let lists = lists.clone();
+        move |l: i32| lists[list_index(l)].clone()
+    };
+    ui.on_arrange({
+        let pick = pick.clone();
+        move |l, view, fresh| pick(l).arrange(&view, fresh)
+    });
+    ui.on_sized(move |l, sized, fresh| pick(l).sized(&sized, fresh));
 
     let state = State {
         window: app.as_weak(),
         rt,
         session,
         covers,
-        lists: [List::new(), List::new()],
+        lists: lists.map(List::new),
         confirm: None,
     };
     for l in 0..2 {
         publish(&state, l);
     }
     STATE.with_borrow_mut(|s| *s = Some(state));
+}
+
+/// 一列消息的数据与槽位（#938）。只有一种条目：被回复的内容、配图是可选部分。
+fn slot_list(
+    app: &AppWindow,
+    publish: fn(&MsgFeed, crate::SlotExtent),
+) -> Rc<SlotList<MsgFeedRow>> {
+    let weak = app.as_weak();
+    Rc::new(SlotList::new(
+        virtual_list::Config::measured(ROW_ESTIMATE, ROW_OVERSCAN),
+        1,
+        |_| 0,
+        move |extent| {
+            if let Some(app) = weak.upgrade() {
+                publish(&app.global::<MsgFeed>(), extent);
+            }
+        },
+    ))
 }
 
 fn list_index(l: i32) -> usize {
@@ -403,14 +444,16 @@ fn loaded(
                 list.unread.add(&ids, &times, page.last_view_at, false);
                 if fresh {
                     list.items.clear();
-                    list.rows.set_vec(Vec::new());
+                    list.rows.clear();
                 }
                 let from = list.items.len();
                 list.items.extend(page.items);
                 let (now, off) = clock();
-                for e in &list.items[from..] {
-                    list.rows.push(row(l, e, &list.unread, now, off));
-                }
+                list.rows.extend(
+                    list.items[from..]
+                        .iter()
+                        .map(|e| row(l, e, &list.unread, now, off)),
+                );
                 list.phase = FeedPhase::Ready;
                 list.error.clear();
                 list.footer = if list.end {
@@ -547,7 +590,7 @@ fn publish(s: &State, l: usize) {
     };
     let ui = app.global::<MsgFeed>();
     let list = &s.lists[l];
-    let rows = ModelRc::from(list.rows.clone());
+    let rows = list.rows.source();
     if l == 0 {
         ui.set_reply_items(rows);
         ui.set_reply_phase(list.phase);

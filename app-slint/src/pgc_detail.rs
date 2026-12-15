@@ -330,6 +330,8 @@ fn show(detail: &Arc<PgcSeasonDetail>, ep_id: Option<i64>, start_ms: Option<u64>
         load_image(&url, |app, img| app.global::<PgcDetail>().set_cover(img));
     }
     query_follow(season_id);
+    // 换了一季：开着的缓存面板关掉（番剧按负的季 id 记，见 `download::panel`）。
+    crate::download::panel::bind(-season_id);
     play(pos, start_ms);
 }
 
@@ -842,6 +844,20 @@ fn follow_write(pick: Option<i64>) {
             Err(e) => toast(e.detail()),
         });
     });
+}
+
+/// 缓存面板要的（#918，基线 `onDownload` 的 PGC 分支）：这一季的详情与正在播的
+/// cid。不在番剧模式或还没摆出来时为 `None`。
+pub fn download_target() -> Option<(Arc<PgcSeasonDetail>, i64)> {
+    with_state(|s| {
+        if !s.active {
+            return None;
+        }
+        let c = s.current.as_ref()?;
+        let cid = pgc_play::episode_at(&c.detail, c.pos).and_then(|e| e.cid)?;
+        Some((c.detail.clone(), cid))
+    })
+    .flatten()
 }
 
 /// 分享要的（#905，基线 PGC `actionShareVideo`）。

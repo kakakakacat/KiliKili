@@ -14,7 +14,9 @@
 //! - **缓存全部**：确认后按列表顺序建，多 P 的那一集展开成各 P。
 //! - **缓存字幕/分段**：设置项 `cachePlayInfo`（默认开），改完同步给引擎。
 //! - **查看缓存**：进离线缓存页（#650）。
-//! - 番剧 / 课程：Slint 还没有番剧详情页，这一支随番剧详情页再接。
+//! - 番剧 / 课程（#918）：番剧详情播放页的「缓存」列正片各集（基线
+//!   `pgcIntroCtr.mainEpisodes`），定位正在播的那一集，建任务走
+//!   `pgc_entry`，取流定档位按 PGC / 课程（`Engine::panel_options` 的 `ep`）。
 //! - 蜂窝网络提示：基线只在移动端显示，桌面不显示；移动端随 #448。
 //!
 //! 调试：`KK_NAV=…:download-panel`（打开）、`download-panel-tap=n`（点第 n
@@ -26,10 +28,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bili_api::download::engine::PanelEp;
 use bili_api::download::panel::{self as rules, BadgeTone, PanelRow, RowKey, Skip};
-use bili_api::download::{QualityChoice, UgcSeed, ugc_entry};
+use bili_api::download::{QualityChoice, pgc_entry, ugc_entry};
 use bili_core::image_url;
 use bili_core::quality::DownloadOptions;
+use bili_domain::pgc::PgcSeasonDetail;
 use bili_domain::video::VideoDetail;
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -42,6 +46,20 @@ const ITEM_H: f32 = 110.0;
 const ITEM_GAP: f32 = 2.0;
 const PART_H: f32 = 44.0;
 
+/// 面板列的是哪一种详情。
+#[derive(Clone)]
+enum Source {
+    Ugc(Arc<VideoDetail>),
+    /// 番剧 / 课程（#918）。
+    Pgc(Arc<PgcSeasonDetail>),
+}
+
+/// 建任务的种子：稿件或番剧。
+enum Seed {
+    Ugc(bili_api::download::UgcSeed),
+    Pgc(bili_api::download::PgcSeed),
+}
+
 struct State {
     window: Weak<AppWindow>,
     rt: Handle,
@@ -50,7 +68,7 @@ struct State {
     shown: bool,
     /// 面板开着的那条稿件；详情页换了稿件就关面板。
     aid: i64,
-    detail: Option<Arc<VideoDetail>>,
+    detail: Option<Source>,
     rows: Vec<PanelRow>,
     current: Option<usize>,
     playing_cid: i64,
@@ -156,11 +174,49 @@ fn open() {
 }
 
 fn show() {
-    let Some((detail, target, playing)) = crate::detail::download_target() else {
-        return;
-    };
     let offset = i64::from(chrono::Local::now().offset().local_minus_utc());
-    let list = rules::rows(&detail, target, offset);
+    let (source, list, playing, key, probe) = if crate::pgc_detail::active() {
+        let Some((detail, playing)) = crate::pgc_detail::download_target() else {
+            return;
+        };
+        let list = rules::pgc_rows(&detail, Some(playing), offset);
+        // 取流定档位用正在播的那一集，不在正片里时用第一集。
+        let ep = list
+            .current
+            .and_then(|i| detail.episodes.get(i))
+            .or_else(|| detail.episodes.first());
+        let probe = ep.and_then(|e| {
+            let avid = e.aid?;
+            let bvid = e
+                .bvid
+                .clone()
+                .or_else(|| bili_protocol::bvid::av_to_bv(avid))?;
+            Some((
+                avid,
+                bvid,
+                e.cid?,
+                Some(PanelEp {
+                    ep_id: e.id.or(e.ep_id)?,
+                    season_id: detail.season_id?,
+                    from: e.from.clone().unwrap_or_else(|| "bangumi".to_owned()),
+                }),
+            ))
+        });
+        // 换季才关面板：番剧按负的季 id 记（与稿件 aid 分开）。
+        let key = -detail.season_id.unwrap_or(0);
+        (Source::Pgc(detail), list, playing, key, probe)
+    } else {
+        let Some((detail, target, playing)) = crate::detail::download_target() else {
+            return;
+        };
+        let list = rules::rows(&detail, target, offset);
+        let probe = match (detail.aid, detail.bvid.clone()) {
+            (Some(avid), Some(bvid)) => Some((avid, bvid, playing, None)),
+            _ => None,
+        };
+        let key = detail.aid.unwrap_or(0);
+        (Source::Ugc(detail), list, playing, key, probe)
+    };
     // 基线：没有可缓存的分 P / 单集就不弹。
     if list.rows.is_empty() {
         return;
@@ -168,13 +224,12 @@ fn show() {
     let fetch = with_state(|s| {
         s.generation += 1;
         s.shown = true;
-        let aid = detail.aid.unwrap_or(0);
-        let new_list = s.aid != aid;
-        s.aid = aid;
+        let new_list = s.aid != key;
+        s.aid = key;
         s.rows = list.rows;
         s.current = list.current;
         s.playing_cid = playing;
-        s.detail = Some(detail.clone());
+        s.detail = Some(source);
         s.options = None;
         s.video = None;
         s.audio = None;
@@ -207,13 +262,13 @@ fn show() {
         return;
     };
     // 取流定档位：当前在播的那一 P（批量时其余各 P 取流后再降级，#644）。
-    let (Some(avid), Some(bvid)) = (detail.aid, detail.bvid.clone()) else {
+    let Some((avid, bvid, cid, ep)) = probe else {
         options_ready(generation, engine.fallback_options());
         return;
     };
     super::refresh_config();
     rt.spawn(async move {
-        let options = match engine.panel_options(avid, bvid, playing).await {
+        let options = match engine.panel_options(avid, bvid, cid, ep).await {
             Ok(o) => o,
             Err(e) => {
                 eprintln!("[download] 缓存面板取流失败，退回偏好上限：{e}");
@@ -327,12 +382,16 @@ fn choice(s: &State) -> QualityChoice {
 }
 
 /// 建一个任务；返回是否入队。失败提示错误（基线 `showToast(e.toString())`）。
-fn add(seed: UgcSeed, choice: QualityChoice) -> bool {
+fn add(seed: Seed, choice: QualityChoice) -> bool {
     let (Some(root), Some(engine)) = (super::root(), super::engine()) else {
         toast("这个平台还没有下载目录");
         return false;
     };
-    let entry = ugc_entry(seed, choice, chrono::Local::now().timestamp_millis());
+    let now = chrono::Local::now().timestamp_millis();
+    let entry = match seed {
+        Seed::Ugc(seed) => ugc_entry(seed, choice, now),
+        Seed::Pgc(seed) => pgc_entry(seed, choice, now),
+    };
     match engine.add(&root.path, entry) {
         Ok(_) => true,
         Err(e) => {
@@ -363,7 +422,14 @@ fn tap(i: usize) {
         return;
     };
     super::refresh_config();
-    match rules::seed_for(&detail, key, |cid| engine.contains(cid)) {
+    let seed = match (&detail, key) {
+        (Source::Ugc(d), key) => rules::seed_for(d, key, |cid| engine.contains(cid)).map(Seed::Ugc),
+        (Source::Pgc(d), RowKey::Item(i)) => {
+            rules::pgc_seed_for(d, i, |cid| engine.contains(cid)).map(Seed::Pgc)
+        }
+        (Source::Pgc(_), RowKey::Part { .. }) => Err(Skip::NoCid),
+    };
+    match seed {
         Ok(seed) => {
             if add(seed, choice) {
                 refresh_marks();
@@ -386,7 +452,16 @@ fn download_all() {
         return;
     };
     super::refresh_config();
-    let (seeds, skipped) = rules::seeds_for_all(&detail, |cid| engine.contains(cid));
+    let (seeds, skipped): (Vec<Seed>, Vec<Skip>) = match &detail {
+        Source::Ugc(d) => {
+            let (seeds, skipped) = rules::seeds_for_all(d, |cid| engine.contains(cid));
+            (seeds.into_iter().map(Seed::Ugc).collect(), skipped)
+        }
+        Source::Pgc(d) => {
+            let (seeds, skipped) = rules::pgc_seeds_for_all(d, |cid| engine.contains(cid));
+            (seeds.into_iter().map(Seed::Pgc).collect(), skipped)
+        }
+    };
     for skip in &skipped {
         if matches!(skip, Skip::Missing(_)) {
             skip_toast(skip);

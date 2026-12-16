@@ -605,6 +605,8 @@ pub struct ListView {
     pub title: String,
     pub items: Vec<(Option<i64>, String)>,
     pub rows: Vec<PlayAllRow>,
+    /// 各条封面候选（#969，选集面板带封面），与 `rows` 同序。
+    pub covers: Vec<Vec<String>>,
     pub current: usize,
 }
 
@@ -624,6 +626,11 @@ pub fn list_view(bvid: &str) -> Option<ListView> {
                 .map(|i| (i.first_page_cid, i.bvid.clone().unwrap_or_default()))
                 .collect(),
             rows: s.items.iter().map(row).collect(),
+            covers: s
+                .items
+                .iter()
+                .map(|i| bili_core::strip_cover::single_candidate(i.cover.as_deref()))
+                .collect(),
             current,
         })
     })

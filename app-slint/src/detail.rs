@@ -824,6 +824,26 @@ fn set_part_cover(model: &SlotList<PartRow>, row: usize, key: &str, px: &crate::
     }
 }
 
+/// 选集面板（#969）取一张封面：候选依次试，先看缓存（命中时当场回调），
+/// 取到后在 UI 线程上回调 `done`；全都取不到就不回调。
+pub fn fetch_cover(urls: Vec<String>, done: impl FnOnce(crate::covers::Pixels) + Send + 'static) {
+    let Some((covers, rt)) = with_state(|s| (s.covers.clone(), s.rt.clone())) else {
+        return;
+    };
+    if let Some(px) = urls.iter().find_map(|u| covers.cached(u)) {
+        done(px);
+        return;
+    }
+    rt.spawn(async move {
+        for url in &urls {
+            if let Some(px) = covers.load(url).await {
+                let _ = slint::invoke_from_event_loop(move || done(px));
+                return;
+            }
+        }
+    });
+}
+
 /// [`State::shot_covers`] 的条数上限。
 const SHOT_CACHE: usize = 300;
 
@@ -1595,6 +1615,9 @@ pub struct EpisodeContext {
     pub season: Option<Vec<(Option<i64>, String)>>,
     /// 选集面板（#400）要的：分 P 与合集各条的 `(标题, 时长)`、当前下标、合集名。
     pub part_rows: Vec<(String, String)>,
+    /// 分 P、合集各条的封面候选（#969，选集面板也带封面；与 `*_rows` 同序）。
+    pub part_covers: Vec<Vec<String>>,
+    pub season_covers: Vec<Vec<String>>,
     pub current_part: usize,
     pub season_rows: Vec<(String, String)>,
     pub season_current: Option<usize>,
@@ -1633,6 +1656,8 @@ pub fn episode_context() -> Option<EpisodeContext> {
                 .iter()
                 .map(|p| (p.title.clone(), p.duration.clone()))
                 .collect(),
+            part_covers: d.parts.iter().map(|p| p.covers.clone()).collect(),
+            season_covers: d.season.iter().map(|p| p.covers.clone()).collect(),
             current_part: part,
             season_rows: d
                 .season

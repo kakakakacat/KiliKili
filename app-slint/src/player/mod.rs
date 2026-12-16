@@ -2150,12 +2150,28 @@ pub fn reset_brightness() {
 /// 系统音量在别处变了（音量键、控制中心），0..1：只刷新音量条，不再写回。
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn system_volume_changed(volume: f32) {
+    // 竖滑调音量时自己写的值会被系统取整后回调回来，这期间不收（#969，见
+    // `gesture::Pan::volume`）；松手后 `resync_system_volume` 对一次。
+    if gesture::volume_pan_active() {
+        return;
+    }
     with_core(|c| {
         c.volume = (volume * 100.0).clamp(0.0, 100.0);
         if let Some(app) = ui(c) {
             app.global::<Player>().set_volume(c.volume);
         }
     });
+}
+
+/// 竖滑调完音量：按系统实际的音量（已按档位取整）刷新一次。桌面调的是 mpv，
+/// 不取整，不用对。
+fn resync_system_volume() {
+    if !SYSTEM_VOLUME {
+        return;
+    }
+    if let Some(v) = read_system_volume() {
+        system_volume_changed(v);
+    }
 }
 
 fn set_volume(volume: f32, update_ui: bool) {

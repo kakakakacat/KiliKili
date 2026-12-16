@@ -69,7 +69,11 @@ New versions install over the old one.
 Then trust the developer under Settings → General → VPN & Device Management, and turn on
 Settings → Privacy & Security → Developer Mode. Apps signed with a free Apple ID expire after 7 days; re-sign with the same tool.
 
-**macOS** — open `KiliKili_macos_<version>.dmg` and drag KiliKili into Applications. If the first launch says the developer
+**macOS** — pick the package for your chip: `KiliKili_mac_<version>_arm64.dmg` for Apple silicon (M1, M2, …),
+`KiliKili_mac_<version>_x86_64.dmg` for Intel. Not sure which you have? Open the Apple menu → About This Mac: a
+"Chip" line reading Apple M… means Apple silicon, a "Processor" line reading Intel means Intel. The Intel package also
+runs on Apple silicon through Rosetta, but slower; the Apple silicon package will not open on an Intel Mac.
+Open the dmg and drag KiliKili into Applications. If the first launch says the developer
 cannot be verified, click "Open Anyway" in System Settings → Privacy & Security; if it says the app is damaged, run:
 
 ```sh

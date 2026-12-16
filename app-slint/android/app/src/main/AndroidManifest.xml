@@ -8,7 +8,7 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/AppTheme">
         <!-- 界面全在 Rust（Slint 的 android-activity 后端）里；配置变化交给它自己
              重排，不让系统重建 Activity。 -->
         <activity
@@ -52,6 +52,7 @@
         <!-- 极验（#410）：NativeActivity 独占 Surface，网页放在独立 Activity。 -->
         <activity
             android:name=".WryActivity"
+            android:theme="@android:style/Theme.Material.NoActionBar"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode" />
         <!-- 分享图片（#448），路径见 res/xml/file_paths.xml。 -->

@@ -6,7 +6,8 @@
 // （`bili_domain::dyn_attach`，宿主 src/dyn_feed.rs / src/dyn_vote.rs），这里只摆。
 // 组件只往外抛回调，由 dyn_page.slint 接到 `DynFeed`。
 import { Theme } from "theme.slint";
-import { ScrollView, CheckBox, Spinner } from "std-widgets.slint";
+import { ScrollView, CheckBox } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { FadeIn } from "pop_in.slint";
 
 // 商品附加卡里的一件（基线 `ADDITIONAL_TYPE_GOODS` 的 items）。
@@ -696,10 +697,9 @@ export component VoteOverlay inherits FadeIn {
         clip: true;
         TouchArea { }
 
-        if DynVote.loading: Spinner {
+        if DynVote.loading: CatLoading {
             width: 32px;
             height: 32px;
-            indeterminate: true;
         }
         if !DynVote.loading && DynVote.error != "": Text {
             text: DynVote.error;

@@ -3,7 +3,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 「最近登录时间 地点」、本机标记）与 `LogPage`（标题、带竖线的三列表格、
 // 表头底色、最宽 680）。数据与表头、列宽都由 Rust（src/user_logs.rs）写入，
 // 这里只摆放。
-import { ScrollView, Button, Spinner } from "std-widgets.slint";
+import { ScrollView, Button } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { SubPageBar } from "popular_page.slint";
@@ -59,10 +60,9 @@ component StateBlock inherits Rectangle {
     in property <FeedPhase> phase;
     in property <string> error;
     callback retry();
-    if phase == FeedPhase.loading: Spinner {
+    if phase == FeedPhase.loading: CatLoading {
         width: 32px;
         height: 32px;
-        indeterminate: true;
     }
     if phase != FeedPhase.loading: VerticalLayout {
         alignment: center;

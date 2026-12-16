@@ -19,7 +19,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // - 时间表成功但一天都没有时整块收起；基线那边外层是固定高度的
 //   SizedBox，会留下一块空白。
 
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Design, Motion } from "design.slint";
 import { CapsuleChip, GlassState, SectionHeader } from "glass_chips.slint";
 import { Theme } from "theme.slint";
@@ -406,11 +407,10 @@ component Timeline inherits Rectangle {
 
     property <length> body-y: 12px + 26px + 10px;
 
-    if tab.timeline-phase == FeedPhase.loading: Spinner {
+    if tab.timeline-phase == FeedPhase.loading: CatLoading {
         y: root.body-y + (root.height - root.body-y - self.height) / 2;
         width: 28px;
         height: 28px;
-        indeterminate: true;
     }
 
     if tab.timeline-phase == FeedPhase.error: TouchArea {

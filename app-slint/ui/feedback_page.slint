@@ -8,7 +8,8 @@
 //
 // 载荷、校验、脱敏、提交与离线补发都在 Rust（bili_domain / bili_api / bili_store 的
 // feedback，宿主一侧 src/settings/feedback.rs），这里只摆。
-import { TextEdit, LineEdit, Spinner } from "std-widgets.slint";
+import { TextEdit, LineEdit } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Design, Motion, Type } from "design.slint";
 import { Theme } from "theme.slint";
 import { TopBar } from "follow_page.slint";
@@ -514,10 +515,9 @@ export component FeedbackPage inherits Rectangle {
                         }
                     }
 
-                    if FeedbackUi.busy: Spinner {
+                    if FeedbackUi.busy: CatLoading {
                         width: 22px;
                         height: 22px;
-                        indeterminate: true;
                     }
                 }
             }

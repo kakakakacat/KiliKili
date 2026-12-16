@@ -5,6 +5,7 @@
 //! `init_no_event_loop()` 不会互相冲突。
 
 mod bottom_sheet;
+mod cat_motion;
 mod chat_slots;
 mod dyn_slots;
 mod dyn_up_slots;

@@ -12,7 +12,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 字、艺人点了去哪、曲线路径与刻度都在 Rust（src/music.rs →
 // bili_core::music_view），这里只摆。
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -474,8 +475,7 @@ export component MusicDetailPage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            if MusicFeed.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if MusicFeed.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }

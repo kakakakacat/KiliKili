@@ -1,0 +1,102 @@
+// 通用加载动画「左右张望」（#960，所有者 2026-12-16 选定，规格
+// design/ui/specs/cat-motion-960.json）：应用图标的猫头不动，眼睛和腮红左右看。
+//
+// 用法同 std 的 `Spinner`：给宽高即可，猫头按短边居中。短边不到 40 px 时五官
+// 糊成一团，换简化版：只画头的轮廓和两只眼睛。`indeterminate: false` 时不动，
+// 轮廓从下往上按 `progress` 填实（下拉刷新跟手用）。
+//
+// 头是缓存好的位图，每帧只挪眼睛和腮红的位置，不重新算路径。
+
+import { Design, Motion } from "design.slint";
+
+export component CatLoading inherits Rectangle {
+    in property <bool> indeterminate: true;
+    in property <float> progress;
+    // 底色固定不跟主题的地方（白底二维码、看大图的黑底）自己指定。
+    in property <bool> dark: Design.dark;
+
+    preferred-width: 40px;
+    preferred-height: 40px;
+    accessible-role: progress-indicator;
+    accessible-label: "加载中";
+
+    property <length> side: min(root.width, root.height);
+    // 图标原稿的坐标单位：素材都画在 1040 见方的画框里。
+    property <length> unit: root.side / 1040;
+    property <bool> full: root.side >= 40px;
+    property <color> line: root.dark ? Design.cat-line-dark : Design.cat-line-light;
+    property <color> pink: root.dark ? Design.cat-pink-dark : Design.cat-pink-light;
+
+    // 一轮：左边停一下、看向右边、停一下、再看回来。-1 是最左，1 是最右。
+    property <bool> moving: root.indeterminate && !Design.reduce-motion;
+    property <float> p: root.moving ? mod(animation-tick() / Motion.loading-look, 1) : 0.25;
+    property <float> go: clamp((root.p - 0.12) / 0.28, 0, 1) - clamp((root.p - 0.6) / 0.28, 0, 1);
+    property <float> look: root.moving ? root.go * root.go * (3 - 2 * root.go) * 2 - 1 : 0;
+    // 减弱动效：不移动，只做透明度呼吸。
+    property <float> breathe: root.indeterminate && Design.reduce-motion
+        ? 0.725 - 0.275 * cos(animation-tick() / Motion.loading-breathe * 360deg) : 1;
+
+    frame := Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.side;
+        height: root.side;
+
+        if root.full: Image {
+            width: 100%;
+            height: 100%;
+            source: root.dark ? @image-url("icons/cat_head_dark.svg") : @image-url("icons/cat_head_light.svg");
+            opacity: root.breathe;
+        }
+        // 腮红走得比眼睛少，像脸在转。幅度取到腮红不压住脸的边框为止。
+        if root.full: Image {
+            x: 40 * root.unit * root.look;
+            width: 100%;
+            height: 100%;
+            source: @image-url("icons/cat_cheeks.svg");
+            colorize: root.pink;
+            opacity: root.breathe;
+        }
+        if root.full: Image {
+            x: 70 * root.unit * root.look;
+            width: 100%;
+            height: 100%;
+            source: @image-url("icons/cat_eyes.svg");
+            colorize: root.line;
+            opacity: root.breathe;
+        }
+
+        if !root.full: Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("icons/cat_mini.svg");
+            colorize: root.line;
+            opacity: root.indeterminate ? root.breathe : 0.24;
+        }
+        if !root.full && !root.indeterminate: Rectangle {
+            y: parent.height - self.height;
+            width: 100%;
+            height: parent.height * clamp(root.progress, 0, 1);
+            clip: true;
+            Image {
+                y: parent.height - self.height;
+                width: frame.width;
+                height: frame.height;
+                source: @image-url("icons/cat_mini.svg");
+                colorize: root.pink;
+            }
+        }
+        if !root.full: Rectangle {
+            x: 120 * root.unit * root.look;
+            opacity: root.breathe;
+            for cx in [390, 650]: Rectangle {
+                x: (cx - 60) * root.unit;
+                y: 490 * root.unit;
+                width: 120 * root.unit;
+                height: 230 * root.unit;
+                border-radius: self.width / 2;
+                background: root.line;
+            }
+        }
+    }
+}

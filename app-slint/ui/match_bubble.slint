@@ -10,7 +10,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 状态文字、按钮种类、排序项、分类 id 都在 Rust（src/match_info.rs、
 // src/bubble.rs → bili_core::match_view、bili_domain::dynamic），这里只摆。
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -233,8 +234,7 @@ export component MatchInfoPage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            if MatchFeed.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if MatchFeed.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }
@@ -409,8 +409,7 @@ export component BubblePage inherits Rectangle {
                 }
             }
 
-            if BubbleFeed.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if BubbleFeed.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }

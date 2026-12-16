@@ -50,7 +50,7 @@ These compressed repository previews preserve the selected art direction; consul
 
 ## Player loading (#836)
 
-仓库所有者于 2026-12-12 在 Claude 画布「KiliKili 播放器加载动画」上选定「光环」：玻璃圆片里一段随皮肤取色的弧线，旋转并伸缩。首次加载带「加载中」，播放中缓冲只出圆片且连续 300 ms 才出。实施规格见 [player-loading-836.json](specs/player-loading-836.json)。
+仓库所有者于 2026-12-12 在 Claude 画布「KiliKili 播放器加载动画」上选定「光环」：玻璃圆片里一段随皮肤取色的弧线，旋转并伸缩。首次加载带「加载中」，播放中缓冲只出圆片且连续 300 ms 才出。实施规格见 [player-loading-836.json](specs/player-loading-836.json)。弧线已由 #960 换成图标猫头，圆片与出现规则不变。
 
 ## Favorites subpages (#838)
 
@@ -75,3 +75,10 @@ iOS / macOS 使用系统视频图层时，由 `WindowBacking` 保留窗口底色
 Windows / Linux 的 #784 切片只把出帧移到共享 GL 线程，现有播放区、圆角、控件和窗口
 样式不变，全程由 Slint 贴图，不使用透明洞；实施规格见
 [桌面共享纹理接线](specs/player-thread-784-desktop.json)。实际平台外观按 SL82–SL84 后续验证。
+
+## 启动动画与通用加载（#960）
+
+仓库所有者于 2026-12-16 看过 Claude 画布「KiliKili 启动动画与通用加载动画」后定：启动动画「钻进屏幕」与「躲猫猫」
+每次冷启动随机用一种，首屏就绪就提前退场、不必播完；通用加载用「左右张望」；播放器的光环也换成猫头。
+实施规格见 [cat-motion-960.json](specs/cat-motion-960.json)，[Slint 软件渲染出图](references/concepts/cat-motion-960.png)
+（蓝底代替首页）只供设计对照。猫头用图标本身的颜色，不跟皮肤。

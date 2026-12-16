@@ -9,7 +9,7 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 四个榜的标签、取数、名次颜色档、勋章、贡献值、点了去哪都在 Rust
 // （src/live_room/rank.rs → bili_domain::live::LiveContributionRankType、
 // bili_api::live::fetch_contribution_rank），这里只摆。点面板外面关掉。
-import { Spinner } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
@@ -177,11 +177,10 @@ component RankSheet inherits Rectangle {
                     at-top: !list.visible || list.content-y >= -0.5px;
                     refreshing: LiveRank.phase == FeedPhase.loading;
                     refresh => { LiveRank.retry(); }
-                    if LiveRank.phase == FeedPhase.loading: Spinner {
+                    if LiveRank.phase == FeedPhase.loading: CatLoading {
                         y: 16px;
                         width: 28px;
                         height: 28px;
-                        indeterminate: true;
                     }
 
                     // 基线 `HttpError`：原因（为空时「没有数据」）+「点击重试」。

@@ -20,13 +20,37 @@
     "position": "播放区中心；有字样时圆片 + 字样整体居中"
   },
   "sizing": {
-    "discDiameter": { "kind": "derived", "formula": "clamp(min(width, height) * 0.18, 40px, 64px)", "reason": "40 竖屏 16:9 小播放区仍可辨认；64 大屏不抢画面" },
-    "trackRadius": { "kind": "derived", "formula": "D * 15 / 48" },
-    "strokeWidth": { "kind": "derived", "formula": "D * 3 / 48" },
-    "shadow": { "kind": "derived", "offsetY": "D / 8", "blur": "D * 3 / 8" },
-    "labelGap": { "kind": "inferred", "value": 8 },
-    "labelMinPlayerHeight": { "kind": "inferred", "value": 160, "note": "待真机确认" },
-    "labelType": { "kind": "token", "value": "Type.meta" }
+    "discDiameter": {
+      "kind": "derived",
+      "formula": "clamp(min(width, height) * 0.18, 40px, 64px)",
+      "reason": "40 竖屏 16:9 小播放区仍可辨认；64 大屏不抢画面"
+    },
+    "trackRadius": {
+      "kind": "derived",
+      "formula": "D * 15 / 48"
+    },
+    "strokeWidth": {
+      "kind": "derived",
+      "formula": "D * 3 / 48"
+    },
+    "shadow": {
+      "kind": "derived",
+      "offsetY": "D / 8",
+      "blur": "D * 3 / 8"
+    },
+    "labelGap": {
+      "kind": "inferred",
+      "value": 8
+    },
+    "labelMinPlayerHeight": {
+      "kind": "inferred",
+      "value": 160,
+      "note": "待真机确认"
+    },
+    "labelType": {
+      "kind": "token",
+      "value": "Type.meta"
+    }
   },
   "tokens": {
     "fill": "Design.player-overlay-fill",
@@ -36,10 +60,30 @@
     "label": "Design.on-image 82%"
   },
   "motion": {
-    "enter": { "trigger": "active 变真（首次加载立即；缓冲满 300 ms）", "from": "opacity 0, scale 0.92", "to": "opacity 1, scale 1", "duration": "Motion.pop-enter", "easing": "Motion.enter-ease" },
-    "exit": { "trigger": "active 变假（首帧到达 / 缓冲结束 / 出错 / 离开）", "to": "opacity 0, scale 0.92", "duration": "Motion.pop-exit", "easing": "Motion.exit-ease" },
-    "spin": { "duration": "Motion.loading-spin (1100 ms)", "easing": "linear", "loop": true },
-    "sweep": { "duration": "Motion.loading-sweep (1400 ms)", "range": "22°–250°", "easing": "smoothstep ≈ cubic-bezier(0.4, 0, 0.2, 1)", "loop": true },
+    "enter": {
+      "trigger": "active 变真（首次加载立即；缓冲满 300 ms）",
+      "from": "opacity 0, scale 0.92",
+      "to": "opacity 1, scale 1",
+      "duration": "Motion.pop-enter",
+      "easing": "Motion.enter-ease"
+    },
+    "exit": {
+      "trigger": "active 变假（首帧到达 / 缓冲结束 / 出错 / 离开）",
+      "to": "opacity 0, scale 0.92",
+      "duration": "Motion.pop-exit",
+      "easing": "Motion.exit-ease"
+    },
+    "spin": {
+      "duration": "Motion.loading-spin (1100 ms)",
+      "easing": "linear",
+      "loop": true
+    },
+    "sweep": {
+      "duration": "Motion.loading-sweep (1400 ms)",
+      "range": "22°–250°",
+      "easing": "smoothstep ≈ cubic-bezier(0.4, 0, 0.2, 1)",
+      "loop": true
+    },
     "interrupt": "淡出途中再触发从当前值回升；同一轮从首次加载接着进入缓冲时圈不断、字样不变",
     "reducedMotion": "不转不伸缩，弧固定 260°，透明度 0.45–1 呼吸（Motion.loading-breathe 1600 ms）；进出时长随 Motion 归 0",
     "fallback": "无背景模糊；完全淡出后拆掉画弧部分，不再读 animation-tick()"
@@ -47,5 +91,10 @@
   "unverified": [
     "真机截图（手机竖屏 / 横屏全屏 / 桌面，浅色与深色皮肤）",
     "字样出现阈值 160"
-  ]
+  ],
+  "supersededBy": {
+    "issue": 960,
+    "spec": "cat-motion-960.json",
+    "scope": "圆片里的弧线换成猫头（variant、arcColor、trackRadius、strokeWidth、track、spin、sweep、reducedMotion 作废）；直径改为 clamp(min(width, height) * 0.22, 60px, 80px)；位置、字样、进出与缓冲延迟仍有效"
+  }
 }

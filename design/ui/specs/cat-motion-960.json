@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "issue": 960,
+  "status": "方案由所有者 2026-12-16 选定（Claude 画布「KiliKili 启动动画与通用加载动画」）；小尺寸简化版、下拉填实、播放器圆片内的摆法是实现时推定（inferred），待所有者看过",
+  "decisions": {
+    "splash": "「钻进屏幕」(0) 与「躲猫猫」(1) 每次冷启动随机",
+    "interrupt": "首屏就绪、点按或进了别的页就立刻退场；最多等 Motion.splash-intro，不等网络",
+    "loading": "「左右张望」",
+    "player": "光环换成猫头"
+  },
+  "source": {
+    "measured": "app-slint/packaging/icon-source.png，1254 见方坐标描成矢量",
+    "assets": [
+      "ui/icons/cat_head_light.svg",
+      "ui/icons/cat_head_dark.svg",
+      "ui/icons/cat_eyes.svg",
+      "ui/icons/cat_cheeks.svg",
+      "ui/icons/cat_mini.svg"
+    ]
+  },
+  "components": {
+    "splash": "app-slint/ui/cat_splash.slint CatSplash",
+    "loading": "app-slint/ui/cat_loading.slint CatLoading（替换全部 std Spinner）",
+    "player": "app-slint/ui/player_loading.slint PlayerLoading"
+  },
+  "tokens": [
+    "Design.cat-line-*",
+    "Design.cat-face-*",
+    "Design.cat-pink-*",
+    "Design.canvas",
+    "Motion.splash-intro",
+    "Motion.splash-zoom",
+    "Motion.splash-drop",
+    "Motion.loading-look",
+    "Motion.loading-breathe"
+  ],
+  "sizing": {
+    "splashCat": {
+      "kind": "derived",
+      "value": 168,
+      "reason": "与系统启动图同大小：Android splash_cat 画布 288dp 里的猫头、iOS LaunchCat"
+    },
+    "zoomCover": {
+      "kind": "derived",
+      "formula": "max(width / (600u), height / (380u))，u = 168 / 1254"
+    },
+    "fullThreshold": {
+      "kind": "inferred",
+      "value": 40,
+      "reason": "短边更小时五官糊掉，换轮廓加双眼的简化版"
+    },
+    "playerDisc": {
+      "kind": "derived",
+      "formula": "clamp(min(width, height) * 0.22, 60px, 80px)，猫头占 2/3"
+    }
+  },
+  "motion": {
+    "intro": {
+      "trigger": "事件循环开始",
+      "duration": "Motion.splash-intro 560 ms",
+      "content": "右眼睁开再眨回，耳朵抖两下，腮红闪一下"
+    },
+    "exitZoom": {
+      "duration": "Motion.splash-zoom 340 ms",
+      "content": "以脸心放大到盖住整窗，五官前 35% 淡出，整层 55% 起淡出"
+    },
+    "exitDrop": {
+      "duration": "Motion.splash-drop 420 ms",
+      "content": "底色 15%–60% 淡出，底栏 10%–55% 上来，猫压扁后 25%–90% 加速落到底栏上沿以下"
+    },
+    "look": {
+      "duration": "Motion.loading-look 2000 ms",
+      "loop": true,
+      "content": "眼睛 ±70、腮红 ±40 坐标单位，两端各停约 24%；简化版眼睛 ±120"
+    },
+    "pull": "不动，轮廓随进度从下往上填粉",
+    "interruption": "提前退场时没做完的表情接着做，不跳回；退场一旦开始不回头",
+    "reducedMotion": "启动：无表情、无位移，120 ms 淡出；加载：不移动，透明度 0.45–1 呼吸",
+    "fallback": "无模糊；加载只挪位图，启动用矢量路径"
+  },
+  "platformLaunch": {
+    "android12+": "values-v31 windowSplashScreen*",
+    "android11-": "windowBackground launch_background",
+    "ios": "UILaunchScreen：LaunchBackground + LaunchCat",
+    "desktop": "无系统启动图"
+  },
+  "deviation": [
+    "应用主题与系统深浅色不一致时，系统启动图跟系统，动画跟应用，底色会变一次",
+    "首页不做缩放 / 上移，只露出，免得对整页做变换"
+  ],
+  "unverified": [
+    "真机衔接与位置（SL176）",
+    "低端机放大过程帧率",
+    "femtovg / Skia 渲染器上的观感（只用软件渲染出过图）"
+  ]
+}

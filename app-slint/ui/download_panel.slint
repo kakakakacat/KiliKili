@@ -6,7 +6,8 @@
 // 面板时取的一次流（bili_core::quality::download_options），取流失败退回
 // 「偏好上限」两张表；接线在 src/download/panel.rs。
 import { BottomSheet } from "bottom_sheet.slint";
-import { Spinner, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { PillButton } from "fav_panel.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
@@ -430,11 +431,10 @@ export component DownloadPanelLayer inherits BottomSheet {
                 }
             }
 
-            if DownloadPanel.loading: Spinner {
+            if DownloadPanel.loading: CatLoading {
                 width: 18px;
                 height: 18px;
                 y: 5px;
-                indeterminate: true;
             }
         }
 

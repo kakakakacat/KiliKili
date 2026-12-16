@@ -8,7 +8,7 @@
 // 表单接现有登录流程（`Login` 全局，src/login.rs / src/login_forms.rs）：
 // 二维码、轮询、短信冷却、风控与人机验证都在 Rust，这里只摆。人机验证与
 // 手机号风控仍是 app.slint 里叠在面板上面的那两层。
-import { Spinner } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Design, Type } from "design.slint";
 import { Login, LoginPhase } from "login_page.slint";
 import { AccentButton, SoftButton } from "page_head.slint";
@@ -210,10 +210,11 @@ component QrForm inherits Rectangle {
             source: Login.qr;
             image-rendering: pixelated;
         }
-        if Login.phase == LoginPhase.loading: Spinner {
+        if Login.phase == LoginPhase.loading: CatLoading {
+            // 白底固定，不跟主题。
+            dark: false;
             width: 36px;
             height: 36px;
-            indeterminate: true;
         }
         if Login.phase == LoginPhase.expired || Login.phase == LoginPhase.failed: Rectangle {
             background: #FFFFFFD9;

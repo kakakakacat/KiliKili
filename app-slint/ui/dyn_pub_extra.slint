@@ -21,7 +21,8 @@ import { ToolSquare } from "page_head.slint";
 import { CanvasWash } from "kk_bar.slint";
 import { FadeIn } from "pop_in.slint";
 import { BottomSheet } from "bottom_sheet.slint";
-import { LineEdit, ScrollView, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
+import { LineEdit, ScrollView, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { RoundIcon, PillButton, OptionMenu } from "dyn_publish.slint";
 import { TextButton } from "history_page.slint";
 import { MediaAnimation } from "media_image.slint";
@@ -193,8 +194,7 @@ component SearchField inherits Rectangle {
 }
 
 component SheetState inherits Rectangle {
-    if DynPubExtra.phase == 0: Spinner {
-        indeterminate: true;
+    if DynPubExtra.phase == 0: CatLoading {
         width: 32px;
         height: 32px;
         y: 24px;
@@ -677,8 +677,7 @@ component BusyBox inherits FadeIn {
             spacing: 12px;
             HorizontalLayout {
                 alignment: center;
-                Spinner {
-                    indeterminate: true;
+                CatLoading {
                     width: 32px;
                     height: 32px;
                 }
@@ -840,8 +839,7 @@ export component DynVotePage inherits Rectangle {
                                 width: 22px;
                                 height: 22px;
                             }
-                            if o.uploading: Spinner {
-                                indeterminate: true;
+                            if o.uploading: CatLoading {
                                 width: 22px;
                                 height: 22px;
                             }

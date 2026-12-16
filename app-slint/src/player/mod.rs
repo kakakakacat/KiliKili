@@ -2102,6 +2102,10 @@ fn long_press(on: bool) {
         if on == c.long_pressing || c.plan.is_none() {
             return;
         }
+        // 直播恒为 1 倍（`effective_speed`），长按没有可调的，也不出「1.0倍速中」（#969）。
+        if on && c.live {
+            return;
+        }
         if on {
             let playing = ui(c).is_some_and(|app| {
                 let p = app.global::<Player>();

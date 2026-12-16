@@ -104,6 +104,15 @@ pub(super) fn pan_start(x: f32, y: f32, width: f32, height: f32) {
         f64::from(width),
         f64::from(height),
     );
+    // 上一次滑动没收到抬起就来了新的按下（两指触摸之类，#969）：先把它挂着的提示
+    // 收掉，不然提示就一直留在画面上。
+    if PAN
+        .with(|p| p.borrow_mut().take())
+        .is_some_and(|old| old.kind.is_some())
+    {
+        hint("");
+        hide_level();
+    }
     let pan = player_gesture::start_allowed(x, y, w, h).then_some(Pan {
         origin: (x, y),
         last: (x, y),

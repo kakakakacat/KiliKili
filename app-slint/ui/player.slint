@@ -508,6 +508,14 @@ export component VideoPlayer inherits Rectangle {
     property <bool> panned;
     // 这次按下是双击的第二下（#723）：双击动作已在按下时做了，抬手不再当点按。
     property <bool> double-fired;
+    // 两指触摸（#969）：Slint 在第二根手指按下时给第一根补发一次抬起，两指里先抬
+    // 起一根时再给剩下那根补发一次按下（vendor/i-slint-core/input.rs 的
+    // `TouchState`）。剩下那根被当成新的单指按下，停住 0.5 秒就开了长按倍速、
+    // 挪一挪就调了音量，提示一直挂着。按手指 id 认出这种补发：抬起的手指不是按下
+    // 的那根，说明有第二根手指；之后那次补发的按下不算滑动、长按与点按，直到它抬起。
+    property <int> down-finger;
+    property <bool> multi-touch;
+    property <bool> suppressed;
     // 正在拖进度条：桌面的闲置计时不算这段时间，否则到点时进度条会在指针下
     // 淡出。进度条自己的 TouchArea 抓住了指针，`area.pressed` 看不到这次拖动。
     property <bool> bar-dragging;
@@ -635,6 +643,14 @@ export component VideoPlayer inherits Rectangle {
     }
 
     area := TouchArea {
+        // 手指全部离开（两指同时抬起时 Slint 不补发按下，只发 Exit）：两指操作结束，
+        // 不然下一次单指点按会被当成补发的按下吞掉（#969）。
+        changed has-hover => {
+            if !self.has-hover {
+                root.multi-touch = false;
+                root.suppressed = false;
+            }
+        }
         // 鼠标一动就把控制层叫回来、重新计时。
         changed mouse-x => {
             root.mouse-idle = false;
@@ -649,6 +665,15 @@ export component VideoPlayer inherits Rectangle {
                 root.long-fired = false;
                 root.panned = false;
                 root.double-fired = false;
+                root.down-finger = e.touch-finger-id;
+                // 两指操作剩下那根手指的补发按下：什么都不做，等它抬起。
+                if root.multi-touch {
+                    root.suppressed = true;
+                    tap-timer.running = false;
+                    long-timer.running = false;
+                    return;
+                }
+                root.suppressed = false;
                 // 窗口内第二次按下：算双击，取消待发的单击；这次按下不再判长按 / 滑动。
                 if tap-timer.running {
                     tap-timer.running = false;
@@ -662,6 +687,16 @@ export component VideoPlayer inherits Rectangle {
                 }
             } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
                 long-timer.running = false;
+                // 抬起的不是按下的那根手指（鼠标的 id 恒为 0，不算）：第二根手指按下了。
+                // 补发的抬起之后不再当点按（见 `clicked`）。
+                if e.kind == PointerEventKind.up && root.down-finger != 0 && e.touch-finger-id != 0 && e.touch-finger-id != root.down-finger {
+                    root.multi-touch = true;
+                    root.panned = true;
+                } else if root.suppressed || e.kind == PointerEventKind.cancel {
+                    // 剩下那根也抬起了（或整串被取消）：两指操作结束。
+                    root.multi-touch = false;
+                    root.suppressed = false;
+                }
                 // 不看 `long-fired`，松手 / 取消一律收回长按（#969）：TouchArea 抬手时先发
                 // `clicked` 再发 up，而 `clicked` 里会清掉 `long-fired`，以前在这里判它，
                 // 长按倍速松手就一直不恢复。没在长按时 Rust 那边直接忽略。
@@ -673,6 +708,9 @@ export component VideoPlayer inherits Rectangle {
         }
         // 长按已经生效时不再判滑动（基线长按与滑动互斥，先赢的算）。
         moved => {
+            if root.suppressed {
+                return;
+            }
             if Theme.touch && !root.long-fired && !root.panned && Player.pan-move(self.mouse-x / 1px, self.mouse-y / 1px) {
                 root.panned = true;
                 long-timer.running = false;
@@ -682,6 +720,9 @@ export component VideoPlayer inherits Rectangle {
         }
         clicked => {
             keys.focus();
+            if root.suppressed {
+                return;
+            }
             if root.long-fired {
                 root.long-fired = false;
                 return;

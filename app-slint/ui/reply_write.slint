@@ -9,7 +9,8 @@
 // 三个面板都是 `if` 叠层 + 吞点击的 TouchArea（要点好几下的面板不用
 // PopupWindow，#388 的坑）。叠在详情页正文上，由 detail_page.slint 放置。
 
-import { TextEdit, CheckBox, Button, Spinner } from "std-widgets.slint";
+import { TextEdit, CheckBox, Button } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { Design } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -186,8 +187,7 @@ export component EmotePanel inherits Rectangle {
     property <int> cols: max(1, floor((root.width - 16px) / cell));
     background: Theme.surface-container-low;
 
-    if ReplyWrite.emote-phase == FeedPhase.loading: Spinner {
-        indeterminate: true;
+    if ReplyWrite.emote-phase == FeedPhase.loading: CatLoading {
         width: 28px;
         height: 28px;
     }

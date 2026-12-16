@@ -1,4 +1,4 @@
-import { Spinner } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 
 export global PullRefreshSettings {
@@ -91,7 +91,7 @@ export component PullToRefresh inherits Rectangle {
             background: Theme.surface-container-highest;
             border-width: 1px;
             border-color: Theme.outline-variant;
-            Spinner {
+            CatLoading {
                 width: 22px;
                 height: 22px;
                 indeterminate: root.requested;

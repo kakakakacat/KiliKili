@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动图的猫头（#960），168dp 与 cat_splash.slint 第一帧同大小、同位置。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="168dp" android:height="168dp"
+    android:viewportWidth="1254" android:viewportHeight="1254">
+    <group android:translateX="0" android:translateY="0">
+        <group>
+            <path android:pathData="M241 492C264 365 330 241 393 241C455 241 540 345 592 440" android:fillColor="@color/cat_face" android:strokeColor="@color/cat_line" android:strokeWidth="78" />
+            <path android:pathData="M325 480C340 415 365 375 377 357C388 340 416 340 428 353C450 378 475 415 500 460Z" android:fillColor="@color/cat_pink" />
+        </group>
+        <group android:scaleX="-1" android:translateX="1253">
+            <path android:pathData="M241 492C264 365 330 241 393 241C455 241 540 345 592 440" android:fillColor="@color/cat_face" android:strokeColor="@color/cat_line" android:strokeWidth="78" />
+            <path android:pathData="M325 480C340 415 365 375 377 357C388 340 416 340 428 353C450 378 475 415 500 460Z" android:fillColor="@color/cat_pink" />
+        </group>
+        <group>
+            <path android:pathData="M590 406h73v50h-73z" android:fillColor="@color/cat_line" />
+            <path android:pathData="M177.5 685C177.5 560 262 490 400 474C480 467 773 467 853 474C991 490 1074.5 560 1074.5 685V812C1074.5 937 980 1037 855 1037H397C272 1037 177.5 937 177.5 812Z" android:fillColor="@color/cat_face" android:strokeColor="@color/cat_line" android:strokeWidth="81" />
+            <path android:pathData="M445 655.5A42.5 42.5 0 0 1 530 655.5V765.5A42.5 42.5 0 0 1 445 765.5Z" android:fillColor="@color/cat_line" />
+            <path android:pathData="M854 664L768 725L852 778" android:strokeColor="@color/cat_line" android:strokeWidth="60" android:strokeLineCap="round" android:strokeLineJoin="round" />
+            <path android:pathData="M323.5 808H391.5A30.5 30.5 0 0 1 391.5 869H323.5A30.5 30.5 0 0 1 323.5 808Z" android:fillColor="@color/cat_pink" />
+            <path android:pathData="M900.5 809H956.5A30.5 30.5 0 0 1 956.5 870H900.5A30.5 30.5 0 0 1 900.5 809Z" android:fillColor="@color/cat_pink" />
+        </group>
+    </group>
+</vector>

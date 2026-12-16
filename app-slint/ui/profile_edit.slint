@@ -6,7 +6,8 @@
 // 取数、提交、长度上限、开关判据都在 Rust（src/profile_edit.rs），这里只摆放、
 // 把点击交回去。
 import { Design } from "design.slint";
-import { DatePickerPopup, Date, Switch, Spinner, TextEdit } from "std-widgets.slint";
+import { DatePickerPopup, Date, Switch, TextEdit } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { TextButton } from "history_page.slint";
@@ -147,10 +148,9 @@ component Status inherits Rectangle {
     in property <FeedPhase> phase;
     in property <string> error;
     callback retry();
-    if phase == FeedPhase.loading: Spinner {
+    if phase == FeedPhase.loading: CatLoading {
         width: 40px;
         height: 40px;
-        indeterminate: true;
     }
     if phase == FeedPhase.error: VerticalLayout {
         alignment: center;
@@ -399,11 +399,10 @@ export component ProfileEditPage inherits Rectangle {
                     clicked => {
                         ProfileEdit.face-clicked();
                     }
-                    if ProfileEdit.uploading: Spinner {
+                    if ProfileEdit.uploading: CatLoading {
                         width: 20px;
                         height: 20px;
                         y: (parent.height - self.height) / 2;
-                        indeterminate: true;
                     }
                     Rectangle {
                         width: 55px;

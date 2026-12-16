@@ -64,6 +64,14 @@ export global Design {
     // 播放器占位与大卡的圆角（桌面播放器、首页首条大卡）。
     // 播放器加载圈的玻璃圆片（#836）：压在播放器的黑底或画面上，不随深浅色变；
     // 不做背景模糊（视频面不模糊，DESIGN.md「Glass material tiers」）。
+    // 图标猫头的线、脸、粉（#960）。是图标本身的颜色，不跟皮肤；平台启动图
+    // （Android colors.xml、iOS LaunchCat）用的是同一组值。
+    out property <color> cat-line-light: #0E0C24;
+    out property <color> cat-line-dark: #F4F4F6;
+    out property <color> cat-face-light: #FFFFFF;
+    out property <color> cat-face-dark: #1B1B20;
+    out property <color> cat-pink-light: #FC64B4;
+    out property <color> cat-pink-dark: #FF79BE;
     out property <color> player-overlay-fill: #12121675;
     out property <color> player-overlay-edge: #FFFFFF2E;
     out property <color> player-overlay-shadow: #00000052;
@@ -121,10 +129,14 @@ export global Motion {
     // 控件组显隐、按下反馈。
     out property <duration> controls: Design.reduce-motion ? 0ms : 120ms;
     out property <duration> press: Design.reduce-motion ? 0ms : 110ms;
-    // 播放器加载圈（#836）的循环周期与缓冲防闪。是循环的节拍不是转场，
-    // 不随减弱动效归 0：减弱动效时圈改成只呼吸（见 player_loading.slint）。
-    out property <duration> loading-spin: 1100ms;
-    out property <duration> loading-sweep: 1400ms;
+    // 启动动画（#960）：表情一段，「钻进屏幕」「躲猫猫」退场各一段。减弱动效时
+    // 没有表情，退场只剩一次短淡出。
+    out property <duration> splash-intro: Design.reduce-motion ? 0ms : 560ms;
+    out property <duration> splash-zoom: Design.reduce-motion ? 120ms : 340ms;
+    out property <duration> splash-drop: Design.reduce-motion ? 120ms : 420ms;
+    // 加载动画（#960）的循环周期与播放器缓冲防闪（#836）。是循环的节拍不是转场，
+    // 不随减弱动效归 0：减弱动效时改成只呼吸（见 cat_loading.slint）。
+    out property <duration> loading-look: 2000ms;
     out property <duration> loading-breathe: 1600ms;
     out property <duration> loading-delay: 300ms;
     out property <easing> enter-ease: cubic-bezier(0.2, 0, 0, 1);

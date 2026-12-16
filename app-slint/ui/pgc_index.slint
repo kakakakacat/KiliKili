@@ -15,7 +15,8 @@
 // - 结果首屏加载用转圈，不是顶上一条细进度条。
 // - 展开 / 收起没有高度动画。
 // - 点卡片：番剧详情还没迁移，Rust 那边给一句提示；长按存封面没有。
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { TopBar } from "follow_page.slint";
@@ -144,10 +145,9 @@ component IndexBody inherits Rectangle {
         }
     }
 
-    if view.cond-phase == FeedPhase.loading: Spinner {
+    if view.cond-phase == FeedPhase.loading: CatLoading {
         width: 40px;
         height: 40px;
-        indeterminate: true;
     }
 
     if view.cond-phase == FeedPhase.error: EmptyState {
@@ -250,10 +250,9 @@ component IndexBody inherits Rectangle {
             y: grid-top;
             width: root.width;
             height: tail-h;
-            Spinner {
+            CatLoading {
                 width: 32px;
                 height: 32px;
-                indeterminate: true;
             }
         }
 

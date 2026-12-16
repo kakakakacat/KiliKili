@@ -14,7 +14,7 @@
 
 import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
-import { Spinner } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -534,8 +534,7 @@ component State inherits Rectangle {
     in property <bool> empty;
     callback retry();
     height: 160px;
-    if phase == FeedPhase.loading: Spinner {
-        indeterminate: true;
+    if phase == FeedPhase.loading: CatLoading {
         width: 32px;
         height: 32px;
     }

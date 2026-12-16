@@ -18,7 +18,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 import { HeaderCollapse } from "scroll_header.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { Design, Motion, Type } from "design.slint";
 import { Panel } from "page_head.slint";
@@ -709,8 +710,7 @@ export component ArticlePage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            if ArticleFeed.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if ArticleFeed.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }
@@ -956,8 +956,7 @@ export component ArticleListPage inherits Rectangle {
 
         body := Rectangle {
             vertical-stretch: 1;
-            if ArticleListFeed.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if ArticleListFeed.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }

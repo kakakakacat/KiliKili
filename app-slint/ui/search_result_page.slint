@@ -2,7 +2,8 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 搜索结果页（#364）：七类结果、Rust 筛选表、分页。点视频结果进详情页
 // （#369），其余类型的去处随各自的模块。
-import { ScrollView, Spinner, LineEdit } from "std-widgets.slint";
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
 import { GlassState } from "glass_chips.slint";
@@ -316,7 +317,7 @@ export component SearchResultPage inherits Rectangle {
                     refreshing: SearchResults.refreshing;
                     refresh => { SearchResults.refresh(); }
                     if SearchResults.phase == FeedPhase.loading: Rectangle {
-                        Spinner { width: 28px; height: 28px; indeterminate: true; }
+                        CatLoading { width: 28px; height: 28px; }
                     }
                     if SearchResults.phase == FeedPhase.error || (SearchResults.phase == FeedPhase.ready && SearchResults.items.length == 0): GlassState {
                         error: SearchResults.phase == FeedPhase.error;

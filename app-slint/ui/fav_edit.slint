@@ -9,7 +9,8 @@
 // 字段规则、长度上限、排序串都在 Rust（src/fav_edit.rs、`bili_domain::mine`），
 // 这里只摆放、把点击交回去。
 import { Design, Motion, Type } from "design.slint";
-import { Spinner, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
@@ -100,11 +101,10 @@ export component DoneBar inherits HorizontalLayout {
         overflow: elide;
     }
 
-    if root.busy: Spinner {
+    if root.busy: CatLoading {
         y: (parent.height - self.height) / 2;
         width: 20px;
         height: 20px;
-        indeterminate: true;
     }
     if root.show-done: TextButton {
         y: (parent.height - self.height) / 2;
@@ -186,12 +186,11 @@ component GlassDoneBar inherits Rectangle {
         }
     }
 
-    if root.busy: Spinner {
+    if root.busy: CatLoading {
         x: done-btn.x - self.width - 10px;
         y: (parent.height - self.height) / 2;
         width: 20px;
         height: 20px;
-        indeterminate: true;
     }
 
     // 标题居中，左右各让出返回钮与「完成」的位置。
@@ -493,10 +492,9 @@ export component FavEditPage inherits Rectangle {
         }
 
         if FavEdit.phase == FeedPhase.loading: Rectangle {
-            Spinner {
+            CatLoading {
                 width: 40px;
                 height: 40px;
-                indeterminate: true;
             }
         }
         if FavEdit.phase == FeedPhase.error: GlassState {
@@ -561,11 +559,10 @@ export component FavEditPage inherits Rectangle {
             x: 18px;
             spacing: 12px;
             alignment: start;
-            Spinner {
+            CatLoading {
                 y: (parent.height - self.height) / 2;
                 width: 18px;
                 height: 18px;
-                indeterminate: true;
             }
 
             Text {

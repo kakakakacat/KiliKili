@@ -11,7 +11,8 @@
 // `bili_domain::mine`），这里只摆放、把点击交回去。
 import { Design } from "design.slint";
 import { BottomSheet } from "bottom_sheet.slint";
-import { Spinner, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { MenuRow, TextButton } from "history_page.slint";
@@ -340,10 +341,9 @@ export component GroupPanelLayer inherits BottomSheet {
         if FollowTags.panel-phase == FeedPhase.loading: Rectangle {
             y: body-y;
             height: body-h;
-            Spinner {
+            CatLoading {
                 width: 40px;
                 height: 40px;
-                indeterminate: true;
             }
         }
 

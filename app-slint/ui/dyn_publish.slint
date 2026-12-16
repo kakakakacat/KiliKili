@@ -23,7 +23,8 @@ import { Design, Motion, Type } from "design.slint";
 import { Panel, ToolSquare } from "page_head.slint";
 import { CanvasWash } from "kk_bar.slint";
 import { BottomSheet } from "bottom_sheet.slint";
-import { LineEdit, TextEdit, Button, Spinner, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
+import { LineEdit, TextEdit, Button, CheckBox, DatePickerPopup, TimePickerPopup } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { EmotePanel } from "reply_write.slint";
 import { MenuRow, TextButton } from "history_page.slint";
 import { FadeIn } from "pop_in.slint";
@@ -318,8 +319,7 @@ component BusyLayer inherits FadeIn {
             alignment: center;
             HorizontalLayout {
                 alignment: center;
-                Spinner {
-                    indeterminate: true;
+                CatLoading {
                     width: 32px;
                     height: 32px;
                 }

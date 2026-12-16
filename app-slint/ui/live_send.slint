@@ -6,7 +6,7 @@
 // bili_core::live_message::assemble_send、bili_api::live / live_write），这里只摆。
 // 面板贴在直播间底部（宽 ≤ 640，基线同），点面板外面关掉（草稿保留）。
 import { Design } from "design.slint";
-import { Spinner } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
 import { MediaAnimation } from "media_image.slint";
@@ -111,8 +111,7 @@ export component EmoteGrid inherits Rectangle {
     border-width: 0;
     background: transparent;
 
-    if LiveSend.emote-phase == 0: Spinner {
-        indeterminate: true;
+    if LiveSend.emote-phase == 0: CatLoading {
         width: 28px;
         height: 28px;
     }

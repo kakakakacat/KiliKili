@@ -1,0 +1,245 @@
+// 启动动画（#960，所有者 2026-12-16 选定，规格 design/ui/specs/cat-motion-960.json）。
+// 第一帧与系统启动图同图、同大小、同位置；猫睁眼、抖耳朵、再眨回图标的表情，
+// 然后退场：
+//   variant 0「钻进屏幕」：镜头推进猫的脸，淡出后就是首页；
+//   variant 1「躲猫猫」：猫落到底栏后面（`floor-y` 以下不画），首页同时露出来。
+//
+// 不必播完：`ready`（首屏就绪）或点一下就立刻退场，没做完的眨眼接着做，不跳回。
+// 首屏一直不来也只等 `Motion.splash-intro`，不等网络。
+//
+// 退场要放大约二十倍，所以这里用 `Path` 画（位图会糊），不复用 cat_loading 的素材。
+
+import { Design, Motion } from "design.slint";
+
+component Ear inherits Rectangle {
+    in property <length> unit;
+    in property <string> shell;
+    in property <string> inner;
+    in property <angle> tilt;
+    in property <length> pivot-x;
+    Rectangle {
+        // 旋转不能写在组件根上，套一层。
+        transform-rotation: root.tilt;
+        transform-origin: { x: root.pivot-x, y: 480 * root.unit };
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 1254;
+            viewbox-height: 1254;
+            commands: root.shell;
+            fill: Design.dark ? Design.cat-face-dark : Design.cat-face-light;
+            stroke: Design.dark ? Design.cat-line-dark : Design.cat-line-light;
+            stroke-width: 78 * root.unit;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 1254;
+            viewbox-height: 1254;
+            commands: root.inner;
+            fill: Design.dark ? Design.cat-pink-dark : Design.cat-pink-light;
+        }
+    }
+}
+
+export component CatSplash inherits Rectangle {
+    in property <int> variant;
+    in property <bool> ready;
+    // 「躲猫猫」里猫躲到这条线下面：有底栏时是底栏上沿，没有就是窗口底边。
+    in property <length> floor-y: root.height;
+    // 底栏还差多少没上来（1 = 完全在屏幕外），只有「躲猫猫」用。
+    out property <float> nav-hidden: root.variant == 1 && !Design.reduce-motion ? 1 - root.ease((root.q - 0.1) / 0.45) : 0;
+    callback finished();
+
+    pure function ease(x: float) -> float {
+        let c = clamp(x, 0, 1);
+        return c * c * (3 - 2 * c);
+    }
+    pure function ramp(x: float, from: float, to: float) -> float {
+        return clamp((x - from) / (to - from), 0, 1);
+    }
+
+    // 窗口真正开始转事件循环后才起表，不然启动时的初始化会把动画吃掉。
+    property <bool> started;
+    property <bool> skipped;
+    property <bool> leaving;
+    property <float> clock: root.started ? 1 : 0;
+    animate clock {
+        duration: Motion.splash-intro;
+    }
+    property <float> q: root.leaving ? 1 : 0;
+    animate q {
+        duration: root.variant == 1 ? Motion.splash-drop : Motion.splash-zoom;
+    }
+    property <bool> should-leave: root.started && (root.ready || root.skipped || root.clock >= 1);
+    changed should-leave => {
+        // 锁住：退场途中首页又去加载也不回头。
+        if root.should-leave {
+            root.leaving = true;
+        }
+    }
+    changed q => {
+        if root.q >= 1 {
+            root.finished();
+        }
+    }
+    Timer {
+        interval: 16ms;
+        running: !root.started;
+        triggered => {
+            root.started = true;
+        }
+    }
+
+    // ---- 表情（按 clock 走；时间点照设计稿 0–560 ms） ----
+    // 右眼睁开的程度：先睁开，停一下，再眯回去。
+    property <float> open: Design.reduce-motion ? 0 : root.ease(root.ramp(root.clock, 0.05, 0.28)) - root.ease(root.ramp(root.clock, 0.6, 0.76));
+    property <angle> tilt: Design.reduce-motion ? 0deg
+        : -7deg * root.bump(root.clock, 0.04, 0.5) + 5deg * root.bump(root.clock, 0.68, 1);
+    property <float> cheek: 1 - 0.55 * root.bump(root.clock, 0.66, 1);
+    pure function bump(x: float, from: float, to: float) -> float {
+        let r = root.ramp(x, from, to);
+        return 4 * r * (1 - r);
+    }
+
+    // ---- 退场 ----
+    property <bool> zoom: root.variant != 1 && !Design.reduce-motion;
+    property <bool> drop: root.variant == 1 && !Design.reduce-motion;
+    // 168：系统启动图里的猫头也是这个大小（Android splash_cat、iOS LaunchCat），
+    // 两边对不上就会跳一下，所以不随窗口变。
+    property <length> base: 168px;
+    // 推到脸的内框（约 600 × 380 个坐标单位，去掉圆角）盖住整窗为止。
+    property <float> cover: max(root.width / (600 * root.base / 1254), root.height / (380 * root.base / 1254));
+    property <length> size: root.zoom ? root.base * pow(root.cover, root.ease(root.q / 0.85)) : root.base;
+    property <length> unit: root.size / 1254;
+    property <float> features: root.zoom ? 1 - root.ramp(root.q, 0, 0.35) : 1;
+    property <float> fade: root.zoom ? 1 - root.ramp(root.q, 0.55, 1)
+        : root.drop ? 1 - root.ramp(root.q, 0.15, 0.6) : 1 - root.q;
+    // 放大的中心是脸，起点是画面正中：脸心在原稿的 (626.5, 750)，画框中心是 627。
+    property <length> cat-x: root.width / 2 - 627 * root.unit;
+    property <length> cat-y: root.height / 2 + 123 * root.base / 1254 - 750 * root.unit;
+    property <float> fall: root.drop ? root.ramp(root.q, 0.25, 0.9) : 0;
+    property <float> squash: root.drop ? 1 - 0.08 * root.bump(root.q, 0, 0.4) : 1;
+
+    Rectangle {
+        background: Design.canvas;
+        opacity: root.fade;
+    }
+
+    // 点一下跳过；动画期间也挡住底下的首页，免得误点。
+    TouchArea {
+        clicked => {
+            root.skipped = true;
+        }
+    }
+
+    Rectangle {
+        width: root.width;
+        height: root.drop ? root.floor-y : root.height;
+        y: 0;
+        clip: true;
+
+        cat := Rectangle {
+            x: root.cat-x;
+            // 落到 floor-y 以下：耳尖在原稿 y = 200 处，加一点余量。
+            y: root.cat-y + root.fall * root.fall * (root.floor-y - root.cat-y - 190 * root.unit);
+            width: root.size;
+            height: root.size;
+            opacity: root.drop ? 1 : root.fade;
+            transform-scale-y: root.squash;
+            transform-origin: { x: self.width / 2, y: 1078 * root.unit };
+
+            Ear {
+                width: 100%;
+                height: 100%;
+                unit: root.unit;
+                tilt: root.tilt;
+                pivot-x: 415 * root.unit;
+                shell: "M241 492C264 365 330 241 393 241C455 241 540 345 592 440";
+                inner: "M325 480C340 415 365 375 377 357C388 340 416 340 428 353C450 378 475 415 500 460Z";
+            }
+            Ear {
+                width: 100%;
+                height: 100%;
+                unit: root.unit;
+                tilt: -root.tilt;
+                pivot-x: 838 * root.unit;
+                shell: "M1012 492C989 365 923 241 860 241C798 241 713 345 661 440";
+                inner: "M928 480C913 415 888 375 876 357C865 340 837 340 825 353C803 378 778 415 753 460Z";
+            }
+            Rectangle {
+                x: 590 * root.unit;
+                y: 406 * root.unit;
+                width: 73 * root.unit;
+                height: 50 * root.unit;
+                background: Design.dark ? Design.cat-line-dark : Design.cat-line-light;
+            }
+            Path {
+                width: 100%;
+                height: 100%;
+                viewbox-width: 1254;
+                viewbox-height: 1254;
+                commands: "M177.5 685C177.5 560 262 490 400 474C480 467 773 467 853 474C991 490 1074.5 560 1074.5 685V812C1074.5 937 980 1037 855 1037H397C272 1037 177.5 937 177.5 812Z";
+                fill: Design.dark ? Design.cat-face-dark : Design.cat-face-light;
+                stroke: Design.dark ? Design.cat-line-dark : Design.cat-line-light;
+                stroke-width: 81 * root.unit;
+            }
+
+            if root.features > 0: Rectangle {
+                width: 100%;
+                height: 100%;
+                opacity: root.features;
+                property <color> line: Design.dark ? Design.cat-line-dark : Design.cat-line-light;
+                property <color> pink: Design.dark ? Design.cat-pink-dark : Design.cat-pink-light;
+                // 左眼。
+                Rectangle {
+                    x: 445 * root.unit;
+                    y: 613 * root.unit;
+                    width: 85 * root.unit;
+                    height: 195 * root.unit;
+                    border-radius: self.width / 2;
+                    background: parent.line;
+                }
+                // 右眼：眨着的「<」与睁开的竖条交替。
+                if root.open < 0.3: Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 1254;
+                    viewbox-height: 1254;
+                    commands: "M854 664L768 725L852 778";
+                    fill: transparent;
+                    stroke: parent.line;
+                    stroke-width: 60 * root.unit;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+                if root.open >= 0.3: Rectangle {
+                    x: 770 * root.unit;
+                    y: 710.5 * root.unit - self.height / 2;
+                    width: 85 * root.unit;
+                    height: 195 * root.unit * root.open;
+                    border-radius: min(self.width, self.height) / 2;
+                    background: parent.line;
+                }
+                Rectangle {
+                    x: 293 * root.unit;
+                    y: 808 * root.unit;
+                    width: 129 * root.unit;
+                    height: 61 * root.unit;
+                    border-radius: self.height / 2;
+                    background: parent.pink;
+                    opacity: root.cheek;
+                }
+                Rectangle {
+                    x: 870 * root.unit;
+                    y: 809 * root.unit;
+                    width: 117 * root.unit;
+                    height: 61 * root.unit;
+                    border-radius: self.height / 2;
+                    background: parent.pink;
+                    opacity: root.cheek;
+                }
+            }
+        }
+    }
+}

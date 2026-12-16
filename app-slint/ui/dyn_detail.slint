@@ -17,7 +17,8 @@ import { PinnedHeader } from "scroll_header.slint";
 // 卡片是玻璃 `DynItem`，三个标签换成玻璃分段胶囊，转发 / 赞列表收在一张玻璃卡里，
 // 底栏改成悬浮玻璃胶囊（列表底部多留出它的高度）。
 import { MediaAnimation, MediaViewport } from "media_image.slint";
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { EmptyState, Footer } from "fav_page.slint";
@@ -282,8 +283,7 @@ component ListState inherits Rectangle {
     in property <bool> empty;
     callback retry();
     height: 160px;
-    if phase == FeedPhase.loading: Spinner {
-        indeterminate: true;
+    if phase == FeedPhase.loading: CatLoading {
         width: 32px;
         height: 32px;
     }
@@ -545,8 +545,7 @@ export component DynDetailPage inherits Rectangle {
         body := Rectangle {
             vertical-stretch: 1;
             clip: true;
-            if DynDetail.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if DynDetail.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }

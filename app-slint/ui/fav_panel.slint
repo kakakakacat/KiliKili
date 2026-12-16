@@ -4,7 +4,8 @@
 // 没勾的行置灰不可点；底部「取消 / 完成」。
 // 计数、已满、公开与否、提交差集都在 Rust（bili_domain::mine，#420），
 // 取数与提交在 src/fav_panel.rs。
-import { Spinner, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
@@ -227,10 +228,9 @@ export component FavPanelLayer inherits FadeIn {
         if FavPanel.phase == FeedPhase.loading: Rectangle {
             y: body-y;
             height: body-h;
-            Spinner {
+            CatLoading {
                 width: 40px;
                 height: 40px;
-                indeterminate: true;
             }
         }
 

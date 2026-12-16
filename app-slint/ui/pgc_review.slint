@@ -8,7 +8,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 标签顺序、排序、表头总数、菜单项、星星换算与档位名都在 Rust
 // （src/pgc_review.rs → bili_core::pgc_review_view），这里只摆。
-import { ScrollView, Spinner, TextEdit, Button, CheckBox } from "std-widgets.slint";
+import { ScrollView, TextEdit, Button, CheckBox } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
@@ -649,8 +650,7 @@ export component PgcReviewPage inherits Rectangle {
                 }
             }
 
-            if PgcReview.phase == FeedPhase.loading: Spinner {
-                indeterminate: true;
+            if PgcReview.phase == FeedPhase.loading: CatLoading {
                 width: 40px;
                 height: 40px;
             }

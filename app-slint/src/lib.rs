@@ -563,6 +563,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     detail::install(&app, rt.handle().clone(), covers, session);
     link::install(&app, rt.handle().clone());
     nav::install(&app);
+    start_splash(&app);
     if let Some(p) = std::env::var("KK_PAGE").ok().and_then(|v| v.parse().ok()) {
         app.invoke_open_page(p);
     }
@@ -616,6 +617,25 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     // 运行时里可能还有在飞的封面下载；不等它们，直接丢。
     rt.shutdown_background();
     Ok(())
+}
+
+/// 打开启动动画（#960）：两种退场每次冷启动随机用一种。取不到随机数就用第一种。
+/// `KK_SPLASH=0|1` 指定某一种，`KK_SPLASH=off` 不播（出图用）。
+fn start_splash(app: &AppWindow) {
+    let variant = match std::env::var("KK_SPLASH").as_deref() {
+        Ok("off") => return,
+        Ok("0") => 0,
+        Ok("1") => 1,
+        _ => {
+            let mut byte = [0u8; 1];
+            match getrandom::fill(&mut byte) {
+                Ok(()) => i32::from(byte[0] & 1),
+                Err(_) => 0,
+            }
+        }
+    };
+    app.set_splash_variant(variant);
+    app.set_splash_shown(true);
 }
 
 /// 是不是触屏设备，决定封面卡片用哪一档外观（#346，判档在 `Theme.flat`）。

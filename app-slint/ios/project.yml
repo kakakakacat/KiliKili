@@ -75,7 +75,11 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
-        UILaunchScreen: {}
+        # 启动图（#960）：与启动动画第一帧同图、同位置；深浅色在资源目录里分。
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+          UIImageName: LaunchCat
+          UIImageRespectsSafeAreaInsets: false
         # ProMotion。不开的话 iPhone 上 Core Animation 被限在 60 Hz（#219）。
         CADisableMinimumFrameDurationOnPhone: true
         UIApplicationSupportsIndirectInputEvents: true

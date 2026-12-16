@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动图配色（#960），与 cat_splash.slint、Design.canvas 一致。 -->
+<resources>
+    <color name="launch_canvas">#111114</color>
+    <color name="cat_line">#F4F4F6</color>
+    <color name="cat_face">#1B1B20</color>
+    <color name="cat_pink">#FF79BE</color>
+</resources>

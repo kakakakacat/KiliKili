@@ -18,7 +18,8 @@ import { TabPager, TabStrip, SwipeZones } from "tab_swipe.slint";
 // 这里只摆。
 
 import { MediaAnimation, MediaViewport } from "media_image.slint";
-import { ScrollView, Button, Spinner } from "std-widgets.slint";
+import { ScrollView, Button } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
 import { SearchPill, TopAvatar, GlassCard } from "kk_bar.slint";
@@ -1879,8 +1880,7 @@ export component RelatedList inherits VerticalLayout {
     if DetailFeed.related-phase == FeedPhase.loading: HorizontalLayout {
         height: 80px;
         alignment: center;
-        Spinner {
-            indeterminate: true;
+        CatLoading {
             width: 32px;
             height: 32px;
             y: (parent.height - self.height) / 2;

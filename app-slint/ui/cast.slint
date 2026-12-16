@@ -5,7 +5,8 @@
 // 只画：发现、投送、查状态全在 Rust（src/cast.rs → cast-dlna crate），这里
 // 只发意图。叠在整个窗口上（app.slint），不进返回栈；返回 / 侧键关掉它。
 
-import { Slider, ScrollView, Spinner } from "std-widgets.slint";
+import { Slider, ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 
 export struct CastDevice {
@@ -233,10 +234,9 @@ export component CastPage inherits Rectangle {
             spacing: 12px;
             HorizontalLayout {
                 alignment: center;
-                Spinner {
+                CatLoading {
                     width: 40px;
                     height: 40px;
-                    indeterminate: true;
                 }
             }
 

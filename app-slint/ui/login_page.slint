@@ -3,7 +3,8 @@
 // （src/login.rs），这里只显示。
 // 第二个标签是 Cookie 登录（#409，基线登录页的 Cookie 标签）。
 // 密码 / 短信及风控手机号验证（#410）共用 Rust 登录接口与区号表。
-import { Spinner, LineEdit, ComboBox, CheckBox, Button, ScrollView } from "std-widgets.slint";
+import { LineEdit, ComboBox, CheckBox, Button, ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { SubPageBar } from "popular_page.slint";
 import { FadeIn } from "pop_in.slint";
@@ -519,10 +520,9 @@ export component LoginPage inherits Rectangle {
                                 }
                             }
                         }
-                        if Login.phase == LoginPhase.loading: Spinner {
+                        if Login.phase == LoginPhase.loading: CatLoading {
                             width: 40px;
                             height: 40px;
-                            indeterminate: true;
                         }
                         if Login.phase == LoginPhase.failed: Rectangle {
                             Text {

@@ -24,7 +24,7 @@ import { Design, Motion, Type } from "design.slint";
 import { Theme } from "theme.slint";
 import { MediaImage, MediaViewport } from "media_image.slint";
 import { BottomSheet } from "bottom_sheet.slint";
-import { Spinner } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 
 // 评论 / 动态的一张配图（原在 `reply_list.slint`，搬到这里免得两边互相
 // import；`reply_list.slint` 照旧转出它）。
@@ -926,12 +926,13 @@ export component ImageViewerLayer inherits Rectangle {
     }
 
     // 加载中 / 失败（当前页）。
-    if !root.flying && root.count > 0 && ImageViewer.images[root.current].phase == 0: Spinner {
+    if !root.flying && root.count > 0 && ImageViewer.images[root.current].phase == 0: CatLoading {
+        // 黑底固定，不跟主题。
+        dark: true;
         x: root.width - self.width - root.inset-right - 20px;
         y: root.height - self.height - root.inset-bottom - 20px;
         width: 24px;
         height: 24px;
-        indeterminate: true;
     }
     if !root.flying && root.count > 0 && ImageViewer.images[root.current].phase == 2: Rectangle {
         width: fail-row.preferred-width + 32px;

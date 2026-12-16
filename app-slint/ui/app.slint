@@ -199,6 +199,7 @@ import { SponsorSettingPage } from "sponsor_settings.slint";
 import { GlassNavBar, SideNavBar } from "glass_nav.slint";
 import { DynUp, DynUpRail } from "dyn_up.slint";
 import { SideDrawer } from "side_drawer.slint";
+import { CatSplash } from "cat_splash.slint";
 import { CoverZoom, CoverZoomLayer } from "cover_zoom.slint";
 export { SponsorSetting, SponsorSettingRow } from "sponsor_settings.slint";
 
@@ -358,6 +359,12 @@ export component AppWindow inherits Window {
     default-font-family: app-font-family;
     default-font-weight: app-font-weight;
     default-font-size: 14px * app-text-scale;
+
+    // 启动动画（#960）：Rust 在 run() 里打开并随机给一种，播完自己关。默认关，
+    // 测试与调试里直接建窗口时不会被它盖住。
+    in-out property <bool> splash-shown;
+    in property <int> splash-variant;
+    property <float> splash-nav-hidden;
 
     // 默认打开「推荐」，与基线一致。
     in-out property <int> current-tab: 1;
@@ -2126,7 +2133,8 @@ export component AppWindow inherits Window {
             compact: root.compact;
             available-width: parent.width;
             x: (parent.width - self.width) / 2;
-            y: parent.height - self.height - root.nav-margin + root.home-nav-shift;
+            y: parent.height - self.height - root.nav-margin + root.home-nav-shift
+                + root.splash-nav-hidden * (root.nav-reserve + root.inset-bottom);
             selected: root.selected-root;
             badges: root.nav-badges;
             dots: root.nav-dots;
@@ -2270,6 +2278,30 @@ export component AppWindow inherits Window {
                 source: @image-url("icons/kk_back.svg");
                 colorize: parent.progress >= 1 ? white : Design.text-primary;
             }
+        }
+    }
+
+    // 启动动画（#960）：盖住整窗（含安全区），只让桌面的窗口按钮在它上面。首屏
+    // 有结果（含失败）就提前退场；冷启动直接进了别的页（外部链接）同样。
+    if root.splash-shown: CatSplash {
+        width: root.width;
+        height: root.height;
+        variant: root.splash-variant;
+        ready: root.page != 0
+            || (root.current-tab == 0 ? LiveFeed.phase != FeedPhase.loading
+                : root.current-tab == 1 ? RcmdFeed.phase != FeedPhase.loading
+                : root.current-tab == 2 ? HotFeed.phase != FeedPhase.loading : false);
+        floor-y: root.show-bottom-nav
+            ? root.height - root.inset-bottom - root.nav-reserve + 12px : root.height;
+        init => {
+            root.splash-nav-hidden = self.nav-hidden;
+        }
+        changed nav-hidden => {
+            root.splash-nav-hidden = self.nav-hidden;
+        }
+        finished => {
+            root.splash-nav-hidden = 0;
+            root.splash-shown = false;
         }
     }
 

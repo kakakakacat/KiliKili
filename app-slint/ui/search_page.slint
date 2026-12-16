@@ -12,7 +12,8 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // - 搜索结果页在 #364 接入。
 // - 网址 / av / bv 号直接跳转要视频页（模块 3），现在一律按关键词搜。
 
-import { ScrollView, Spinner } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { Design, Motion, Type } from "design.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -134,10 +135,9 @@ component HotBoard inherits VerticalLayout {
     if phase == FeedPhase.loading && words.length == 0: HorizontalLayout {
         height: 60px;
         alignment: center;
-        Spinner {
+        CatLoading {
             width: 24px;
             height: 24px;
-            indeterminate: true;
         }
     }
 

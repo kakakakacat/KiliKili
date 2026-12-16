@@ -766,6 +766,8 @@ export component AppWindow inherits Window {
     }
     changed page => {
         root.home-bars-receded = false;
+        // 这次是打开（而不是返回）：下面会把 `nav-dir` 清零，先记下来。
+        let opened = root.nav-dir > 0;
         if root.nav-dir != 0 && !CoverZoom.armed && !(zoom-on && !zoom-back && prev-page == 5) {
             root.page-slide();
         }
@@ -790,6 +792,10 @@ export component AppWindow inherits Window {
         }
         prev-page = page;
         if page == 3 {
+            // 从首页等入口新打开时清掉上一次的输入（#969），从结果页返回时保留。
+            if opened {
+                search-page.reset-input();
+            }
             search-page.focus-input();
         } else if page == 10 {
             // 打开与从别的页返回都刷新（基线返回本页时 `_autoRefresh`）。

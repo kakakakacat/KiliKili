@@ -591,6 +591,7 @@ pub fn install(
     });
     p.on_step_speed(step_speed);
     p.on_long_press(long_press);
+    p.on_restart_from_beginning(|| seek_to_ms(0));
     p.on_pan_start(gesture::pan_start);
     p.on_pan_move(gesture::pan_move);
     p.on_pan_end(gesture::pan_end);
@@ -1237,7 +1238,13 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                     c.local.is_some(),
                 ));
                 p.set_preview_charge(c.preview_reason == Some(PreviewReason::Charge));
+                let explicit = c.start_ms;
                 let start_ms = resume::start(c, fetched.cid, &fetched.play);
+                // 自动续播到上次的位置：进度条旁提示几秒（#969）。
+                let notice = bili_domain::play_resume::resume_notice(explicit, start_ms)
+                    .map(|ms| format!("已跳转到上次观看位置 {}", clock(ms)))
+                    .unwrap_or_default();
+                p.set_resume_hint(notice.into());
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -1652,6 +1659,8 @@ fn stop_playback(c: &mut Core) {
         p.set_preview_end(0);
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
+        // 换片、关闭：上一条的续播提示不带到下一条（#969）。
+        p.set_resume_hint("".into());
     }
     crate::danmaku::close();
     crate::sponsor::close();

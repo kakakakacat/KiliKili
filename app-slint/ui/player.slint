@@ -134,6 +134,11 @@ export global Player {
     callback step-speed(int);
     // 长按画面开始 / 松开（基线 `setLongPressStatus`）；只在播放中生效，Rust 判。
     callback long-press(bool);
+    // 自动续播的提示（#969）：起播时自动跳到了上次观看位置，Rust 写「已跳转到上次
+    // 观看位置 12:34」；空串不显示。画面就绪后显示几秒自己清掉（见 `resume-timer`），
+    // 点「从头播放」也清掉。
+    in-out property <string> resume-hint;
+    callback restart-from-beginning();
     // 播放区的逻辑尺寸；Rust 按窗口当前缩放换成物理像素再分配纹理（#633）。
     callback surface-resized(float, float);
     // 每次开播 Rust 加一，播放区见变就重报一次尺寸与位置（#966）。停播会清掉
@@ -820,6 +825,77 @@ export component VideoPlayer inherits Rectangle {
         y: 56px + root.edge-top;
         width: parent.width / 2;
         height: parent.height - 56px - 80px - root.edge-top - root.edge-bottom;
+    }
+
+    // ---- 自动续播提示（#969）----
+    // 进度条上方左侧一个胶囊：「已跳转到上次观看位置 12:34 · 从头播放」。画面
+    // 就绪才开始计时，loading 期间不白白耗掉显示时间；显示 5 秒后淡出。
+    property <bool> resume-showing: Player.resume-hint != "" && Player.phase == PlayerPhase.ready && !Player.pip;
+    resume-timer := Timer {
+        interval: 5s;
+        // 不在 triggered 里写 running：那会断开这条绑定，下一条视频就不再计时。
+        running: root.resume-showing;
+        triggered => {
+            Player.resume-hint = "";
+        }
+    }
+    // 淡出时文字要留着，不然胶囊先变空再消失。
+    property <string> resume-text;
+    changed resume-showing => {
+        if self.resume-showing {
+            self.resume-text = Player.resume-hint;
+        }
+    }
+    property <float> resume-opacity: root.resume-showing ? 1 : 0;
+    animate resume-opacity {
+        duration: root.resume-showing ? Motion.pop-enter : Motion.pop-exit;
+        easing: root.resume-showing ? Motion.enter-ease : Motion.exit-ease;
+    }
+    Rectangle {
+        property <length> pad: self.height / 2;
+        x: 12px + root.edge-left;
+        // 停在底栏（约 80）之上；出现时从下面微微浮上来，消失时沉回去。
+        y: root.height - 80px - root.edge-bottom - self.height + (1 - root.resume-opacity) * self.pad;
+        height: max(resume-label.preferred-height, resume-restart.preferred-height) + 12px;
+        width: min(root.width - self.x - 12px - root.edge-right, resume-row.preferred-width);
+        visible: root.resume-opacity > 0;
+        opacity: root.resume-opacity;
+        border-radius: self.height / 2;
+        background: Design.player-overlay-fill;
+        border-width: 1px;
+        border-color: Design.player-overlay-edge;
+        resume-row := HorizontalLayout {
+            padding-left: parent.pad;
+            padding-right: parent.pad;
+            spacing: parent.pad * 0.6;
+            alignment: start;
+            resume-label := Text {
+                text: root.resume-text;
+                color: Design.on-image;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            resume-restart := Text {
+                text: "从头播放";
+                color: Design.accent;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                TouchArea {
+                    // 点按区比字大一圈，手指好点。
+                    x: -parent.height * 0.4;
+                    y: -parent.height * 0.4;
+                    width: parent.width + parent.height * 0.8;
+                    height: parent.height * 1.8;
+                    enabled: root.resume-showing;
+                    clicked => {
+                        Player.resume-hint = "";
+                        Player.restart-from-beginning();
+                    }
+                }
+            }
+        }
     }
 
     // 长按倍速提示（基线 view.dart 顶部居中的「x倍速中」）。

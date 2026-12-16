@@ -1847,7 +1847,45 @@ pub fn process_mouse_input(
         }
         // Keep the delayed event but transfer the just-attempted dispatch's cursor.
         mouse_input_state.cursor = result.cursor;
-        return MouseInputResult { state: mouse_input_state, accepted };
+        // KiliKili 补丁（#939）：扣住按下的那一层（`TabPager` 的 SwipeGestureHandler）不要这次
+        // 移动（没抢走），而里面的列表要到 100 ms 的扣留到期才收到按下——这之前的移动全被
+        // 扔掉，抬手又早于到期的话，整段快甩一下都没滚。移动已经过了拖动阈值，就说明不是
+        // 轻点，此刻就把按下交给里面（等于扣留提前到期，后面走的是到期之后那条老路），
+        // 再把这次移动重新分发一遍，让里面的列表当场接住。
+        // 刻意只在过了阈值时提前：轻点和按住不动时按下照旧等满扣留，按钮按下反馈的时机
+        // 不变；过阈值的那次移动里列表当场就把手势抢走，行的按下态不会露出来。
+        // 计时器已经到期（`_timer` 为 None）的就不再补，免得每次移动都重放一遍按下。
+        let flush_delayed_press = is_move
+            && !result.grabbed
+            && mouse_input_state.delayed.as_ref().is_some_and(|delayed| {
+                delayed._timer.is_some()
+                    && Option::zip(delayed.original_event.position(), mouse_event.position())
+                        .is_some_and(|(pressed, now)| {
+                            let delta = now - pressed;
+                            let threshold = crate::items::DISTANCE_THRESHOLD.get();
+                            delta.x.abs() > threshold || delta.y.abs() > threshold
+                        })
+            });
+        if !flush_delayed_press {
+            return MouseInputResult { state: mouse_input_state, accepted };
+        }
+        let offset = mouse_input_state.offset;
+        let mut state = process_delayed_event(window_adapter, mouse_input_state);
+        // `handle_mouse_grab` 自己会减去弹窗偏移，而这里的事件已经减过一次。
+        let mut grab_event = mouse_event.clone();
+        grab_event.translate(offset.to_vector());
+        let grab = handle_mouse_grab(&grab_event, window_adapter, &mut state);
+        let Some(mut event) = grab.event else {
+            return MouseInputResult { state, accepted: grab.accepted };
+        };
+        event.translate(-offset.to_vector());
+        // 扣留已经交出去了，这一层递归不会再走到这里。
+        let redispatched =
+            process_mouse_input(root, menu_owner_path, &event, window_adapter, state);
+        return MouseInputResult {
+            state: redispatched.state,
+            accepted: redispatched.accepted || grab.accepted,
+        };
     }
     send_exit_events(&mouse_input_state, &mut result, mouse_event.position(), window_adapter);
 

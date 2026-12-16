@@ -9,6 +9,7 @@ mod chat_slots;
 mod dyn_slots;
 mod dyn_up_slots;
 mod emote_slots;
+mod fast_fling;
 mod feed_grid;
 mod grid_slots;
 mod hero_banner;

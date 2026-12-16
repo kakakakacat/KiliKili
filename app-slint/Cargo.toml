@@ -225,6 +225,9 @@ incremental = true
 # - window.rs 的 `ensure_tree_instantiated`（#935）：没有东西要更新时不再遍历整棵
 #   界面树，连带 properties.rs 的 `evaluate_keeping_changes` 与 model/repeater.rs
 #   里 ListView 的两处依赖登记，这三个文件的要一起搬。
+# - input.rs 的 `process_mouse_input`（#939）：外层（`TabPager`）扣住按下的 100 ms 里
+#   移动过了拖动阈值，就提前把按下交给里面的列表，否则这之内的快甩整段被吞；
+#   连带 items/flickable.rs 的 `DISTANCE_THRESHOLD` 放宽成 pub(crate)、items.rs 转出。
 # 升级 Slint 时先看上游修了没有：修了就删掉对应补丁（全修了就删掉这一段与 vendor/
 # 目录）；没修就把新版拷进来重打这几处补丁（搜「KiliKili 补丁」）。
 [patch.crates-io]

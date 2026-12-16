@@ -482,10 +482,12 @@ impl Flickable {
 }
 
 /// The distance required before it starts flicking if there is another item intercepting the mouse.
+///
+/// KiliKili 补丁（#939）：由 `pub(super)` 放宽到 `pub(crate)`，input.rs 的快甩补丁要用。
 #[cfg(not(target_os = "ios"))]
-pub(super) const DISTANCE_THRESHOLD: LogicalLength = LogicalLength::new(8 as _);
+pub(crate) const DISTANCE_THRESHOLD: LogicalLength = LogicalLength::new(8 as _);
 #[cfg(target_os = "ios")]
-pub(super) const DISTANCE_THRESHOLD: LogicalLength = LogicalLength::new(10 as _);
+pub(crate) const DISTANCE_THRESHOLD: LogicalLength = LogicalLength::new(10 as _);
 /// Time required before we stop caring about child event if the mouse hasn't been moved
 pub(super) const DURATION_THRESHOLD: Duration = Duration::from_millis(500);
 /// The delay to which press are forwarded to the inner item

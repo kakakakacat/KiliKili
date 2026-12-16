@@ -1880,6 +1880,9 @@ fn sync_upscale(c: &mut Core) {
     match player.apply_upscale(wanted, dir) {
         Ok(()) => {
             c.upscale_applied = Some(wanted);
+            // 插帧的降档是在旧负载下判的，作废重来（#949）。放在这里而不是
+            // `set_upscale`：进出全屏跨过着色器门槛时负载同样会变。
+            c.interp_event(InterpEvent::RenderLoadChanged);
             c.force_render();
         }
         Err(e) => eprintln!("[player] 超分设置失败：{e}"),

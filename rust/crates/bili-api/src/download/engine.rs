@@ -89,8 +89,6 @@ pub struct Config {
     pub transport: TransportConfig,
     /// 编码、CDN 偏好；`audio_quality` 是条目没存音质时用的默认音质。
     pub prefs: PlayPrefs,
-    /// 未登录试看 1080P（基线 `Pref.p1080`，默认开）。
-    pub p1080: bool,
     /// 下载时顺带缓存播放信息：字幕与看点（基线 `cachePlayInfo`，默认开）。
     pub cache_play_info: bool,
 }
@@ -433,7 +431,7 @@ impl Engine {
             cid,
             qn: config.prefs.video_quality.max,
             video_type: task::play_video_type(ep.as_ref().map(|e| e.from.as_str()), auth.logged_in),
-            try_look: task::play_try_look(auth.logged_in, config.p1080),
+            try_look: task::play_try_look(auth.logged_in),
             voice_balance: true,
             language: None,
             fallback: false,
@@ -729,7 +727,7 @@ async fn fetch_media(
         cid,
         qn: info.prefered_video_quality,
         video_type: task::play_video_type(ep.map(|e| e.from.as_str()), auth.logged_in),
-        try_look: task::play_try_look(auth.logged_in, config.p1080),
+        try_look: task::play_try_look(auth.logged_in),
         voice_balance: true,
         language: None,
         fallback: false,

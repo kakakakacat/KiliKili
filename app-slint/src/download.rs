@@ -277,7 +277,7 @@ pub fn engine() -> Option<Engine> {
     ENGINE.with(|e| e.borrow().as_ref().map(|h| h.engine.clone()))
 }
 
-/// 把设置里的画质偏好、编码、CDN、试看与空降助手开关同步给引擎。设置变了
+/// 把设置里的画质偏好、编码、CDN 与空降助手开关同步给引擎。设置变了
 /// 由设置页调（#650）；每次建任务前也会调一次。
 pub fn refresh_config() {
     let Some(store) = store() else {
@@ -292,7 +292,6 @@ pub fn refresh_config() {
             h.engine.set_config(engine::Config {
                 transport: TransportConfig::default(),
                 prefs: bili_core::prefs::play_prefs(&settings, false),
-                p1080: settings.bool("p1080"),
                 cache_play_info: settings.bool(CACHE_PLAY_INFO_KEY),
             });
         }

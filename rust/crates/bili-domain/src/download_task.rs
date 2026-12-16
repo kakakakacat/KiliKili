@@ -89,10 +89,11 @@ pub fn play_video_type(ep_from: Option<&str>, logged_in: bool) -> VideoType {
     }
 }
 
-/// 未登录试看 1080P（基线 `tryLook: !isLogin && Pref.p1080`）。
+/// 要不要试看 1080P（`try_look`），播放与离线缓存共用：取流账号未登录就要。
+/// 基线另有开关 `Pref.p1080`，这里刻意不留，固定启用。
 #[must_use]
-pub const fn play_try_look(logged_in: bool, p1080: bool) -> bool {
-    !logged_in && p1080
+pub const fn play_try_look(logged_in: bool) -> bool {
+    !logged_in
 }
 
 /// 弹幕要取几个分段（基线 `(totalTimeMilli / segLength).ceil()`）。时长不是
@@ -392,9 +393,8 @@ mod tests {
         assert_eq!(play_video_type(Some("bangumi"), true), VideoType::Pgc);
         assert_eq!(play_video_type(Some("bangumi"), false), VideoType::Ugc);
         assert_eq!(play_video_type(None, true), VideoType::Ugc);
-        assert!(play_try_look(false, true));
-        assert!(!play_try_look(true, true));
-        assert!(!play_try_look(false, false));
+        assert!(play_try_look(false));
+        assert!(!play_try_look(true));
     }
 
     #[test]

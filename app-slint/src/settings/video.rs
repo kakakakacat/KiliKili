@@ -1,12 +1,13 @@
 //! 音视频设置（#617，对应基线 `v0.1.0:lib/pages/setting/models/video_settings.dart`
 //! 与 `v0.1.0:lib/pages/setting/widgets/select_dialog.dart` 的 `CdnSelectDialog`）。
 //!
-//! 设置项的有无、顺序、默认值同基线；画质 / 音质按 #586 只列分辨率档（「最高
+//! 设置项的有无、顺序、默认值同基线（「免登录1080P」除外：未登录时固定启用，
+//! 不给开关）；画质 / 音质按 #586 只列分辨率档（「最高
 //! xxx」，视频没有该档时自动降级），另加「有 HDR/杜比视界时优先」开关
 //! （`preferHdr`，Wi-Fi 与蜂窝网络共用），放在两项画质之后。
 //!
 //! 改了之后在哪里生效：
-//! - 画质 / 音质 / 解码格式 / CDN / 音频不跟随 CDN / 免登录 1080P：播放器每次
+//! - 画质 / 音质 / 解码格式 / CDN / 音频不跟随 CDN：播放器每次
 //!   打开视频时读（`player::open`，规则 `bili_core::prefs::play_prefs`）。在
 //!   播放器里手动切过清晰度时，本次运行之后打开的视频沿用手动选的那档（同基线
 //!   `cacheVideoQa`）；在这里改了画质或 HDR 开关就作废它。
@@ -207,14 +208,6 @@ pub fn items() -> Vec<Item> {
             },
         )
         .subtitle("以较低功耗播放视频，若异常卡死请关闭"),
-        Item::new(
-            "免登录1080P",
-            Kind::Switch {
-                key: "p1080",
-                split: None,
-            },
-        )
-        .subtitle("免登录查看1080P视频"),
         // 基线是一个锁着的、恒开的开关，只作说明。
         Item::new("B站定向流量支持", Kind::Normal { tap: None })
             .subtitle("若套餐含B站定向流量，则会自动使用。可查阅运营商的流量记录确认。"),
@@ -589,7 +582,6 @@ mod tests {
         let titles: Vec<String> = items().iter().map(Item::display_title).collect();
         let mut want = vec![
             "开启硬解",
-            "免登录1080P",
             "B站定向流量支持",
             "CDN 设置",
             "直播 CDN 设置",

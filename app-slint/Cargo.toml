@@ -230,5 +230,15 @@ incremental = true
 #   连带 items/flickable.rs 的 `DISTANCE_THRESHOLD` 放宽成 pub(crate)、items.rs 转出。
 # 升级 Slint 时先看上游修了没有：修了就删掉对应补丁（全修了就删掉这一段与 vendor/
 # 目录）；没修就把新版拷进来重打这几处补丁（搜「KiliKili 补丁」）。
+#
+# vendor/winit 是 crates.io 上 winit 0.30.13 的拷贝，打了上游未合的
+# rust-windowing/winit#4592（e49d771a，三个提交合起来的 diff）：iOS 的视图原先只实现
+# `UIKeyInput`，系统不给它开拼音 / 假名 / 韩文这类要先组字的输入法，中文打不进去
+# （#964）。补丁让视图实现 `UITextInput`，组字走 `Ime::Preedit` / `Ime::Commit`；
+# 改动只在 src/platform_impl/ios/（新增 ime.rs，改 mod.rs、view.rs）与 Cargo.toml 里
+# iOS 的 objc2-foundation 多开三个 feature。其他平台编出来与原版相同。
+# 升级 winit（随 Slint）时先看 #4592 或它移植到 winit-uikit 的 #4595 合了没有：
+# 合了就删掉 vendor/winit 与下面这一行。
 [patch.crates-io]
 i-slint-core = { path = "vendor/i-slint-core" }
+winit = { path = "vendor/winit" }

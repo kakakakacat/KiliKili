@@ -391,7 +391,12 @@ export component VideoPlayer inherits Rectangle {
 
     // 控制层离四边要让开的距离（#813）：全屏时画面与黑底铺满整窗，返回键、
     // 进度条、按钮和弹出菜单缩进安全区；非全屏时播放器已在安全区里，全是 0。
-    property <length> edge-top: Player.fullscreen ? Player.safe-top : 0px;
+    // 横屏全屏时顶部不让（#969）：全屏时状态栏已藏起来（iOS `prefersStatusBarHidden`、
+    // Android 藏系统栏），横屏时刘海 / 灵动岛在左右两侧，顶上没有东西要躲；而平台
+    // 报的安全区上边在横屏全屏时仍可能带着状态栏那一截，顶栏按钮就离屏幕顶端
+    // 空出一大段（0.2.1 iOS 验收）。竖屏全屏（竖版视频）灵动岛在顶上，照旧让。
+    property <bool> landscape-fullscreen: Player.fullscreen && root.width > root.height;
+    property <length> edge-top: Player.fullscreen && !self.landscape-fullscreen ? Player.safe-top : 0px;
     property <length> edge-left: Player.fullscreen ? Player.safe-left : 0px;
     property <length> edge-bottom: Player.fullscreen ? Player.safe-bottom : 0px;
     property <length> edge-right: Player.fullscreen ? Player.safe-right : 0px;

@@ -284,8 +284,8 @@ component TextButton inherits Rectangle {
 
 // 进度条：拖动期间显示手指位置，松手才 seek（基线同样只在松手时 seek）。
 // 进度条。指示器兼做播放 / 暂停键（#757 第 30 项）：圆钮里画播放或暂停图标，
-// 在圆钮上点一下（没拖动）切换暂停；在圆钮上拖、或在轨道别处按下拖动都是
-// 拖进度，松手跳转。
+// 在圆钮中心点一下（没拖动）切换暂停，圆钮边缘与轨道别处点一下都是跳转
+// （#969）；在圆钮上拖、或在轨道别处按下拖动都是拖进度，松手跳转。
 component ProgressBar inherits Rectangle {
     in property <float> progress;
     in property <bool> paused;
@@ -294,8 +294,12 @@ component ProgressBar inherits Rectangle {
     out property <bool> dragging: touch.pressed && (root.moved || !root.on-knob);
     property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
     property <float> shown: dragging ? drag-value : progress;
-    // 这次按下落在圆钮上（含 4 px 余量）、之后有没有拖过。
+    // 这次按下落在圆钮中心（见 `knob-hit`）、之后有没有拖过。
     property <bool> on-knob;
+    // 算「点圆钮切暂停」的半径（#969）：只取圆钮中间画图标的那一圈。原先是整个
+    // 圆钮再加 4 px 余量，横向约 36 px 都算点圆钮，想在当前位置附近点一下跳过去
+    // 时常被当成暂停。所有者要求保留圆钮暂停、缩小判定范围；圈外一律跳转。
+    property <length> knob-hit: root.knob * 0.3;
     property <bool> moved;
     property <length> knob: Theme.touch ? 28px : 24px;
     property <length> knob-x: clamp(root.width * root.shown - root.knob / 2, 0px, max(0px, root.width - root.knob));
@@ -347,7 +351,7 @@ component ProgressBar inherits Rectangle {
                 return;
             }
             if e.kind == PointerEventKind.down {
-                root.on-knob = abs(self.mouse-x - (root.knob-x + root.knob / 2)) <= root.knob / 2 + 4px;
+                root.on-knob = abs(self.mouse-x - (root.knob-x + root.knob / 2)) <= root.knob-hit;
                 root.moved = false;
             } else if e.kind == PointerEventKind.up {
                 if root.on-knob && !root.moved {

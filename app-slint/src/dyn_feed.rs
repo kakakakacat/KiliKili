@@ -157,6 +157,9 @@ enum Link {
     Vote(i64),
     /// 图文全文（动态 id，#495）。
     Opus(String),
+    /// 网页、商品、抽奖结果链接（#957）：基线 `rich_node_panel.dart` 一律
+    /// `PageUtils.handleWebview`。
+    Web(String),
     /// 还没迁过来的页面，提示它的名字。
     Unsupported(&'static str),
 }
@@ -1328,7 +1331,7 @@ fn spans(t: &mut Tab, rich: &DynRichText) -> Vec<Span> {
             DynRichAction::Space(mid) => Some(Link::Space(*mid)),
             DynRichAction::Search(w) => Some(Link::Search(w.clone())),
             DynRichAction::Video(bvid) => Some(Link::Video(bvid.clone())),
-            DynRichAction::Web(_) => Some(Link::Unsupported("网页")),
+            DynRichAction::Web(url) => Some(Link::Web(url.clone())),
             DynRichAction::Vote(id) => Some(Link::Vote(*id)),
             DynRichAction::ViewPicture(_) => Some(Link::Unsupported("查看图片")),
             DynRichAction::Opus(id) => Some(Link::Opus(id.clone())),
@@ -2021,6 +2024,7 @@ fn link(t: i32, url: &str) {
         }
         Link::Vote(id) => crate::dyn_vote::open(id, None),
         Link::Opus(id) => crate::article::open(bili_domain::article::ArticleKind::Opus, &id),
+        Link::Web(url) => crate::link::handle_webview(&url, false),
         Link::Unsupported(what) => toast(&format!("「{what}」还没迁移到这个版本")),
     }
 }

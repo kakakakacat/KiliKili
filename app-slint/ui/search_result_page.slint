@@ -304,6 +304,8 @@ export component SearchResultPage inherits Rectangle {
             label-size: 13px;
             selected-weight: 400;
             chip: true;
+            // 胶囊本身已标出当前分类，下面不再画指示条（#969，所有者要求）。
+            indicator-height: 0px;
             unselected-color: Design.text-secondary;
             select(i) => { SearchResults.select(i); }
         }

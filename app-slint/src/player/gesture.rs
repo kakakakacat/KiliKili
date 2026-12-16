@@ -141,9 +141,15 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
         }
         if pan.kind == Some(PanKind::Brightness) {
             pan.brightness = read_brightness();
+            if let Some(b) = pan.brightness {
+                level(true, b);
+            }
         }
         if pan.kind == Some(PanKind::Volume) {
             pan.volume = with_core(|c| f64::from(c.volume) / 100.0);
+            if let Some(v) = pan.volume {
+                level(false, v);
+            }
         }
         // 判定这一下只定类别，不动（同基线：判出来的那次 update 直接 return）。
         return pan.kind.is_some();
@@ -154,9 +160,8 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
             if let Some(current) = pan.volume {
                 let next = player_gesture::volume_after(current, delta.1, h, 1.0);
                 pan.volume = Some(next);
-                let volume = (next * 100.0) as f32;
-                set_volume(volume, true);
-                hint(&format!("音量 {}%", volume.round() as i32));
+                set_volume((next * 100.0) as f32, true);
+                level(false, next);
             }
         }
         PanKind::Fullscreen if !pan.settled => {
@@ -180,7 +185,7 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
                 pan.brightness = Some(next);
                 write_brightness(next);
                 BRIGHTNESS_TOUCHED.with(|t| t.set(true));
-                hint(&format!("亮度 {}%", (next * 100.0).round() as i32));
+                level(true, next);
             }
         }
         // 已判过方向的全屏滑动不再处理。
@@ -226,6 +231,7 @@ pub(super) fn pan_end() {
     };
     if pan.kind.is_some() {
         hint("");
+        hide_level();
     }
     if pan.kind == Some(PanKind::Volume) {
         // 滑动期间没收系统的音量回调（见 [`volume_pan_active`]），松手后按系统
@@ -251,6 +257,26 @@ pub(super) fn volume_pan_active() -> bool {
             .as_ref()
             .is_some_and(|pan| pan.kind == Some(PanKind::Volume))
     })
+}
+
+/// 竖滑时的竖直胶囊条（#969）：只画比例，不写数字。`brightness` 区分图标。
+fn level(brightness: bool, value: f64) {
+    with_core(|c| {
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_level_brightness(brightness);
+            p.set_level_value(value.clamp(0.0, 1.0) as f32);
+            p.set_level_visible(true);
+        }
+    });
+}
+
+fn hide_level() {
+    with_core(|c| {
+        if let Some(app) = ui(c) {
+            app.global::<Player>().set_level_visible(false);
+        }
+    });
 }
 
 fn hint(text: &str) {

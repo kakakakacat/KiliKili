@@ -155,8 +155,13 @@ export global Player {
     in property <length> hole-height;
 
     // ---- 触屏手势（#401），只在触屏档发 ----
-    // 手势进行中的提示（横滑的目标时间、音量）；空串不显示。Rust 写入。
+    // 手势进行中的提示（横滑的目标时间）；空串不显示。Rust 写入。
     in property <string> gesture-hint;
+    // 竖滑调音量 / 亮度的竖直胶囊条（#969）：显示与否、是亮度还是音量、当前值 0..1。
+    // 松手只把 `level-visible` 置假，另外两个留着，淡出时图标和长度不跳。
+    in property <bool> level-visible;
+    in property <bool> level-brightness;
+    in property <float> level-value;
     // 坐标都是播放区内的逻辑像素（不带单位）。按下：x, y, 宽, 高。
     callback pan-start(float, float, float, float);
     // 移动：x, y。返回这次按下是否已经算滑动（是就取消长按、不当点按）。
@@ -827,7 +832,57 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    // 触屏手势的提示（横滑目标时间、音量），画面正中。
+    // 竖滑调音量 / 亮度（#969）：画面正中一根竖直的胶囊条，不写数字，只用填充
+    // 高度占整根的比例表示当前值；图标在胶囊下面，区分音量 / 亮度。高度随播放区
+    // 高度走（竖屏小窗矮、横屏全屏高），宽度随高度，图标随宽度。
+    property <length> level-track-h: clamp(root.height * 0.36, 64px, 200px);
+    property <length> level-track-w: clamp(self.level-track-h * 0.14, 8px, 14px);
+    property <length> level-pad: self.level-track-w;
+    property <length> level-icon: self.level-track-w * 1.6;
+    property <float> level-opacity: Player.level-visible ? 1 : 0;
+    animate level-opacity {
+        duration: Player.level-visible ? Motion.pop-enter : Motion.pop-exit;
+        easing: Player.level-visible ? Motion.enter-ease : Motion.exit-ease;
+    }
+    Rectangle {
+        width: root.level-track-w + root.level-pad * 2;
+        height: root.level-track-h + root.level-icon + root.level-pad * 3;
+        x: (parent.width - self.width) / 2;
+        // 出现时从下面微微浮上来，消失时沉回去；随同一个进度走，打断时接着走。
+        y: (parent.height - self.height) / 2 + (1 - root.level-opacity) * root.level-pad;
+        visible: root.level-opacity > 0;
+        opacity: root.level-opacity;
+        border-radius: self.width / 2;
+        background: Design.player-overlay-fill;
+        border-width: 1px;
+        border-color: Design.player-overlay-edge;
+        level-track := Rectangle {
+            x: root.level-pad;
+            y: root.level-pad;
+            width: root.level-track-w;
+            height: root.level-track-h;
+            border-radius: self.width / 2;
+            background: #FFFFFF38;
+            clip: true;
+            Rectangle {
+                property <length> fill: parent.height * clamp(Player.level-value, 0, 1);
+                y: parent.height - self.fill;
+                width: parent.width;
+                height: self.fill;
+                background: Design.on-image;
+            }
+        }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: level-track.y + level-track.height + root.level-pad;
+            width: root.level-icon;
+            height: root.level-icon;
+            source: Player.level-brightness ? @image-url("icons/theme_light.svg") : (Player.level-value <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/volume.svg"));
+            colorize: Design.on-image;
+        }
+    }
+
+    // 触屏手势的提示（横滑目标时间），画面正中。
     if Player.gesture-hint != "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;

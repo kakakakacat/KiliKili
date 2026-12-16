@@ -483,7 +483,7 @@ export component VideoPlayer inherits Rectangle {
     // 控件组显隐时顶栏、底栏各朝外让一点（设计稿：上下各 8），只淡入淡出显得
     // 「闪」一下；位移随同一个进度走，打断时从当前位置接着走。
     property <length> controls-shift: (1 - root.controls-opacity) * 8px;
-    // 这次按下已经算长按：松开时恢复倍速，且不再当点按（不切暂停）。
+    // 这次按下已经算长按：抬手不再当点按（不切暂停）。恢复倍速不靠它，见 `area` 的 up。
     property <bool> long-fired;
     // 这次按下已经算滑动（触屏手势）：不再当点按。
     property <bool> panned;
@@ -643,9 +643,10 @@ export component VideoPlayer inherits Rectangle {
                 }
             } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
                 long-timer.running = false;
-                if root.long-fired {
-                    Player.long-press(false);
-                }
+                // 不看 `long-fired`，松手 / 取消一律收回长按（#969）：TouchArea 抬手时先发
+                // `clicked` 再发 up，而 `clicked` 里会清掉 `long-fired`，以前在这里判它，
+                // 长按倍速松手就一直不恢复。没在长按时 Rust 那边直接忽略。
+                Player.long-press(false);
                 if Theme.touch {
                     Player.pan-end();
                 }

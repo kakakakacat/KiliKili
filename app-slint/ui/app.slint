@@ -348,7 +348,10 @@ export component AppWindow inherits Window {
     min-height: Theme.touch ? 0px : 480px;
     // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
-    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
+    // 搜索页、搜索结果页、问题反馈页自己铺的是 Canvas 底色，而页面树缩在安全区
+    // 里，状态栏那一条露的是这里的窗口底色：不跟着换就是一条颜色不同的带子
+    // （#969，iOS 验收发现；Android 同理）。
+    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 || page == 3 || page == 4 || page == 131 ? Design.canvas : Theme.surface;
     in property <bool> video-layer-alpha: false;
     background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /

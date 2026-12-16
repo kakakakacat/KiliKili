@@ -27,6 +27,9 @@ pub enum Event {
     Seek,
     /// 切集、切清晰度：片源换了，帧率可能也换了。
     SourceChanged,
+    /// 片源没变，但每张源帧的 GPU 开销变了：超分换档、开关，或播放区尺寸变化
+    /// 让着色器开始 / 停止生效（#949）。
+    RenderLoadChanged,
     /// 退到后台（且没进画中画）。
     Background,
     Foreground,
@@ -266,6 +269,10 @@ impl Controller {
                 self.src_fps_candidate = None;
                 self.last_direct_t = None;
             }
+            // 时间轴没断，环与源帧率照用，只让回退重新评估。不清的话，开超分
+            // 压出来的降档在关掉超分后还在，要等 30 秒到 5 分钟（退避翻倍后）
+            // 才试着升回去，看起来就是「关了也不恢复」。
+            Event::RenderLoadChanged => self.governor.reset_load(),
             Event::Background => {
                 self.phase = Phase::Background;
                 self.ring.clear();
@@ -863,6 +870,43 @@ mod tests {
             "{:?}",
             sim.c.decision()
         );
+    }
+
+    #[test]
+    fn a_render_load_change_retries_at_once_but_still_falls_back() {
+        let mut sim = Sim::new(Setting::FollowDisplay);
+        sim.run(60);
+        // 开着超分：每帧都超时，降档。
+        let overload = |sim: &mut Sim| {
+            for _ in 0..200 {
+                sim.step();
+                sim.c.end_vsync(40_000);
+            }
+        };
+        overload(&mut sim);
+        assert_eq!(sim.c.decision(), Decision::Direct(DirectReason::Fallback));
+        // 换到另一档仍然太重：重新试过之后照样回退，不会卡在掉帧里。
+        sim.c.on_event(Event::RenderLoadChanged);
+        sim.step();
+        assert!(matches!(sim.c.decision(), Decision::Interp(_)));
+        overload(&mut sim);
+        assert_eq!(sim.c.decision(), Decision::Direct(DirectReason::Fallback));
+        // 关掉超分：下一个 vsync 就恢复插帧，并且稳得住。
+        sim.c.on_event(Event::RenderLoadChanged);
+        sim.step();
+        assert!(matches!(sim.c.decision(), Decision::Interp(_)));
+        sim.run(5 * 60);
+        assert!(matches!(sim.c.decision(), Decision::Interp(_)));
+    }
+
+    #[test]
+    fn a_render_load_change_does_not_override_thermal() {
+        let mut sim = Sim::new(Setting::FollowDisplay);
+        sim.run(60);
+        sim.c.set_thermal(Thermal::Severe);
+        sim.c.on_event(Event::RenderLoadChanged);
+        sim.step();
+        assert_eq!(sim.c.decision(), Decision::Direct(DirectReason::Thermal));
     }
 
     #[test]

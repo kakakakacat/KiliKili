@@ -512,6 +512,8 @@ struct Row {
     contest: String,
     /// 点击进番剧详情播放页的季 id（#904）：只有番剧 / 影视结果有。
     season: String,
+    /// 封面右下角的总时长（#969）：只有视频结果有（直播间条目没有），其余为空。
+    duration: String,
 }
 
 async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
@@ -631,6 +633,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 detail: event.game_stage.clone().unwrap_or_default(),
                 cover: String::new(),
                 kind: "赛事",
+                duration: String::new(),
                 bvid: String::new(),
                 mid: String::new(),
                 room: String::new(),
@@ -643,6 +646,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                 detail: activity.desc.clone().unwrap_or_default(),
                 cover: activity.cover.clone().unwrap_or_default(),
                 kind: "活动",
+                duration: String::new(),
                 bvid: String::new(),
                 mid: String::new(),
                 room: activity
@@ -663,6 +667,7 @@ fn all_rows(page: SearchAllResult, clock: (i64, i64)) -> Fetched {
                     .unwrap_or_default(),
                 cover: user.upic.clone().unwrap_or_default(),
                 kind: "用户",
+                duration: String::new(),
                 bvid: String::new(),
                 mid: user.mid.map(|m| m.to_string()).unwrap_or_default(),
                 room: String::new(),
@@ -712,6 +717,11 @@ fn video_row(v: &SearchVideoItem, clock: (i64, i64)) -> Row {
         detail,
         cover: v.pic.clone().unwrap_or_default(),
         kind: if live { "直播" } else { "视频" },
+        duration: if live || v.duration_secs <= 0 {
+            String::new()
+        } else {
+            display_format::duration(v.duration_secs)
+        },
         bvid: if live {
             String::new()
         } else {
@@ -736,6 +746,7 @@ fn pgc_row(v: &SearchPgcItem) -> Row {
         detail: v.desc.clone().unwrap_or_default(),
         cover: v.cover.clone().unwrap_or_default(),
         kind: "番剧/影视",
+        duration: String::new(),
         bvid: String::new(),
         mid: String::new(),
         room: String::new(),
@@ -759,6 +770,7 @@ fn live_row(v: &SearchLiveItem) -> Row {
             .or_else(|| v.user_cover.clone())
             .unwrap_or_default(),
         kind: "直播",
+        duration: String::new(),
         bvid: String::new(),
         mid: String::new(),
         room: v.roomid.map(|r| r.to_string()).unwrap_or_default(),
@@ -778,6 +790,7 @@ fn user_row(v: &SearchUserItem) -> Row {
         ),
         cover: v.upic.clone().unwrap_or_default(),
         kind: "用户",
+        duration: String::new(),
         bvid: String::new(),
         mid: v.mid.map(|m| m.to_string()).unwrap_or_default(),
         room: String::new(),
@@ -797,6 +810,7 @@ fn article_row(v: &SearchArticleItem) -> Row {
         ),
         cover: v.image_urls.first().cloned().unwrap_or_default(),
         kind: "专栏",
+        duration: String::new(),
         bvid: String::new(),
         mid: String::new(),
         room: String::new(),
@@ -846,6 +860,7 @@ fn finish(job: Job, result: Result<Fetched, LoadError>) {
                         room: r.room.into(),
                         season: r.season.into(),
                         contest: r.contest.into(),
+                        duration: r.duration.into(),
                     })
                     .collect();
                 if from == 0 {

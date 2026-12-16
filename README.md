@@ -35,11 +35,19 @@
 | --- | --- |
 | **全面告别 Flutter** | 改用 Slint + Rust 的现代跨平台技术，持续提升性能、减少内存占用 |
 | **界面重新美化** | 首页和视频播放页已重做，其他页面正在逐步适配中 |
-| **GPU 补帧** | 24/30 fps 补到 60，低端机也跑满（[实测](docs/m0/spikes/2026-11-24-interp-218.md)） |
+| **GPU 补帧** | 24/30 fps 视频可跟随屏幕刷新率插帧，负载过高时回退到片源帧率（[实测](docs/m0/spikes/2026-11-24-interp-218.md)） |
 | **Liquid Glass 水滴** | 底栏选中指示，切换时拉伸回弹 |
 | **灵活倍速** | 自定义倍速档位 |
 | **重做「我的」页** | 账户卡片 + 一体工具胶囊 |
-| **没有多余东西** | 无广告、无开屏、无商城、无推送 SDK |
+| **没有多余东西** | 无广告、无商城、无推送 SDK |
+
+## 0.3.0 更新
+
+- 搜索、收藏与动态子页更新了界面，首页推荐轮播加入粒子转场。
+- 番剧、影视和课堂接入专用详情播放页；普通在线视频可续播并同步观看进度。
+- 直播支持显示部分直播流携带的官方实时字幕；手机播放左侧竖滑调亮度、右侧调音量。
+
+完整新增功能、Bug 修复和安装说明见 [0.3.0 发布说明](docs/release/RELEASE-NOTES-0.3.0.md)。
 
 ## 即将到来
 
@@ -48,7 +56,6 @@
 | 视频内搜索 | [#213](https://github.com/kakakakacat/KiliKili/issues/213) |
 | 智能弹幕 | [#214](https://github.com/kakakakacat/KiliKili/issues/214) |
 | 玻璃界面扩展 | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
-| 实时超分 | [#633](https://github.com/kakakakacat/KiliKili/issues/633) |
 | 酷炫皮肤 | [#316](https://github.com/kakakakacat/KiliKili/issues/316) |
 
 ## 下载

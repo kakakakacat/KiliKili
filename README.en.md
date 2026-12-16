@@ -34,11 +34,19 @@ see [Installing](#installing) below.
 | --- | --- |
 | **Goodbye, Flutter** | Rebuilt on Slint + Rust, a modern cross-platform stack; faster and lighter on memory with every release |
 | **Refreshed UI** | Home and video playback pages are redesigned; other pages are being brought over step by step |
-| **GPU interpolation** | 24/30 fps up to 60, even on low-end devices ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
+| **GPU interpolation** | Frame interpolation follows the display refresh rate and falls back to the source frame rate under load ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
 | **Liquid Glass droplet** | Bottom-bar indicator stretches and springs back |
 | **Flexible speed** | Custom playback speed presets |
 | **Rebuilt "Mine" page** | Account card + a single tool capsule |
-| **Nothing extra** | No ads, no splash, no shop, no push SDK |
+| **Nothing extra** | No ads, no shop, no push SDK |
+
+## What’s new in 0.3.0
+
+- Refreshed search, favorites, and activity subpages, plus a new particle transition for the home carousel.
+- Dedicated playback pages for series, films, and courses, plus resume and watch-progress sync for regular online videos.
+- Official live captions on streams that carry them. On touch devices, swipe vertically on the left for brightness or on the right for volume.
+
+See the [0.3.0 release notes](docs/release/RELEASE-NOTES-0.3.0.md) for new features, bug fixes, and installation details.
 
 ## Coming next
 
@@ -47,7 +55,6 @@ see [Installing](#installing) below.
 | Search inside a video | [#213](https://github.com/kakakakacat/KiliKili/issues/213) |
 | Smarter danmaku | [#214](https://github.com/kakakakacat/KiliKili/issues/214) |
 | Liquid Glass everywhere | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
-| Real-time upscaling | [#633](https://github.com/kakakakacat/KiliKili/issues/633) |
 | Fancy skins | [#316](https://github.com/kakakakacat/KiliKili/issues/316) |
 
 ## Download

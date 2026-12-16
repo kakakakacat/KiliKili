@@ -87,7 +87,12 @@ enum Link {
     Space(i64),
     /// 打开图文 / 专栏（#495）。
     Article(bili_domain::article::ArticleKind, String),
-    /// 需要还没迁过来的页面（网页、站内跳转……），先不处理。
+    /// 网页链接（购物链接、外链等，#936）：基线 `PageUtils.handleWebview`，
+    /// 能认出的站内链接进对应页面，其余按「外部浏览器打开」设置开网页。
+    Web(String),
+    /// 服务端给的跳转串（#936）：基线 `PiliScheme.routePushFromUrl`。
+    Scheme(String),
+    /// 目标认不出来（没有 mid 的 @、解析不出 BV 号的稿件链接），先不处理。
     Unsupported(&'static str),
 }
 
@@ -923,7 +928,7 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>
                         .map_or(Link::Unsupported("这种稿件链接"), Link::Video),
                 ),
                 ReplyTapAction::Search => Some(Link::Search(seg.target.clone())),
-                ReplyTapAction::Webview => Some(Link::Unsupported("网页")),
+                ReplyTapAction::Webview => Some(Link::Web(seg.target.clone())),
                 ReplyTapAction::Article => Some(Link::Article(
                     bili_domain::article::ArticleKind::Read,
                     seg.target.clone(),
@@ -932,7 +937,7 @@ fn append_segments(s: &mut State, segments: &[ReplySegment], out: &mut Vec<Span>
                     bili_domain::article::ArticleKind::Opus,
                     seg.target.clone(),
                 )),
-                ReplyTapAction::Scheme => Some(Link::Unsupported("站内跳转")),
+                ReplyTapAction::Scheme => Some(Link::Scheme(seg.target.clone())),
             },
         };
         match target {
@@ -981,6 +986,8 @@ fn link(url: &str) {
         }
         Link::Space(mid) => crate::nav::open_space(mid),
         Link::Article(kind, id) => crate::article::open(kind, &id),
+        Link::Web(url) => crate::link::handle_webview(&url, false),
+        Link::Scheme(url) => crate::link::push_from_url(&url),
         Link::Unsupported(what) => eprintln!("[reply] {what}还没迁到 Slint，先不跳"),
     }
 }

@@ -142,9 +142,34 @@ pub fn explicit_start(cid: Option<i64>, selected: i64, ms: Option<i64>) -> Optio
     })
 }
 
+/// 自动续播的起点短于这么多时不提示：差一秒以内与从头播放看不出区别。
+pub const RESUME_NOTICE_MIN_MS: u64 = 1_000;
+
+/// 起播时要不要在进度条旁提示「已跳转到上次观看位置」（#969），要的话给出位置。
+///
+/// 只提示**自动**续播：`explicit`（观看记录、链接里的时间点、选集「从头播」）
+/// 是用户自己点出来的起点，不提示——链接里的时间点也不是「上次观看」。
+/// `start` 是 [`Progress::start`] 的结果。
+#[must_use]
+pub fn resume_notice(explicit: Option<u64>, start: Option<u64>) -> Option<u64> {
+    if explicit.is_some() {
+        return None;
+    }
+    start.filter(|&ms| ms >= RESUME_NOTICE_MIN_MS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resume_notice_only_for_automatic_resume() {
+        assert_eq!(resume_notice(None, Some(65_000)), Some(65_000));
+        assert_eq!(resume_notice(None, None), None);
+        assert_eq!(resume_notice(None, Some(999)), None);
+        assert_eq!(resume_notice(Some(65_000), Some(65_000)), None);
+        assert_eq!(resume_notice(Some(0), None), None);
+    }
 
     #[test]
     fn precedence_and_completion() {

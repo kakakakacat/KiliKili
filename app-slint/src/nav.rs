@@ -195,7 +195,13 @@ fn set_page(p: i32) {
             app.global::<crate::Whisper>()
                 .set_selected_peer(selected.map(|id| id.to_string()).unwrap_or_default().into());
             app.set_nav_dir(NEXT_DIR.with(|d| d.replace(1)));
-            app.set_page(p);
+            if app.get_page() == p {
+                // 同一页换内容（详情页里点推荐、再返回，#969）：`page` 不变就不会
+                // 触发转场，改为踢一下 `page-kick`。
+                app.set_page_kick(app.get_page_kick().wrapping_add(1));
+            } else {
+                app.set_page(p);
+            }
         }
     });
 }

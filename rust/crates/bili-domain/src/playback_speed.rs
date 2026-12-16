@@ -10,8 +10,9 @@ const STEP: f64 = 0.1;
 pub const DEFAULT_SPEEDS: [f64; 8] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
 /// 默认倍速（基线 `Pref.playSpeedDefault` 的默认值）。
 pub const DEFAULT_PLAY_SPEED: f64 = 1.0;
-/// 长按临时倍速（基线 `Pref.longPressSpeedDefault` 的默认值）。
-pub const DEFAULT_LONG_PRESS_SPEED: f64 = 3.0;
+/// 长按临时倍速的默认值（`Pref.longPressSpeedDefault`）。基线是 3 倍，0.2.1 验收时
+/// 所有者要求改成 2 倍（#969）。只改默认值：在设置页改过的人照旧用自己存的那一档。
+pub const DEFAULT_LONG_PRESS_SPEED: f64 = 2.0;
 
 /// 用户输入只保留两位小数，避免浮点误差传到播放器和持久化存储。
 pub fn normalize(speed: f64) -> Option<f64> {

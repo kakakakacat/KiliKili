@@ -32,6 +32,8 @@ export struct ResultItem {
     contest: string,
     // 番剧 / 影视的季 id（#904）：点击进番剧详情播放页；其余类型为空串。
     season: string,
+    // 封面右下角的总时长（#969）：视频结果才有，其余为空串、不画角标。
+    duration: string,
 }
 
 // 一个分类那份结果的槽位（#938）：数据、位置、总长。每个分类一份，切分类时 Rust
@@ -186,6 +188,22 @@ component ResultCard inherits Rectangle {
             width: parent.width;
             height: parent.height;
         }
+        // 总时长（#969），样式同首页卡片的时长角标（cover_card.slint）。
+        if root.item.duration != "": Rectangle {
+            x: parent.width - self.width - 6px;
+            y: parent.height - self.height - 6px;
+            width: max(38px, dur.preferred-width + 10px);
+            height: 18px;
+            border-radius: 4px;
+            background: Design.scrim;
+            dur := Text {
+                text: root.item.duration;
+                color: Design.on-image;
+                font-family: Design.latin-family;
+                font-size: Type.timecode.size;
+                font-weight: Type.timecode.weight;
+            }
+        }
     }
     VerticalLayout {
         x: root.grid-card ? 8px : cover.x + cover.width + 12px;
@@ -286,6 +304,8 @@ export component SearchResultPage inherits Rectangle {
             label-size: 13px;
             selected-weight: 400;
             chip: true;
+            // 胶囊本身已标出当前分类，下面不再画指示条（#969，所有者要求）。
+            indicator-height: 0px;
             unselected-color: Design.text-secondary;
             select(i) => { SearchResults.select(i); }
         }

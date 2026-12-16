@@ -591,6 +591,7 @@ pub fn install(
     });
     p.on_step_speed(step_speed);
     p.on_long_press(long_press);
+    p.on_restart_from_beginning(|| seek_to_ms(0));
     p.on_pan_start(gesture::pan_start);
     p.on_pan_move(gesture::pan_move);
     p.on_pan_end(gesture::pan_end);
@@ -1237,7 +1238,13 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                     c.local.is_some(),
                 ));
                 p.set_preview_charge(c.preview_reason == Some(PreviewReason::Charge));
+                let explicit = c.start_ms;
                 let start_ms = resume::start(c, fetched.cid, &fetched.play);
+                // 自动续播到上次的位置：进度条旁提示几秒（#969）。
+                let notice = bili_domain::play_resume::resume_notice(explicit, start_ms)
+                    .map(|ms| format!("已跳转到上次观看位置 {}", clock(ms)))
+                    .unwrap_or_default();
+                p.set_resume_hint(notice.into());
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
@@ -1652,6 +1659,8 @@ fn stop_playback(c: &mut Core) {
         p.set_preview_end(0);
         p.set_subtitles(ModelRc::default());
         p.set_subtitle_index(0);
+        // 换片、关闭：上一条的续播提示不带到下一条（#969）。
+        p.set_resume_hint("".into());
     }
     crate::danmaku::close();
     crate::sponsor::close();
@@ -2093,6 +2102,10 @@ fn long_press(on: bool) {
         if on == c.long_pressing || c.plan.is_none() {
             return;
         }
+        // 直播恒为 1 倍（`effective_speed`），长按没有可调的，也不出「1.0倍速中」（#969）。
+        if on && c.live {
+            return;
+        }
         if on {
             let playing = ui(c).is_some_and(|app| {
                 let p = app.global::<Player>();
@@ -2150,12 +2163,28 @@ pub fn reset_brightness() {
 /// 系统音量在别处变了（音量键、控制中心），0..1：只刷新音量条，不再写回。
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn system_volume_changed(volume: f32) {
+    // 竖滑调音量时自己写的值会被系统取整后回调回来，这期间不收（#969，见
+    // `gesture::Pan::volume`）；松手后 `resync_system_volume` 对一次。
+    if gesture::volume_pan_active() {
+        return;
+    }
     with_core(|c| {
         c.volume = (volume * 100.0).clamp(0.0, 100.0);
         if let Some(app) = ui(c) {
             app.global::<Player>().set_volume(c.volume);
         }
     });
+}
+
+/// 竖滑调完音量：按系统实际的音量（已按档位取整）刷新一次。桌面调的是 mpv，
+/// 不取整，不用对。
+fn resync_system_volume() {
+    if !SYSTEM_VOLUME {
+        return;
+    }
+    if let Some(v) = read_system_volume() {
+        system_volume_changed(v);
+    }
 }
 
 fn set_volume(volume: f32, update_ui: bool) {

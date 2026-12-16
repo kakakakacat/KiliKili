@@ -14,8 +14,14 @@
 /// 基线 `_kOffsetThreshold`。
 pub const EDGE_GUARD: f64 = 25.0;
 
-/// 累计位移的平方小于它时还不判定方向（基线 `distanceSquared < 1`）。
+/// 触控板：累计位移的平方小于它时还不判定方向（基线 `distanceSquared < 1`）。
 const MIN_DISTANCE_SQUARED: f64 = 1.0;
+
+/// 触屏：手指离按下点不到这么远（逻辑像素）时还不判定方向。基线同触控板，
+/// 只要 1 像素，手指按着不动时的细微抖动就会被判成竖滑，音量 / 亮度的数字
+/// 跟着来回跳（#969）。取 10：与 Android 的 touch slop（8dp）、iOS 拖动手势
+/// 起滑距离（约 10pt）同一量级，判定之后整次滑动照常 1:1 跟手。
+pub const TOUCH_SLOP: f64 = 10.0;
 
 /// 一个方向的位移要超过另一个方向的这么多倍，才算横滑 / 竖滑。
 const DOMINANCE: f64 = 3.0;
@@ -103,7 +109,7 @@ pub fn classify(
     prefs: &GesturePrefs,
     has_brightness: bool,
 ) -> Option<PanKind> {
-    if dx * dx + dy * dy < MIN_DISTANCE_SQUARED {
+    if dx * dx + dy * dy < TOUCH_SLOP * TOUCH_SLOP {
         return None;
     }
     let (ax, ay) = (dx.abs(), dy.abs());
@@ -179,12 +185,15 @@ pub fn in_seek_cancel_zone(x: f64, y: f64, width: f64, height: f64) -> bool {
 }
 
 /// 竖滑 `dy` 像素（向下为正）后的音量。音量按 0..1 算，`max` 是上限
-/// （基线允许放大到 1 以上）。滑过半个播放区高度调满一整格。
+/// （基线允许放大到 1 以上）。滑过一整个播放区高度调满一整格。
+///
+/// 基线是半个高度调满；手机竖屏的播放区只有两百来像素高，1 像素就差近 1%，
+/// 0.2.1 验收时所有者嫌太灵敏（#969），放慢一倍。
 pub fn volume_after(volume: f64, dy: f64, height: f64, max: f64) -> f64 {
     if height <= 0.0 {
         return volume.clamp(0.0, max);
     }
-    (volume - dy / (height * 0.5)).clamp(0.0, max)
+    (volume - dy / height).clamp(0.0, max)
 }
 
 /// 竖滑 `dy` 像素（向下为正）后的亮度（0..1）。滑过三个播放区高度调满。
@@ -279,6 +288,13 @@ mod tests {
     fn tiny_or_diagonal_moves_stay_undecided() {
         assert_eq!(classify(0.5, 0.5, 300.0, W, &prefs(), true), None);
         assert_eq!(classify(10.0, 10.0, 300.0, W, &prefs(), true), None);
+        // 起滑阈值以内的抖动不判方向，哪怕方向很「纯」（#969）。
+        assert_eq!(classify(0.0, 9.0, 500.0, W, &prefs(), true), None);
+        assert_eq!(classify(9.0, 0.0, 500.0, W, &prefs(), true), None);
+        assert_eq!(
+            classify(0.0, TOUCH_SLOP, 500.0, W, &prefs(), true),
+            Some(PanKind::Volume)
+        );
         // 正好 3 倍不算（基线用严格大于）。
         assert_eq!(classify(30.0, 10.0, 300.0, W, &prefs(), true), None);
     }
@@ -383,9 +399,10 @@ mod tests {
 
     #[test]
     fn volume_and_brightness_move_against_dy() {
-        // 上滑半个高度：音量 +1。
-        assert_eq!(volume_after(0.2, -170.0, H, 1.0), 1.0);
-        assert!((volume_after(0.5, 34.0, H, 1.0) - 0.3).abs() < 1e-9);
+        // 上滑一整个高度：音量 +1。
+        assert_eq!(volume_after(0.0, -H, H, 1.0), 1.0);
+        assert!((volume_after(0.5, -170.0, H, 1.0) - 1.0).abs() < 1e-9);
+        assert!((volume_after(0.5, 34.0, H, 1.0) - 0.4).abs() < 1e-9);
         assert_eq!(volume_after(0.5, -1000.0, H, 2.0), 2.0);
         assert_eq!(volume_after(0.5, 1000.0, H, 1.0), 0.0);
         assert!((brightness_after(0.5, -102.0, H) - 0.6).abs() < 1e-9);

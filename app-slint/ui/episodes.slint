@@ -5,11 +5,16 @@
 
 import { BottomSheet } from "bottom_sheet.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { Design } from "design.slint";
 
 export struct EpisodeRow {
     title: string,
     // 时长，或「UP 主 · 时长」（播放列表）。
     sub: string,
+    // 封面（#969）：Rust 按可见区取回后补上；还没取到、取不到时为空图，显示占位底色。
+    cover: image,
+    // 第一候选地址：Rust 贴图前据此核对这一行还是不是那一条。没有封面为空串。
+    cover-url: string,
 }
 
 export global Episodes {
@@ -41,14 +46,19 @@ export global Episodes {
 }
 
 component EpisodeList inherits Flickable {
-    content-height: Episodes.rows.length * 52px;
+    // 行高（#969 带封面后从 52 加到 64，与 src/episodes.rs 的 `ROW` 一致）。封面
+    // 高度随行高、宽度按封面比例推。
+    property <length> row-h: 64px;
+    property <length> cover-h: root.row-h - 16px;
+    property <length> cover-w: root.cover-h / Design.cover-aspect;
+    content-height: Episodes.rows.length * root.row-h;
     property <bool> restored;
     Timer {
         interval: 1ms;
         running: !root.restored;
         triggered => {
             let offset = Episodes.saved-scroll-y <= 0px ? -Episodes.saved-scroll-y
-                : Episodes.current * 52px - root.height / 3;
+                : Episodes.current * root.row-h - root.height / 3;
             root.content-y = -clamp(offset, 0px, max(0px, root.content-height - root.height));
             Episodes.saved-scroll-y = root.content-y;
             root.restored = true;
@@ -59,7 +69,7 @@ component EpisodeList inherits Flickable {
             Episodes.saved-scroll-y = self.content-y;
         }
     }
-    // 只摆可见区附近那几行（#938）：合集、播放列表可能上千条。行高固定 52，位置仍是
+    // 只摆可见区附近那几行（#938）：合集、播放列表可能上千条。行高固定，位置仍是
     // 第几行 × 52，「定位到当前集」照旧按下标算。槽位会换上别的条目接着用，高亮与
     // 点选一律按 `spot.index`。
     SlotArea {
@@ -71,7 +81,7 @@ component EpisodeList inherits Flickable {
             height: root.height,
         };
         extent: Episodes.extent;
-        fixed-size: 52px;
+        fixed-size: root.row-h;
         arrange(view, fresh) => {
             return Episodes.arrange(view, fresh);
         }
@@ -83,7 +93,7 @@ component EpisodeList inherits Flickable {
             x: 0px;
             y: spot.main;
             width: root.width;
-            height: 52px;
+            height: root.row-h;
             visible: spot.index >= 0;
             background: row.has-hover ? #ffffff1a : transparent;
             Rectangle {
@@ -95,8 +105,32 @@ component EpisodeList inherits Flickable {
                 visible: spot.index == Episodes.current;
             }
 
+            // 没有封面地址的行（分 P 缺图之类）不留封面位，文字照旧从左边起。
+            if item.cover-url != "": Rectangle {
+                x: 16px;
+                y: (parent.height - self.height) / 2;
+                width: root.cover-w;
+                height: root.cover-h;
+                // 小封面用卡片圆角的一半，与行高相称。
+                border-radius: Design.cover-radius / 2;
+                clip: true;
+                background: #ffffff1a;
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: item.cover;
+                    image-fit: cover;
+                }
+                // 当前这一集：封面描一圈强调色，与左侧色条一起标出来。
+                Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: spot.index == Episodes.current ? 2px : 0px;
+                    border-color: #fb7299;
+                }
+            }
+
             VerticalLayout {
-                padding-left: 16px;
+                padding-left: item.cover-url != "" ? 16px + root.cover-w + 12px : 16px;
                 padding-right: 16px;
                 alignment: center;
                 spacing: 2px;

@@ -47,6 +47,7 @@ see [Installing](#installing) below.
 - Official live captions on streams that carry them. On touch devices, swipe vertically on the left for brightness or on the right for volume.
 
 See the [0.3.0 release notes](docs/release/RELEASE-NOTES-0.3.0.md) for new features, bug fixes, and installation details.
+[0.3.1](docs/release/RELEASE-NOTES-0.3.1.md) fixes the 0.3.0 build lockfiles without adding app features.
 
 ## Coming next
 

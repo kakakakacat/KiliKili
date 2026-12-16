@@ -1268,3 +1268,9 @@ macOS arm64、libmpv 0.42.0 / FFmpeg 9.0.2 已实跑；网络失败或空响应�
 探针不证明线上代理、切流重连、时间不连续、移动端或实际显示同步，未测性能。
 不增加 CI 门槛，也不改变当前仅 FLV 可显示官方字幕的产品边界。
 方法、支持限制与复现见 [调研报告](../research/2026-12-14-live-hls-subtitles.md)。
+
+### Cargo 锁文件校验（#978）
+
+Rust 与 Slint 回归在编译前分别运行 `cargo metadata --locked`，随后带
+`--locked` 运行 Clippy 和测试。Android、iOS 打包也使用锁定的 Cargo 解析，
+与桌面打包一致。更新版本或依赖时，包括继承工作区版本的 crate，须同步更新两份锁文件。

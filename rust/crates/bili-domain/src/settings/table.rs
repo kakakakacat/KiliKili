@@ -220,7 +220,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
         Lit::Str("30"),
         Lit::Str("0"),
     ),
-    b("p1080", true),
+    // 基线的 `p1080`（免登录1080P）刻意不收：未登录时固定启用。已存的值加载时按
+    // 不认识的键丢掉。
     b("enableAutoEnter", false),
     b("enableAutoExit", true),
     b("enableOnlineTotal", false),

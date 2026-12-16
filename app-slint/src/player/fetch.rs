@@ -59,7 +59,6 @@ impl FetchError {
 }
 
 /// `cid <= 0` 表示没给分 P，取详情拿第一 P 的 cid（详情页汇合后由详情页给）。
-/// `p1080`：设置「免登录1080P」（基线 `Pref.p1080`）。
 /// `hint.ep_id`：详情的 `redirect_url` 指向番剧 / 影视某一集时那一集的 id（#867，
 /// 见 `bili_domain::play_failure::redirect_ep_id`）；带上后 UGC 接口拒绝时
 /// `fetch_play_url` 会改按 PGC 再取一次。
@@ -68,7 +67,6 @@ pub async fn fetch(
     bvid: &str,
     cid: i64,
     hint: Hint,
-    p1080: bool,
 ) -> Result<Fetched, FetchError> {
     let anon = session.get().await;
     let Some(key) = &anon.mixin_key else {
@@ -146,9 +144,9 @@ pub async fn fetch(
         } else {
             VideoType::Ugc
         },
-        // 基线 `tryLook = !登录 && Pref.p1080`。「登录」看的是取流账号
+        // 未登录一律试看 1080P。「登录」看的是取流账号
         // （`Accounts.get(AccountType.video).isLogin`）。
-        try_look: !play_logged_in && p1080,
+        try_look: bili_domain::download_task::play_try_look(play_logged_in),
         // 基线 `Pref.audioNormalization` 默认 '0'（关）。
         voice_balance: false,
         language: None,

@@ -1135,7 +1135,6 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
         if let Some(q) = c.manual_quality {
             c.prefs.video_quality = q;
         }
-        let p1080 = settings.bool("p1080");
         let (ep_id, upower_exclusive, season_id, pugv_aid) = c
             .detail_hint
             .as_ref()
@@ -1179,13 +1178,13 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
             season_id,
             pugv_aid,
         };
-        (c.request, c.rt.clone(), c.session.clone(), p1080, hint)
+        (c.request, c.rt.clone(), c.session.clone(), hint)
     });
-    let Some((request, rt, session, p1080, hint)) = job else {
+    let Some((request, rt, session, hint)) = job else {
         return;
     };
     rt.spawn(async move {
-        let result = fetch::fetch(&session, &bvid, cid, hint, p1080).await;
+        let result = fetch::fetch(&session, &bvid, cid, hint).await;
         if result.is_err() {
             // 签名被拒时多半是跨天换了 key，下一次重试重新取（同其他模块）。
             session.invalidate();

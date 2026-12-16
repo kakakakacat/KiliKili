@@ -36,7 +36,9 @@ use crate::feeds::{CardData, hot_card, set_cover, to_card};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
 use crate::slots::SlotList;
-use crate::{AppWindow, DetailFeed, FeedPhase, FooterPhase, PartRow, SlotExtent, VideoCard};
+use crate::{
+    AppWindow, DetailFeed, FeedPhase, FooterPhase, PartRow, SlotExtent, SlotView, VideoCard,
+};
 
 /// 缓存最近几条详情，返回时直接摆。一路点相关推荐再一路退回来，常见深度
 /// 不过几层。
@@ -160,6 +162,27 @@ fn shown_range(list: &SlotList<PartRow>) -> Option<(i64, i64)> {
             None => Some((i, i)),
             Some((a, b)) => Some((a.min(i), b.max(i))),
         })
+}
+
+/// 按界面报来的可见区排横条。返回滚动修正量，以及要补封面的范围——没有新摆出来的
+/// 就为 `None`。拖过头时可见区只剩一截，摆着的会变少，那也不用补。
+///
+/// 不能每次排完都发补封面的任务（#962）：winit 后端每跑完一个 `invoke_from_event_loop`
+/// 任务就推进一次动画，惯性、回弹途中可见区随之又变、又排、又发任务，主线程空转到动画
+/// 停下为止（iPhone 16 Pro Max 上实测一帧里排了 71 万次，卡 1.9 秒）。
+///
+/// 只比这一次排之前和之后，不另记「上次补过的范围」：整批换数据（[`Strip::set`]）时槽位
+/// 当场就重排了，那时摆着的由 `show` 补；记下来的范围反而会把新数据误当成补过的。
+fn arrange_strip(
+    list: &SlotList<PartRow>,
+    view: &SlotView,
+    fresh: bool,
+) -> (f32, Option<(i64, i64)>) {
+    let before = shown_range(list);
+    let distance = list.arrange(view, fresh);
+    let after = shown_range(list);
+    let grown = after.filter(|a| before.is_none_or(|b| a.0 < b.0 || a.1 > b.1));
+    (distance, grown)
 }
 
 /// 一条横条（分 P、合集）的模型和封面状态（#894）：封面按可见区按需取，
@@ -321,8 +344,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     let strips = [parts.model.clone(), season.model.clone()];
     ui.on_strip_arrange(move |season, view, fresh| {
         let list = &strips[usize::from(season)];
-        let distance = list.arrange(&view, fresh);
-        if let Some((first, last)) = shown_range(list) {
+        let (distance, changed) = arrange_strip(list, &view, fresh);
+        if let Some((first, last)) = changed {
             let kind = if season {
                 StripKind::Season
             } else {
@@ -1719,4 +1742,48 @@ pub fn select_part(i: i32) {
         }
     });
     crate::episodes::schedule();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 一屏 390、从 `offset` 开始看。
+    fn view(offset: f32) -> SlotView {
+        SlotView {
+            offset,
+            extent: 390.,
+            cross: 130.,
+            fixed_size: STRIP_STEP,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn strip_reports_only_newly_shown() {
+        let list = strip_list(|_| {});
+        list.set_vec(vec![PartRow::default(); 100]);
+        // 依次报这些可见区，数出要补几次。
+        let loads = |offsets: &[f32]| {
+            offsets
+                .iter()
+                .filter(|o| arrange_strip(&list, &view(**o), false).1.is_some())
+                .count()
+        };
+        // 第一次报可见区才摆得出来。
+        let (_, first) = arrange_strip(&list, &view(0.), true);
+        assert!(first.is_some_and(|r| r.0 == 0));
+        // 拖过开头：摆着的只会变少，不补。
+        assert_eq!(loads(&[-10., -60., -90., -120.]), 0);
+        // 弹回来：远端收掉的那张重新摆上，只补一次，不是每帧一次。
+        assert_eq!(loads(&[-90., -60., -30., -20., -10., 0.]), 1);
+        // 真滑到别处要补。
+        let (_, moved) = arrange_strip(&list, &view(50. * STRIP_STEP), false);
+        assert!(moved.is_some_and(|r| (r.0..=r.1).contains(&50)));
+        // 拖过末尾同理。
+        let end = 100. * STRIP_STEP - 390.;
+        assert_eq!(loads(&[end]), 1);
+        assert_eq!(loads(&[end + 40., end + 80., end + 120.]), 0);
+        assert_eq!(loads(&[end + 80., end + 40., end + 20., end]), 1);
+    }
 }

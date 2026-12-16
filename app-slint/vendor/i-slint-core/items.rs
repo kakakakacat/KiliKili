@@ -55,6 +55,8 @@ mod component_container;
 pub use self::component_container::*;
 mod flickable;
 pub(crate) use flickable::Dimension;
+// KiliKili 补丁（#939）：input.rs 判断「移动是否已经算拖动」要用同一个阈值。
+pub(crate) use flickable::DISTANCE_THRESHOLD;
 pub use flickable::{AutoBool, Flickable};
 mod text;
 pub use text::*;

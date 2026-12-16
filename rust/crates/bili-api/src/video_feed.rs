@@ -23,6 +23,7 @@
 //! [`PRECIOUS_REFERER`]（#359）。
 
 use bili_domain::error::DomainError;
+use bili_domain::related_chain::RelatedChain;
 use bili_domain::video_feed::{
     FeedDimension, FeedFilter, FeedOwner, FeedStat, FeedVideoItem, PopularPrecious,
     PopularSeriesConfig, PopularSeriesListItem, PopularSeriesOne,
@@ -198,6 +199,42 @@ pub async fn fetch_related<T: HttpTransport>(
     let body = crate::client::send(transport, ctx, &related_request(bvid)).await?;
     let items = parse_related(&body)?;
     Ok(retain(items, |i| filter.keeps_related(i)))
+}
+
+/// 一次续页最多换几个种子。种子越往后与已摆的重合越多，整批都是旧的时换下一个
+/// 再取；连着这么多个都没有新条目就先停手，把「还有种子」交给调用方，下次
+/// 滑动再接着取——免得一次触底连发几十个请求。
+const MORE_SEEDS_PER_LOAD: usize = 4;
+
+/// 相关推荐的下一批（#940，做法见 [`bili_domain::related_chain`]）：依次取种子的
+/// 相关推荐，过滤、去重后返回新条目。返回空且 `chain.has_more()` 为假即到头了。
+///
+/// # Errors
+/// 同 [`fetch_hot`]。失败的种子放回队首，重试时还从它取。
+pub async fn fetch_related_more<T: HttpTransport>(
+    transport: &T,
+    ctx: &RequestContext,
+    filter: &FeedFilter,
+    chain: &mut RelatedChain,
+) -> Result<Vec<FeedVideoItem>, DomainError> {
+    for _ in 0..MORE_SEEDS_PER_LOAD {
+        let Some(seed) = chain.next_seed() else {
+            break;
+        };
+        match fetch_related(transport, ctx, filter, &seed).await {
+            Ok(items) => {
+                let fresh = chain.accept(items);
+                if !fresh.is_empty() {
+                    return Ok(fresh);
+                }
+            }
+            Err(e) => {
+                chain.requeue(seed);
+                return Err(e);
+            }
+        }
+    }
+    Ok(Vec::new())
 }
 
 /// 取每周必看的期号列表。
@@ -551,9 +588,11 @@ impl SeriesListItemDto {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    use bili_domain::video_feed::FeedFilterSettings;
+
     use super::{
-        hot_request, parse_list_in_data, parse_related, parse_series_one, popular_precious_request,
-        rank_request, related_request, series_referer,
+        FeedFilter, fetch_related_more, hot_request, parse_list_in_data, parse_related,
+        parse_series_one, popular_precious_request, rank_request, related_request, series_referer,
     };
 
     #[test]
@@ -583,6 +622,143 @@ mod tests {
                 ("ps".to_owned(), "20".to_owned())
             ]
         );
+    }
+
+    /// 按顺序回放写好的响应体，并记下每次请求的地址。
+    struct Scripted {
+        bodies: std::sync::Mutex<std::collections::VecDeque<Result<String, ()>>>,
+        urls: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Scripted {
+        fn new(bodies: Vec<Result<String, ()>>) -> Self {
+            Self {
+                bodies: std::sync::Mutex::new(bodies.into()),
+                urls: std::sync::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn seeds(&self) -> Vec<String> {
+            self.urls
+                .lock()
+                .expect("锁不应中毒")
+                .iter()
+                .map(|u| u.rsplit("bvid=").next().unwrap_or_default().to_owned())
+                .collect()
+        }
+    }
+
+    impl crate::http::HttpTransport for Scripted {
+        async fn post(
+            &self,
+            _: crate::http::HttpPost,
+        ) -> Result<crate::http::HttpResponse, bili_domain::error::DomainError> {
+            panic!("相关推荐只发 GET");
+        }
+
+        async fn get(
+            &self,
+            request: crate::http::HttpGet,
+        ) -> Result<crate::http::HttpResponse, bili_domain::error::DomainError> {
+            self.urls.lock().expect("锁不应中毒").push(request.url);
+            let next = self
+                .bodies
+                .lock()
+                .expect("锁不应中毒")
+                .pop_front()
+                .expect("请求次数超出预期");
+            match next {
+                Ok(body) => Ok(crate::http::HttpResponse { status: 200, body }),
+                Err(()) => Err(bili_domain::error::DomainError::new(
+                    bili_domain::error::ErrorKind::Network,
+                    "断网",
+                )),
+            }
+        }
+    }
+
+    fn ctx() -> crate::http::RequestContext {
+        crate::http::RequestContext {
+            base_url: "https://api.bilibili.com".to_owned(),
+            cookie: None,
+            csrf: None,
+            headers: vec![],
+            timeout: std::time::Duration::from_secs(10),
+        }
+    }
+
+    fn related(bvids: &[&str]) -> Result<String, ()> {
+        let items: Vec<String> = bvids
+            .iter()
+            .map(|b| format!(r#"{{"bvid":"{b}"}}"#))
+            .collect();
+        Ok(envelope(&format!("[{}]", items.join(","))))
+    }
+
+    fn chain_after(first: &[&str]) -> bili_domain::related_chain::RelatedChain {
+        let mut chain = bili_domain::related_chain::RelatedChain::new("BV0");
+        let body = related(first).expect("写好的响应");
+        chain.accept(parse_related(&body).expect("可解析"));
+        chain
+    }
+
+    fn bvids(items: &[bili_domain::video_feed::FeedVideoItem]) -> Vec<&str> {
+        items.iter().filter_map(|i| i.bvid.as_deref()).collect()
+    }
+
+    #[tokio::test]
+    async fn more_skips_seeds_whose_related_are_all_shown() {
+        let mut chain = chain_after(&["BV1", "BV2"]);
+        let transport = Scripted::new(vec![related(&["BV0", "BV2"]), related(&["BV1", "BV3"])]);
+        let filter = FeedFilter::compile(&FeedFilterSettings::default()).expect("空规则");
+        let fresh = fetch_related_more(&transport, &ctx(), &filter, &mut chain)
+            .await
+            .expect("成功");
+        assert_eq!(bvids(&fresh), ["BV3"]);
+        assert_eq!(
+            transport.seeds(),
+            ["BV1", "BV2"],
+            "第一个种子全是旧的，换第二个"
+        );
+        assert_eq!(
+            chain.next_seed().as_deref(),
+            Some("BV3"),
+            "新条目接着当种子"
+        );
+    }
+
+    #[tokio::test]
+    async fn more_keeps_the_failed_seed_for_retry() {
+        let mut chain = chain_after(&["BV1", "BV2"]);
+        let transport = Scripted::new(vec![Err(()), related(&["BV4"])]);
+        let filter = FeedFilter::compile(&FeedFilterSettings::default()).expect("空规则");
+        fetch_related_more(&transport, &ctx(), &filter, &mut chain)
+            .await
+            .expect_err("断网");
+        let fresh = fetch_related_more(&transport, &ctx(), &filter, &mut chain)
+            .await
+            .expect("重试成功");
+        assert_eq!(bvids(&fresh), ["BV4"]);
+        assert_eq!(transport.seeds(), ["BV1", "BV1"], "重试还从失败的种子取");
+    }
+
+    #[tokio::test]
+    async fn more_stops_after_a_few_stale_seeds_and_ends_without_seeds() {
+        let mut chain = chain_after(&["BV1", "BV2", "BV3", "BV4", "BV5"]);
+        let stale = || related(&["BV1"]);
+        let transport = Scripted::new(vec![stale(), stale(), stale(), stale(), stale()]);
+        let filter = FeedFilter::compile(&FeedFilterSettings::default()).expect("空规则");
+        let fresh = fetch_related_more(&transport, &ctx(), &filter, &mut chain)
+            .await
+            .expect("成功");
+        assert!(fresh.is_empty());
+        assert_eq!(transport.seeds().len(), super::MORE_SEEDS_PER_LOAD);
+        assert!(chain.has_more(), "种子还有，下次接着取");
+        let fresh = fetch_related_more(&transport, &ctx(), &filter, &mut chain)
+            .await
+            .expect("成功");
+        assert!(fresh.is_empty());
+        assert!(!chain.has_more(), "种子用完即到头");
     }
 
     #[test]

@@ -161,7 +161,7 @@ export global Player {
     callback pan-end();
     // 触屏双击：不分位置，只暂停 / 继续（#862 去掉了左右分区快退快进）。
     callback double-tap();
-    // 单击 / 双击的判定窗口（毫秒，#723）：手机 180、桌面 300，常量在
+    // 单击 / 双击的判定窗口（毫秒，#723）：手机 250、桌面 300，常量在
     // `bili_domain::player_gesture`，启动时 Rust 写入。
     in property <int> double-tap-ms: 300;
 }

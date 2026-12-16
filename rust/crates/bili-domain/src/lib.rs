@@ -70,6 +70,7 @@ pub mod profile;
 pub mod rank_zone;
 pub mod redact;
 pub mod regex_compat;
+pub mod related_chain;
 pub mod reply;
 pub mod reply_action;
 pub mod reply_filter;

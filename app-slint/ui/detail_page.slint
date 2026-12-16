@@ -24,6 +24,7 @@ import { Design, Motion, Type } from "design.slint";
 import { SearchPill, TopAvatar, GlassCard } from "kk_bar.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { Footer } from "fav_page.slint";
 import { Nav } from "nav.slint";
 import { VideoPlayer, Player, PlayerPhase } from "player.slint";
 import { DanmakuSend, DanmakuSendLayer } from "danmaku_send.slint";
@@ -194,6 +195,10 @@ export global DetailFeed {
     in property <[SlotSpot]> related-spots;
     in property <SlotExtent> related-extent;
     callback related-arrange(SlotView, bool) -> length;
+    // 相关推荐的续页（#940）：滑到底附近取下一批，页脚显示加载中 / 失败重试 / 到头。
+    in property <FooterPhase> related-footer;
+    in property <string> related-footer-error;
+    callback related-more();
 
     // 离线播放（#652）：详情页只有「离线视频」一个标签，列出全部已下完的
     // 条目，点一条原地换播；没有评论与相关视频。
@@ -1912,6 +1917,15 @@ export component RelatedList inherits VerticalLayout {
             cover-w: root.cover-w;
         }
     }
+
+    if DetailFeed.related-phase == FeedPhase.ready && DetailFeed.related.length > 0: Footer {
+        height: 40px;
+        footer: DetailFeed.related-footer;
+        footer-error: DetailFeed.related-footer-error;
+        retry => {
+            DetailFeed.related-more();
+        }
+    }
 }
 
 // 「简介」「评论」的内容区（基线 `TabBarView`）：拖动时整块跟手平移，松手后
@@ -2249,14 +2263,33 @@ export component DetailPage inherits Rectangle {
     // 正文左右滑动切「简介 / 评论」（基线 `TabBarView`）。没有评论标签
     //（离线、关了评论）时不接手势。
     property <bool> can-swipe: DetailFeed.show-reply && !DetailFeed.offline;
-    // 评论滚到底附近就取下一页（楼中楼同理）。
+    // 评论滚到底附近就取下一页（楼中楼同理）。窄屏的相关推荐在简介标签的最下面，
+    // 同一个滚动区，也在这里接（#940）。
     function maybe-more(view-y: length, view-h: length, content-h: length) {
-        if tab != 1 || -view-y + view-h + 240px < content-h {
+        if -view-y + view-h + 240px < content-h {
+            return;
+        }
+        if tab == 0 {
+            if !wide {
+                root.maybe-related-more();
+            }
             return;
         }
         // 楼中楼在面板 / 侧栏里自己翻页（#769），这里只管根列表。
         if ReplyFeed.phase == FeedPhase.ready && ReplyFeed.footer == FooterPhase.idle && ReplyFeed.items.length > 0 {
             ReplyFeed.more();
+        }
+    }
+    // 相关推荐取下一批（#940）。宽屏在右栏自己的滚动区里，窄屏随简介标签。
+    function maybe-related-more() {
+        if DetailFeed.show-related && !DetailFeed.offline && DetailFeed.related-phase == FeedPhase.ready
+            && DetailFeed.related-footer == FooterPhase.idle && DetailFeed.related.length > 0 {
+            DetailFeed.related-more();
+        }
+    }
+    function maybe-side-more() {
+        if wide && -side-col.content-y + side-col.visible-height + 240px >= side-col.content-height {
+            root.maybe-related-more();
         }
     }
     // 调试出图（`KK_SCROLL`）：把正文那一栏滚下去 n 屏。
@@ -2485,6 +2518,12 @@ export component DetailPage inherits Rectangle {
                     visible: DetailFeed.show-related;
                     width: DetailFeed.show-related ? DetailSize.related-col : 0px;
                     content-height: side-content.preferred-height;
+                    changed content-y => {
+                        root.maybe-side-more();
+                    }
+                    changed content-height => {
+                        root.maybe-side-more();
+                    }
                     // 右栏整列一张玻璃卡片（#769 概念稿）。底部多留一截，免得卡片的投影
                     // 被滚动区裁掉。
                     side-content := VerticalLayout {

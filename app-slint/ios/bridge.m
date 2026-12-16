@@ -327,6 +327,24 @@ void kk_ios_set_idle_timer_disabled(int disabled) {
     UIApplication.sharedApplication.idleTimerDisabled = disabled != 0;
 }
 
+/// 屏幕亮度，0..1（播放器左侧竖滑）。iOS 没有「只改本应用」的亮度，基线在 iOS
+/// 上也是直接改系统亮度（`setSystemScreenBrightness`）。UIScreen 只能在主线程碰。
+float kk_ios_screen_brightness(void) {
+    __block CGFloat value = 0.5;
+    if (NSThread.isMainThread) {
+        value = UIScreen.mainScreen.brightness;
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), ^{ value = UIScreen.mainScreen.brightness; });
+    }
+    return (float)value;
+}
+
+void kk_ios_set_screen_brightness(float value) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIScreen.mainScreen.brightness = value;
+    });
+}
+
 /// 请系统按新的允许方向转屏。`mask` 是 UIInterfaceOrientationMask。
 ///
 /// 允许方向本身由 winit 的视图控制器给（Rust 侧先调 `set_valid_orientations`）；

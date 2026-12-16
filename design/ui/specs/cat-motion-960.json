@@ -76,7 +76,8 @@
     "pull": "不动，轮廓随进度从下往上填粉",
     "interruption": "提前退场时没做完的表情接着做，不跳回；退场一旦开始不回头",
     "reducedMotion": "启动：无表情、无位移，120 ms 淡出；加载：不移动，透明度 0.45–1 呼吸",
-    "fallback": "无模糊；加载只挪位图，启动用矢量路径"
+    "fallback": "无模糊；加载只挪位图，启动用矢量路径",
+    "completion": "入场上限与退场清理由 Timer 按 Motion.splash-* 计时；动画属性只驱动画面，不依赖最后一帧的 changed 回调移除全屏触摸层（#973）"
   },
   "platformLaunch": {
     "android12+": "values-v31 windowSplashScreen*",

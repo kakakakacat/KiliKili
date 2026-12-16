@@ -20,6 +20,7 @@ mod live_slots;
 mod login_panel;
 mod messages;
 mod msg_slots;
+mod player_layout;
 mod player_menu;
 mod reply_compose;
 mod reply_text;

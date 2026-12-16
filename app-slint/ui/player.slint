@@ -136,6 +136,10 @@ export global Player {
     callback long-press(bool);
     // 播放区的逻辑尺寸；Rust 按窗口当前缩放换成物理像素再分配纹理（#633）。
     callback surface-resized(float, float);
+    // 每次开播 Rust 加一，播放区见变就重报一次尺寸与位置（#966）。停播会清掉
+    // Rust 那边的尺寸；停播与开播在同一个事件里时播放区不重建、尺寸也没变，
+    // 光靠 `init` 与尺寸变化就再也没有人报，渲染线程按 0×0 一直不画。
+    in property <int> layout-request;
     // 视频图层（ADR-017，Android）：播放区在窗口里的逻辑位置 x, y, 宽, 高，视频
     // 纹理的竖直范围 y, 高，以及这里能不能挖洞。位置一变 Rust 当帧就回到共享
     // 缓冲，停稳了才改用图层。
@@ -403,6 +407,10 @@ export component VideoPlayer inherits Rectangle {
     init => {
         report-size();
         keys.focus();
+    }
+    property <int> layout-request: Player.layout-request;
+    changed layout-request => {
+        report-size();
     }
     changed width => {
         report-size();

@@ -242,7 +242,10 @@ pub(super) fn set_background(c: &mut Core, background: bool) {
 pub(super) fn close(c: &mut Core) {
     let Some(t) = c.thread.as_mut() else { return };
     #[cfg(any(target_os = "ios", target_os = "macos"))]
-    t.handle.suspend(true);
+    {
+        t.handle.suspend(true);
+        t.handle.clear_latest();
+    }
     t.timer.stop();
     t.geometry = None;
     t.layout = None;

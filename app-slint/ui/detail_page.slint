@@ -2709,7 +2709,8 @@ export component DetailPage inherits Rectangle {
             }
 
             // 播放器叠在当前占位上。触屏竖屏固定在正文顶部、随滚动裁剪，
-            // 其他窗口跟着占位滚动，全屏时铺满。`if` 让每次开播重新上报尺寸。
+            // 其他窗口跟着占位滚动，全屏时铺满。切回缓存里的视频时这里不会重建，
+            // 尺寸靠 `Player.layout-request` 重报（#966）。
             // 直播间（#566）也用这个全局播放器：直播模式时详情页不建自己的播放区，
             // 免得两个播放区抢着报尺寸。
             if root.has-player: VideoPlayer {

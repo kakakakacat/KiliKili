@@ -825,6 +825,7 @@ pub fn play_local(src: LocalSource) {
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
             p.set_live(false);
+            request_layout(&p);
             p.set_phase(PlayerPhase::Loading);
             p.set_error(SharedString::new());
             p.set_title(src.title.clone().into());
@@ -1078,6 +1079,7 @@ pub fn begin_live() {
             let p = app.global::<Player>();
             p.set_live(true);
             p.set_live_quality(SharedString::new());
+            request_layout(&p);
             p.set_phase(PlayerPhase::Loading);
             p.set_error(SharedString::new());
             p.set_qualities(ModelRc::default());
@@ -1165,6 +1167,7 @@ fn open(bvid: String, cid: i64, start_ms: Option<u64>, suggest_part: bool) {
         if let Some(app) = ui(c) {
             let p = app.global::<Player>();
             p.set_live(false);
+            request_layout(&p);
             p.set_phase(PlayerPhase::Loading);
             p.set_error(SharedString::new());
             p.set_title(SharedString::new());
@@ -1603,6 +1606,13 @@ pub fn logged_in() {
         eprintln!("[player] 登录成功，重新取流 {bvid}");
         open(bvid, cid, None, false);
     }
+}
+
+/// 开播时让播放区重报尺寸与位置（#966）：[`close`] 清掉了它们，而停播、开播在
+/// 同一个事件里时播放区不重建。放在开播而不是停播：停播后播放区可能正要拆掉，
+/// 那时重报会把尺寸写回一个没在播的播放器。
+fn request_layout(p: &Player) {
+    p.set_layout_request(p.get_layout_request().wrapping_add(1));
 }
 
 fn stop_playback(c: &mut Core) {

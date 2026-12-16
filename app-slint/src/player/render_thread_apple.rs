@@ -178,6 +178,14 @@ impl Handle {
             eprintln!("[player] Apple 渲染线程未及时确认前后台切换");
         }
     }
+    /// 停播后丢掉最后一帧，免得下一条开播时先露出上一条的画面（#966）。要在
+    /// [`Self::suspend`] 之后调：那时渲染线程已收尾，不会再写回一帧。进后台不能
+    /// 丢，回来时暂停着的画面靠它重新上图层。
+    pub fn clear_latest(&self) {
+        if let Ok(mut latest) = self.shared.latest.lock() {
+            *latest = None;
+        }
+    }
     pub fn surface_size(&self) -> (u32, u32) {
         self.inputs.map_or((0, 0), |i| i.size)
     }

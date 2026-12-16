@@ -4,8 +4,10 @@
 //! 送触点进来。哪一类手势、像素换成多少秒 / 多少音量都在
 //! `bili_domain::player_gesture`，这里只记这次滑动的起点、调播放器、写提示。
 //!
-//! 亮度要调屏幕亮度的平台接口，桌面没有，Android / iOS 宿主还没做，所以
-//! 现在 `has_brightness` 恒为假：左侧竖滑和基线桌面一样调音量。
+//! 左侧竖滑调亮度（所有者在 #940 的 PR 里要求，#952）：Android 改本应用窗口的
+//! 亮度、离开播放页时恢复跟随系统（基线 `setApplicationScreenBrightness` /
+//! `resetApplicationScreenBrightness`）；iOS 只能改系统亮度（基线同）。桌面没有
+//! 调屏幕亮度的接口，`has_brightness` 为假，左侧和基线桌面一样调音量。
 
 use std::cell::RefCell;
 
@@ -16,7 +18,50 @@ use super::{clock, set_volume, toggle_fullscreen, toggle_pause, ui, with_core};
 use crate::Player;
 
 /// 平台有没有调屏幕亮度的接口（见模块文档）。
-const HAS_BRIGHTNESS: bool = false;
+const HAS_BRIGHTNESS: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+/// 当前屏幕亮度，0..1。
+#[cfg(target_os = "android")]
+fn read_brightness() -> Option<f64> {
+    crate::android_host::window_brightness().map(f64::from)
+}
+
+#[cfg(target_os = "ios")]
+fn read_brightness() -> Option<f64> {
+    Some(f64::from(crate::ios_host::screen_brightness()))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn read_brightness() -> Option<f64> {
+    None
+}
+
+#[cfg(target_os = "android")]
+fn write_brightness(value: f64) {
+    crate::android_host::set_window_brightness(value as f32);
+}
+
+#[cfg(target_os = "ios")]
+fn write_brightness(value: f64) {
+    crate::ios_host::set_screen_brightness(value as f32);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn write_brightness(_value: f64) {}
+
+/// 离开播放页：Android 把窗口亮度还给系统（基线在最后一个播放器销毁时
+/// `resetApplicationScreenBrightness`）。iOS 改的是系统亮度，基线不复原，这里也不。
+#[cfg(target_os = "android")]
+pub(super) fn reset_brightness() {
+    if BRIGHTNESS_TOUCHED.with(|t| t.replace(false)) {
+        crate::android_host::set_window_brightness(-1.0);
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub(super) fn reset_brightness() {
+    BRIGHTNESS_TOUCHED.with(|t| t.set(false));
+}
 
 struct Pan {
     origin: (f64, f64),
@@ -27,12 +72,16 @@ struct Pan {
     seek_ms: Option<i64>,
     /// 中间竖滑已经判过方向，本次滑动不再处理。
     settled: bool,
+    /// 亮度滑动的当前值（0..1），判出是亮度时读一次平台亮度，之后在这上面累加。
+    brightness: Option<f64>,
     /// 按下时读的手势设置（一次滑动里不变）。
     prefs: GesturePrefs,
 }
 
 crate::ui_local::ui_local! {
     static PAN: RefCell<Option<Pan>> = const { RefCell::new(None) };
+    /// 这次进播放页之后调过亮度（离开时才需要复原，免得每次离开都发一次 JNI）。
+    static BRIGHTNESS_TOUCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// 手势偏好：设置页「播放器设置」（#618）存的值。基线在播放器创建时读一次，
@@ -56,6 +105,7 @@ pub(super) fn pan_start(x: f32, y: f32, width: f32, height: f32) {
         kind: None,
         seek_ms: None,
         settled: false,
+        brightness: None,
         prefs: prefs(),
     });
     PAN.with(|p| *p.borrow_mut() = pan);
@@ -81,6 +131,9 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
         pan.kind = player_gesture::classify(dx, dy, x, w, &pan.prefs, HAS_BRIGHTNESS);
         if pan.kind == Some(PanKind::Seek) {
             pan.seek_ms = with_core(|c| i64::try_from(c.position_ms).unwrap_or(0));
+        }
+        if pan.kind == Some(PanKind::Brightness) {
+            pan.brightness = read_brightness();
         }
         // 判定这一下只定类别，不动（同基线：判出来的那次 update 直接 return）。
         return pan.kind.is_some();
@@ -112,8 +165,17 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
                 }
             }
         }
-        // 亮度见模块文档；已判过方向的全屏滑动不再处理。
-        PanKind::Fullscreen | PanKind::Brightness => {}
+        PanKind::Brightness => {
+            if let Some(current) = pan.brightness {
+                let next = player_gesture::brightness_after(current, delta.1, h);
+                pan.brightness = Some(next);
+                write_brightness(next);
+                BRIGHTNESS_TOUCHED.with(|t| t.set(true));
+                hint(&format!("亮度 {}%", (next * 100.0).round() as i32));
+            }
+        }
+        // 已判过方向的全屏滑动不再处理。
+        PanKind::Fullscreen => {}
     }
     true
 }

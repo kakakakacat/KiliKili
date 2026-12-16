@@ -510,6 +510,7 @@ pub fn leave() {
     rank::close();
     if was_active {
         crate::player::stop();
+        crate::player::reset_brightness();
     }
 }
 

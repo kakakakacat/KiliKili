@@ -658,6 +658,23 @@ pub fn set_keep_screen_on(on: bool) {
     }
 }
 
+/// 当前亮度，0..1（播放器左侧竖滑从这里起调）。见 `MainActivity.windowBrightness`。
+pub fn window_brightness() -> Option<f32> {
+    with_env(|env, activity| {
+        env.call_method(activity, "windowBrightness", "()F", &[])?
+            .f()
+    })
+    .map_err(|e| eprintln!("读亮度失败：{e}"))
+    .ok()
+}
+
+/// 设本应用窗口的亮度，0..1；负数恢复跟随系统。
+pub fn set_window_brightness(value: f32) {
+    if let Err(e) = call_activity("setWindowBrightness", "(F)V", &[JValue::Float(value)]) {
+        eprintln!("设亮度失败：{e}");
+    }
+}
+
 /// 系统版本与机型（问题反馈附带，#794）：`("Android 14 (SDK 34)", "Xiaomi 23127PN0CC")`。
 pub fn device_info() -> Result<(String, String), String> {
     with_env(|env, _activity| {

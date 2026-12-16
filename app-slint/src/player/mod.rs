@@ -2130,6 +2130,11 @@ fn write_system_volume(volume: f32) {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn write_system_volume(_volume: f32) {}
 
+/// 离开播放页（视频详情、直播间）时调：左侧竖滑改过的窗口亮度还给系统（#952）。
+pub fn reset_brightness() {
+    gesture::reset_brightness();
+}
+
 /// 系统音量在别处变了（音量键、控制中心），0..1：只刷新音量条，不再写回。
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 pub fn system_volume_changed(volume: f32) {

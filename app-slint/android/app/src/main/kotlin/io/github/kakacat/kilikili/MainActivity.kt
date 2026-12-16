@@ -356,6 +356,42 @@ class MainActivity : NativeActivity() {
         }
     }
 
+    // ------------------------------------------------------------ 亮度
+
+    /// 当前亮度（0..1）：本窗口设过就用窗口的，否则按系统亮度换算（播放器左侧竖滑
+    /// 从这里起调）。系统亮度的上限各厂商不同（常见 255，也有 2047 / 4095），
+    /// 读不到上限时按 255 算，同基线用的 screen_brightness 插件。
+    fun windowBrightness(): Float {
+        val own = window.attributes.screenBrightness
+        if (own >= 0f) return own
+        return try {
+            val raw = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+            (raw.toFloat() / maxSystemBrightness()).coerceIn(0f, 1f)
+        } catch (e: Exception) {
+            0.5f
+        }
+    }
+
+    private fun maxSystemBrightness(): Float = try {
+        val power = getSystemService(POWER_SERVICE)
+        val max = power.javaClass.getMethod("getMaximumScreenBrightnessSetting").invoke(power) as Int
+        if (max > 0) max.toFloat() else 255f
+    } catch (e: Exception) {
+        255f
+    }
+
+    /// 只改本应用窗口的亮度（不动系统设置、不要 WRITE_SETTINGS 权限），同基线
+    /// `setApplicationScreenBrightness`。传负数恢复跟随系统。
+    fun setWindowBrightness(value: Float) {
+        runOnUiThread {
+            val attrs = window.attributes
+            attrs.screenBrightness =
+                if (value < 0f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                else value.coerceIn(0.01f, 1f)
+            window.attributes = attrs
+        }
+    }
+
     /// 最短边（dp）：宿主按基线「≥ 600 算平板」定几项设置的默认值。
     fun smallestWidthDp(): Int = resources.configuration.smallestScreenWidthDp
 

@@ -24,6 +24,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_api::video_feed;
 use bili_core::video_tag::{self, TagChip, TagTap};
 use bili_core::{display_format, image_url, strip_cover};
+use bili_domain::related_chain::RelatedChain;
 use bili_domain::space_rules;
 use bili_domain::video::VideoDetail;
 use bili_domain::video_feed::FeedFilter;
@@ -35,7 +36,7 @@ use crate::feeds::{CardData, hot_card, set_cover, to_card};
 use crate::retry::LoadError;
 use crate::session::{Session, api};
 use crate::slots::SlotList;
-use crate::{AppWindow, DetailFeed, FeedPhase, PartRow, SlotExtent, VideoCard};
+use crate::{AppWindow, DetailFeed, FeedPhase, FooterPhase, PartRow, SlotExtent, VideoCard};
 
 /// 缓存最近几条详情，返回时直接摆。一路点相关推荐再一路退回来，常见深度
 /// 不过几层。
@@ -212,6 +213,9 @@ struct Entry {
     bvid: String,
     detail: Loaded,
     related: Result<Vec<CardData>, LoadError>,
+    /// 相关推荐续页的种子与已摆条目（#940）。续页回来时连同 `related` 一起更新，
+    /// 退回这条视频时接着往下取。
+    chain: RelatedChain,
 }
 
 struct State {
@@ -247,6 +251,8 @@ struct State {
     up_stats: Vec<(i64, String)>,
     /// 关注按钮（#700）：当前 UP 主的 mid 与关系值（`space_rules` 的取值）。
     relation: Option<(i64, i64)>,
+    /// 当前这条的相关推荐续页（#940）。续页请求在途时被拿走（`None`），回来再放回。
+    chain: Option<RelatedChain>,
 }
 
 /// 续播：停在哪一 P、从哪里起播（#422）。
@@ -330,6 +336,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     });
     let list = related.clone();
     ui.on_related_arrange(move |view, fresh| list.arrange(&view, fresh));
+    ui.on_related_more(related_more);
     ui.on_retry(|| reload(false));
     ui.on_refresh(|| reload(true));
     ui.on_select_part(select_part);
@@ -382,6 +389,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         resume: None,
         up_stats: Vec::new(),
         relation: None,
+        chain: None,
     }));
 }
 
@@ -467,6 +475,7 @@ fn fetch_into_page(bvid: &str, clear: bool) {
             ui.set_phase(FeedPhase::Loading);
             ui.set_related_phase(FeedPhase::Loading);
             s.related.set_vec(Vec::new());
+            clear_more(s, &ui);
         }
         Some((s.generation, s.rt.clone(), s.session.clone()))
     })
@@ -541,12 +550,22 @@ async fn fetch(session: &Session, bvid: &str) -> Result<Entry, LoadError> {
         });
     let mut detail = loaded(&detail, clock.1);
     detail.tags = tags;
+    // 首批也过一遍续页的去重（#940）：去掉当前视频本身与重复条目，种子从这里起。
+    let mut chain = RelatedChain::new(bvid);
+    let related = related
+        .map(|items| {
+            chain
+                .accept(items)
+                .iter()
+                .map(|i| hot_card(i, clock))
+                .collect()
+        })
+        .map_err(LoadError::from);
     Ok(Entry {
         bvid: bvid.to_owned(),
         detail,
-        related: related
-            .map(|items| items.iter().map(|i| hot_card(i, clock)).collect())
-            .map_err(LoadError::from),
+        related,
+        chain,
     })
 }
 
@@ -973,11 +992,16 @@ fn show(entry: &Entry) {
         ui.set_cover(Image::default());
         ui.set_up_face(Image::default());
         ui.set_phase(FeedPhase::Ready);
+        clear_more(s, &ui);
         match &entry.related {
             Ok(cards) => {
                 s.related
                     .set_vec(cards.iter().cloned().map(to_card).collect::<Vec<_>>());
                 ui.set_related_phase(FeedPhase::Ready);
+                s.chain = Some(entry.chain.clone());
+                if !entry.chain.has_more() {
+                    ui.set_related_footer(FooterPhase::End);
+                }
             }
             Err(_) => {
                 s.related.set_vec(Vec::new());
@@ -1225,6 +1249,7 @@ pub fn enter_offline() {
         if let Some(app) = s.window.upgrade() {
             app.set_detail_scroll_token(s.scroll_token);
             let ui = app.global::<DetailFeed>();
+            clear_more(s, &ui);
             ui.set_offline(true);
             ui.set_pgc(false);
             ui.set_tab(0);
@@ -1261,6 +1286,7 @@ pub fn enter_pgc() {
         bump_strips(s);
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<DetailFeed>();
+            clear_more(s, &ui);
             ui.set_offline(false);
             ui.set_pgc(true);
             ui.set_show_related(false);
@@ -1321,6 +1347,8 @@ pub fn leave() {
         eprintln!("[detail] 离开详情页，停播");
         crate::player::stop();
     }
+    // 左侧竖滑调过的窗口亮度还给系统（#952）。
+    crate::player::reset_brightness();
 }
 
 /// 播放区封面、UP 主头像、相关推荐的封面。贴图前核对当前页还是不是这一条
@@ -1361,7 +1389,12 @@ fn load_images(s: &State, cover: &str, face: &str) {
             }
         });
     }
-    for row in 0..s.related.row_count() {
+    load_related_covers(s, 0);
+}
+
+/// 相关推荐从第 `from` 行起的封面（续页只补新接上的那些，#940）。
+fn load_related_covers(s: &State, from: usize) {
+    for row in from..s.related.row_count() {
         let Some(card) = s.related.row_data(row) else {
             continue;
         };
@@ -1381,6 +1414,119 @@ fn load_images(s: &State, cover: &str, face: &str) {
                 });
             }
         });
+    }
+}
+
+/// 换了一条视频（或离线 / 番剧占用详情页）：续页状态清掉，页脚回到空闲。
+/// 在途的续页请求靠 `generation` 作废。
+fn clear_more(s: &mut State, ui: &DetailFeed<'_>) {
+    s.chain = None;
+    ui.set_related_footer(FooterPhase::Idle);
+    ui.set_related_footer_error(SharedString::new());
+}
+
+/// 相关推荐的下一批（#940）：界面滑到底附近或点页脚重试时调。取哪个种子、
+/// 哪些算新的在 `bili_api::video_feed::fetch_related_more`。
+fn related_more() {
+    let Some(job) = with_state(|s| {
+        let app = s.window.upgrade()?;
+        let ui = app.global::<DetailFeed>();
+        if matches!(
+            ui.get_related_footer(),
+            FooterPhase::Loading | FooterPhase::End
+        ) {
+            return None;
+        }
+        // 在途时 `chain` 已被拿走；没有时（详情没回来、相关推荐失败）也不取。
+        let chain = s.chain.take()?;
+        if !chain.has_more() {
+            s.chain = Some(chain);
+            ui.set_related_footer(FooterPhase::End);
+            return None;
+        }
+        ui.set_related_footer(FooterPhase::Loading);
+        Some((
+            s.generation,
+            s.current.clone(),
+            chain,
+            s.rt.clone(),
+            s.session.clone(),
+        ))
+    })
+    .flatten() else {
+        return;
+    };
+    let (generation, bvid, mut chain, rt, session) = job;
+    rt.spawn(async move {
+        let anon = session.get().await;
+        let ctx = session.context(&anon, api::RELATED);
+        let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+        let result = match FeedFilter::compile(&crate::blacklist::feed_filter_settings()) {
+            Ok(filter) => video_feed::fetch_related_more(&transport, &ctx, &filter, &mut chain)
+                .await
+                .map_err(LoadError::from),
+            Err(e) => Err(LoadError::from(e)),
+        };
+        let clock = clock();
+        let result =
+            result.map(|items| items.iter().map(|i| hot_card(i, clock)).collect::<Vec<_>>());
+        let _ = slint::invoke_from_event_loop(move || {
+            more_loaded(generation, &bvid, chain, result);
+        });
+    });
+}
+
+fn more_loaded(
+    generation: u64,
+    bvid: &str,
+    chain: RelatedChain,
+    result: Result<Vec<CardData>, LoadError>,
+) {
+    let again = with_state(|s| {
+        if s.generation != generation || s.current != bvid {
+            return false;
+        }
+        let Some(app) = s.window.upgrade() else {
+            return false;
+        };
+        let ui = app.global::<DetailFeed>();
+        let has_more = chain.has_more();
+        let again = match result {
+            Ok(cards) => {
+                // 缓存里的这一条跟着长：退回来时列表与续页位置都接得上。
+                if let Some(Entry {
+                    related: Ok(cached),
+                    chain: cached_chain,
+                    ..
+                }) = s.cache.iter_mut().find(|e| e.bvid == bvid)
+                {
+                    cached.extend(cards.iter().cloned());
+                    *cached_chain = chain.clone();
+                }
+                let from = s.related.row_count();
+                let empty = cards.is_empty();
+                s.related.extend(cards.into_iter().map(to_card));
+                load_related_covers(s, from);
+                ui.set_related_footer(if has_more {
+                    FooterPhase::Idle
+                } else {
+                    FooterPhase::End
+                });
+                // 这一轮的几个种子全是旧条目：列表没变长，界面不会再触发，接着取。
+                empty && has_more
+            }
+            Err(e) => {
+                ui.set_related_footer_error(e.into());
+                ui.set_related_footer(FooterPhase::Error);
+                false
+            }
+        };
+        s.chain = Some(chain);
+        again
+    })
+    .unwrap_or(false);
+    if again {
+        related_more();
     }
 }
 

@@ -41,6 +41,8 @@ unsafe extern "C" {
     fn kk_ios_save_image(path: *const c_char) -> c_int;
 
     fn kk_ios_set_idle_timer_disabled(disabled: c_int);
+    fn kk_ios_screen_brightness() -> f32;
+    fn kk_ios_set_screen_brightness(value: f32);
     fn kk_ios_request_orientation(mask: std::ffi::c_ulong);
     fn kk_ios_observe_safe_area(f: extern "C" fn(f64, f64, f64, f64));
     fn kk_ios_system_volume() -> f32;
@@ -343,6 +345,17 @@ fn with_winit_window(f: impl FnOnce(&slint::winit_030::winit::window::Window)) {
 pub fn set_keep_screen_on(on: bool) {
     // SAFETY: 只改 UIApplication 的一个属性，主线程上调用。
     unsafe { kk_ios_set_idle_timer_disabled(c_int::from(on)) };
+}
+
+/// 屏幕亮度，0..1（播放器左侧竖滑）。iOS 改的是系统亮度，同基线。
+pub fn screen_brightness() -> f32 {
+    // SAFETY: 无参数；ObjC 那边在主线程上读 UIScreen。
+    unsafe { kk_ios_screen_brightness() }
+}
+
+pub fn set_screen_brightness(value: f32) {
+    // SAFETY: 按值传 f32；ObjC 那边转到主线程去改。
+    unsafe { kk_ios_set_screen_brightness(value) };
 }
 
 /// 播放器全屏时藏状态栏与 Home 指示条（Android 是藏系统栏）。

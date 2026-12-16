@@ -115,6 +115,8 @@ const EPISODE_ROW: f32 = 52.;
 const RELATED_TOP: f32 = 400.;
 const RELATED_VIEW: f32 = 300.;
 const RELATED_GAP: f32 = 12.;
+/// 列表下面的续页页脚（#940）：高 40，与列表隔一个 `RelatedList.spacing`（12）。
+const RELATED_FOOTER: f32 = 40. + 12.;
 
 fn advance() {
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
@@ -412,9 +414,9 @@ impl Page {
         let count = self.related.row_count();
         let total = self.app.global::<DetailFeed>().get_related_extent().total;
         let row = (total - RELATED_GAP * (count - 1) as f32) / count as f32;
-        // 列表在 `RelatedList` 的最下面（标题与间距在上）。
-        let top =
-            RELATED_TOP + self.app.get_related_height() - total + self.app.get_related_scroll();
+        // 列表在 `RelatedList` 里续页页脚的上面（标题与间距在上，#940 起下面有页脚）。
+        let top = RELATED_TOP + self.app.get_related_height() - RELATED_FOOTER - total
+            + self.app.get_related_scroll();
         let spots = shown(&self.related.spots(0));
         check_contiguous(&spots);
         check_bound(&self.related);

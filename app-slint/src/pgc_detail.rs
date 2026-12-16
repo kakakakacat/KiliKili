@@ -1267,6 +1267,11 @@ pub fn episode_context() -> Option<crate::detail::EpisodeContext> {
                 .iter()
                 .map(|r| (r.title.to_string(), r.duration.to_string()))
                 .collect(),
+            part_covers: list
+                .iter()
+                .map(|e| bili_core::strip_cover::single_candidate(e.cover.as_deref()))
+                .collect(),
+            season_covers: Vec::new(),
             current_part: c.pos.index,
             season_rows: Vec::new(),
             season_current: None,

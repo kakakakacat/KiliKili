@@ -1,3 +1,4 @@
+import { DiscoveryBar, DiscoveryIcon, DiscoveryStyle, DiscoveryTab } from "discovery_style.slint";
 // 直播分区详情页（#573，EPIC #355 模块 9）。照基线 `LiveAreaDetailPage` /
 // `LiveAreaChildPage`：
 //
@@ -13,11 +14,8 @@
 // （src/feeds/live_area_detail.rs），这里只摆放、把点击交回去。
 import { BottomSheet } from "bottom_sheet.slint";
 import { Theme } from "theme.slint";
-import { Tab } from "history_page.slint";
 import { Design, Type } from "design.slint";
 import { LiveLabel, LiveLabelMetrics } from "live_label.slint";
-import { TopBar } from "follow_page.slint";
-import { IconButton } from "popular_page.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ChipRow, IconToggle } from "live_page.slint";
@@ -78,16 +76,16 @@ export global LiveAreaDetail {
 
 export component LiveAreaDetailPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: LiveAreaDetail.title;
             back => {
                 root.back();
             }
-            IconButton {
-                y: (parent.height - self.height) / 2;
+            DiscoveryIcon {
+                label: "直播搜索";
                 icon: @image-url("icons/search.svg");
                 clicked => {
                     LiveAreaDetail.search();
@@ -98,13 +96,16 @@ export component LiveAreaDetailPage inherits Rectangle {
         if !LiveAreaDetail.top-loading && LiveAreaDetail.tabbed: VerticalLayout {
             HorizontalLayout {
                 height: 46px;
-                padding-right: 8px;
-                spacing: 4px;
+                padding-left: DiscoveryStyle.inset;
+                padding-right: DiscoveryStyle.inset;
+                spacing: DiscoveryStyle.gap;
                 Flickable {
                     content-width: max(self.width, tabs-row.preferred-width);
                     tabs-row := HorizontalLayout {
+                        spacing: DiscoveryStyle.gap / 2;
                         alignment: start;
-                        for t[i] in LiveAreaDetail.tabs: Tab {
+                        for t[i] in LiveAreaDetail.tabs: DiscoveryTab {
+                            underline: true;
                             text: t;
                             selected: i == LiveAreaDetail.current-tab;
                             clicked => {
@@ -140,8 +141,8 @@ export component LiveAreaDetailPage inherits Rectangle {
         }
 
         if !LiveAreaDetail.top-loading: VerticalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
+            padding-left: DiscoveryStyle.inset;
+            padding-right: DiscoveryStyle.inset;
             // 排序标签（基线 SliverPinnedHeader，高 48、上下 12）。
             if LiveAreaDetail.phase == FeedPhase.ready && LiveAreaDetail.tags.length > 0: ChipRow {
                 height: 48px;
@@ -156,8 +157,8 @@ export component LiveAreaDetailPage inherits Rectangle {
                 pull-enabled: true;
                 refreshing: LiveAreaDetail.phase == FeedPhase.loading;
                 refresh => { LiveAreaDetail.refresh(); }
-                main-spacing: 8px;
-                cross-spacing: 8px;
+                main-spacing: DiscoveryStyle.gap;
+                cross-spacing: DiscoveryStyle.gap;
                 items: LiveAreaDetail.items;
                 slots: FeedSlots.live-area;
                 phase: LiveAreaDetail.phase;
@@ -212,7 +213,8 @@ export component LiveAreaDetailPage inherits Rectangle {
                     horizontal-stretch: 1;
                 }
 
-                IconButton {
+                DiscoveryIcon {
+                    label: "关闭分区菜单";
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/close.svg");
                     clicked => { sheet.close(); }

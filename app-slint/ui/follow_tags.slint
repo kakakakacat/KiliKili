@@ -1,3 +1,4 @@
+import { SpaceStyle } from "space_style.slint";
 // 关注分组管理与「设置关注分组」面板（#430，EPIC #351 模块 5）。照基线：
 // - 关注页长按 / 右键自建分组弹的「修改名称 / 删除分组」（`FollowPage._onHandleTag`）、
 //   改名与新建的输入框（`showConfirmDialog` + 16 字的 TextFormField）、删除确认框；
@@ -153,21 +154,21 @@ export component PromptLayer inherits Scrim {
         Text {
             text: FollowTags.prompt-title;
             font-size: 22px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
         }
 
         Rectangle {
             height: 52px;
             border-radius: 4px;
             border-width: input.has-focus ? 2px : 1px;
-            border-color: input.has-focus ? Theme.primary : Theme.outline;
+            border-color: input.has-focus ? Design.accent : Design.text-secondary;
             input := TextInput {
                 x: 14px;
                 width: parent.width - 28px;
                 text: FollowTags.prompt-text;
                 font-size: 16px;
-                color: Theme.on-surface;
-                selection-background-color: Theme.primary-container;
+                color: Design.text-primary;
+                selection-background-color: Design.soft-accent;
                 vertical-alignment: center;
                 single-line: true;
                 edited => {
@@ -184,7 +185,7 @@ export component PromptLayer inherits Scrim {
             spacing: 4px;
             TextButton {
                 text: "取消";
-                tint: Theme.outline;
+                tint: Design.text-secondary;
                 clicked => {
                     FollowTags.prompt-cancel();
                 }
@@ -209,7 +210,7 @@ component TagRow inherits Rectangle {
     in property <length> trailing-w;
     callback clicked();
     in property <bool> clickable;
-    background: clickable && touch.has-hover ? Theme.hover-fill : transparent;
+    background: clickable && touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         enabled: root.clickable;
         mouse-cursor: root.clickable ? pointer : default;
@@ -223,7 +224,7 @@ component TagRow inherits Rectangle {
         width: 24px;
         height: 24px;
         source: root.icon;
-        colorize: root.dim ? Theme.outline : Theme.on-surface-variant;
+        colorize: root.dim ? Design.text-secondary : Design.text-secondary;
     }
 
     VerticalLayout {
@@ -234,14 +235,14 @@ component TagRow inherits Rectangle {
         Text {
             text: root.title;
             font-size: 14px;
-            color: root.dim ? Theme.outline : Theme.on-surface;
+            color: root.dim ? Design.text-secondary : Design.text-primary;
             overflow: elide;
         }
 
         if root.tip != "": Text {
             text: root.tip;
             font-size: 12px;
-            color: Theme.outline;
+            color: Design.text-secondary;
             overflow: elide;
         }
     }
@@ -271,10 +272,10 @@ export component GroupPanelLayer inherits BottomSheet {
             width: 40px;
             height: 40px;
             border-radius: 20px;
-            background: close-touch.has-hover ? Theme.hover-fill : transparent;
+            background: close-touch.has-hover ? Design.hover : transparent;
             Image {
                 source: @image-url("icons/close.svg");
-                colorize: Theme.on-surface-variant;
+                colorize: Design.text-secondary;
                 width: 24px;
                 height: 24px;
             }
@@ -293,7 +294,7 @@ export component GroupPanelLayer inherits BottomSheet {
             height: 40px;
             text: "设置关注分组";
             font-size: 20px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             vertical-alignment: center;
         }
 
@@ -303,7 +304,7 @@ export component GroupPanelLayer inherits BottomSheet {
             width: create-row.preferred-width + 28px;
             height: 40px;
             border-radius: 20px;
-            background: create-touch.has-hover ? Theme.hover-fill : transparent;
+            background: create-touch.has-hover ? Design.hover : transparent;
             create-row := HorizontalLayout {
                 x: 14px;
                 width: self.preferred-width;
@@ -312,7 +313,7 @@ export component GroupPanelLayer inherits BottomSheet {
                 Image {
                     y: (parent.height - self.height) / 2;
                     source: @image-url("icons/add.svg");
-                    colorize: Theme.primary;
+                    colorize: Design.accent;
                     width: 20px;
                     height: 20px;
                 }
@@ -320,7 +321,7 @@ export component GroupPanelLayer inherits BottomSheet {
                 Text {
                     text: "新建分组";
                     font-size: 14px;
-                    color: Theme.primary;
+                    color: Design.accent;
                     vertical-alignment: center;
                 }
             }
@@ -355,7 +356,7 @@ export component GroupPanelLayer inherits BottomSheet {
                 width: parent.width - 48px;
                 text: FollowTags.panel-error;
                 font-size: 14px;
-                color: Theme.on-surface-variant;
+                color: Design.text-secondary;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
@@ -401,7 +402,7 @@ export component GroupPanelLayer inherits BottomSheet {
         Rectangle {
             y: sheet.height - foot-h;
             height: 1px;
-            background: Theme.outline.transparentize(0.9);
+            background: Design.text-secondary.transparentize(0.9);
         }
 
         HorizontalLayout {
@@ -429,8 +430,8 @@ export component GroupPanelLayer inherits BottomSheet {
 // 关注分组排序（基线 `FollowTagSortPage`）。
 export component FollowTagSortPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    property <length> row-h: 64px;
+    background: Design.canvas;
+    property <length> row-h: SpaceStyle.row + SpaceStyle.gap / 2;
 
     VerticalLayout {
         DoneBar {
@@ -449,8 +450,11 @@ export component FollowTagSortPage inherits Rectangle {
             content-height: (FollowTags.fixed.length + FollowTags.custom.length) * row-h + 100px;
             for item[i] in FollowTags.fixed: TagRow {
                 y: i * row-h;
-                width: root.width;
+                x: (root.width - self.width) / 2;
+                width: min(root.width, SpaceStyle.hit * 18);
                 height: row-h;
+                border-radius: Design.cover-radius;
+                background: Design.glass-surface;
                 icon: @image-url("icons/lock.svg");
                 title: item.title;
                 tip: item.tip;
@@ -458,8 +462,11 @@ export component FollowTagSortPage inherits Rectangle {
             }
             for item[i] in FollowTags.custom: TagRow {
                 y: (FollowTags.fixed.length + i) * row-h;
-                width: root.width;
+                x: (root.width - self.width) / 2;
+                width: min(root.width, SpaceStyle.hit * 18);
                 height: row-h;
+                border-radius: Design.cover-radius;
+                background: Design.glass-surface;
                 icon: @image-url("icons/group.svg");
                 title: item.title;
                 tip: item.tip;

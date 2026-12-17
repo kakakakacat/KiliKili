@@ -7,8 +7,7 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 // 充电 / 大航海横条、「也关注了TA」、UID 与标签行、封禁提示、推广条，右侧
 // 关注 / 粉丝 / 获赞与关注按钮），资料失败时的错误条，标签栏与各标签。
 //
-// 窄于 600 是竖版（头图在上、头像压在头图下沿、计数与按钮在头像右边），
-// 否则是横版（没有头图，头像 · 资料 · 计数三栏），与基线 `isPortrait` 一致。
+// #989：窄屏保留可点的窄头图，身份和关系分为两行；桌面不画头图，用全宽内容区。
 //
 // 取数、关系状态、标签过滤与初始标签在 Rust（src/space.rs、
 // `bili_domain::space_rules`），这里只摆放、把点击交回去。「主页」见
@@ -17,8 +16,9 @@ import { TabPager, TabStrip } from "tab_swipe.slint";
 import { MediaAnimation, MediaImage, MediaViewport } from "media_image.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
+import { Design, Motion, Type } from "design.slint";
+import { SpaceStyle, SpaceSurface, SpaceIconButton } from "space_style.slint";
 import { FeedPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
 import { TopBar } from "follow_page.slint";
 import { LevelTag } from "level_tag.slint";
 import { SpaceHomeBody } from "space_home.slint";
@@ -164,13 +164,13 @@ component Avatar inherits Rectangle {
         width: face-size + (Space.has-pendant ? 0px : 4px);
         height: self.width;
         border-radius: self.width / 2;
-        background: Space.has-pendant ? transparent : Theme.surface;
+        background: Space.has-pendant ? transparent : Design.canvas;
         Rectangle {
             width: face-size;
             height: face-size;
             border-radius: face-size / 2;
             clip: true;
-            background: Theme.surface-container-highest;
+            background: Design.pressed;
             Image {
                 width: parent.width;
                 height: parent.height;
@@ -201,7 +201,7 @@ component Avatar inherits Rectangle {
         width: live-row.preferred-width + 10px;
         height: 18px;
         border-radius: 4px;
-        background: Theme.secondary-container;
+        background: Design.soft-accent;
         live-row := HorizontalLayout {
             x: 5px;
             width: self.preferred-width;
@@ -211,13 +211,13 @@ component Avatar inherits Rectangle {
                 width: 14px;
                 height: 14px;
                 source: @image-url("icons/equalizer.svg");
-                colorize: Theme.on-secondary-container;
+                colorize: Design.accent;
             }
 
             Text {
                 text: "直播中";
                 font-size: 12px;
-                color: Theme.on-secondary-container;
+                color: Design.accent;
                 vertical-alignment: center;
             }
         }
@@ -236,9 +236,9 @@ component Avatar inherits Rectangle {
         width: 20px;
         height: 20px;
         border-radius: 10px;
-        background: Space.badge == 1 ? #fb7299 : Theme.surface;
+        background: Space.badge == 1 ? #fb7299 : Design.canvas;
         border-width: Space.badge == 1 ? 1.5px : 0px;
-        border-color: Theme.surface;
+        border-color: Design.canvas;
         if Space.badge == 1: Text {
             text: "大";
             font-size: 10px;
@@ -254,156 +254,128 @@ component Avatar inherits Rectangle {
     }
 }
 
-// 关注 / 粉丝 / 获赞之一：数字 14、名称 12 灰。
+// 数字不从占位推导；缺失仍由 Rust 保持原文案。详情保留右键入口。
 component CountCell inherits Rectangle {
     in property <string> count;
     in property <string> label;
     callback clicked();
     callback detail();
-    height: col.preferred-height;
-    col := VerticalLayout {
+    height: SpaceStyle.hit;
+    accessible-role: button;
+    accessible-label: root.label + " " + root.count;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    border-width: focus.has-focus ? SpaceStyle.hairline : 0px;
+    border-color: Design.accent;
+    border-radius: Design.cover-radius;
+    VerticalLayout {
         alignment: center;
+        spacing: 1px;
         Text {
             text: root.count;
-            font-size: 14px;
-            color: Theme.on-surface;
+            font-size: Type.author.size;
+            font-weight: Type.author.weight;
+            color: Design.text-primary;
             horizontal-alignment: center;
+            overflow: elide;
         }
-
         Text {
             text: root.label;
-            font-size: 12px;
-            color: Theme.outline;
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
             horizontal-alignment: center;
         }
     }
-
     TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-                root.detail();
-            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { root.detail(); }
         }
-        clicked => {
-            root.clicked();
-        }
+        clicked => { root.clicked(); }
     }
 }
 
-// 右侧：三个计数（竖线隔开）与按钮行（基线 `_buildRight`）。
+component Counts inherits HorizontalLayout {
+    spacing: SpaceStyle.gap / 2;
+    for label[i] in ["关注", "粉丝", "获赞"]: CountCell {
+        horizontal-stretch: 1;
+        label: label;
+        count: i == 0 ? Space.following : i == 1 ? Space.fans : Space.likes;
+        clicked => { Space.count(i); }
+        detail => { Space.count-detail(i); }
+    }
+}
+
+component RelationButtons inherits HorizontalLayout {
+    spacing: SpaceStyle.gap / 2;
+    height: SpaceStyle.hit;
+    follow := SpaceSurface {
+        horizontal-stretch: 1;
+        min-width: relation-row.preferred-width + 2 * SpaceStyle.gap;
+        border-radius: self.height / 2;
+        border-color: focused.has-focus ? Design.accent : Design.glass-edge;
+        background: action-touch.pressed ? Design.pressed : Space.follow-enabled ? Design.soft-accent : Design.glass-surface;
+        animate background { duration: Motion.press; }
+        opacity: Space.follow-enabled ? 1 : 0.6;
+        accessible-role: button;
+        accessible-label: Space.follow-text;
+        accessible-enabled: Space.follow-enabled;
+        accessible-action-default => { if Space.follow-enabled { Space.follow(); } }
+        forward-focus: focused;
+        focused := FocusScope {
+            enabled: Space.follow-enabled;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " { Space.follow(); return accept; }
+                return reject;
+            }
+        }
+        relation-row := HorizontalLayout {
+            width: self.preferred-width;
+            spacing: SpaceStyle.gap / 2;
+            if Space.follow-icon > 0: Image {
+                y: (parent.height - self.height) / 2;
+                width: Type.meta.line;
+                height: self.width;
+                source: Space.follow-icon == 1 ? @image-url("icons/block.svg") : @image-url("icons/sort.svg");
+                colorize: Space.follow-enabled ? Design.accent : Design.text-secondary;
+            }
+            Text {
+                text: Space.follow-text;
+                font-size: Type.tab.size;
+                font-weight: 600;
+                color: Space.follow-enabled ? Design.accent : Design.text-secondary;
+                vertical-alignment: center;
+            }
+        }
+        action-touch := TouchArea {
+            enabled: Space.follow-enabled;
+            mouse-cursor: pointer;
+            clicked => { Space.follow(); }
+        }
+    }
+    if !Space.owner: SpaceIconButton {
+        icon: @image-url("icons/mail.svg");
+        label: "发消息";
+        clicked => { Space.message(); }
+    }
+}
+
 component Actions inherits VerticalLayout {
-    spacing: 5px;
-    HorizontalLayout {
-        CountCell {
-            horizontal-stretch: 1;
-            count: Space.following;
-            label: "关注";
-            clicked => {
-                Space.count(0);
-            }
-            detail => {
-                Space.count-detail(0);
-            }
-        }
-
-        Rectangle {
-            width: 1px;
-            height: 15px;
-            y: (parent.height - self.height) / 2;
-            background: Theme.outline-variant;
-        }
-
-        CountCell {
-            horizontal-stretch: 1;
-            count: Space.fans;
-            label: "粉丝";
-            clicked => {
-                Space.count(1);
-            }
-            detail => {
-                Space.count-detail(1);
-            }
-        }
-
-        Rectangle {
-            width: 1px;
-            height: 15px;
-            y: (parent.height - self.height) / 2;
-            background: Theme.outline-variant;
-        }
-
-        CountCell {
-            horizontal-stretch: 1;
-            count: Space.likes;
-            label: "获赞";
-            clicked => {
-                Space.count(2);
-            }
-            detail => {
-                Space.count-detail(2);
-            }
-        }
+    in property <bool> inline;
+    spacing: SpaceStyle.gap / 2;
+    if inline: HorizontalLayout {
+        spacing: SpaceStyle.gap;
+        Counts { horizontal-stretch: 3; }
+        RelationButtons { horizontal-stretch: 2; }
     }
-
-    HorizontalLayout {
-        spacing: 10px;
-        height: 40px;
-        if !Space.owner: Rectangle {
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            border-width: 1px;
-            border-color: Theme.outline.with-alpha(0.3);
-            background: mail-touch.has-hover ? Theme.hover-fill : transparent;
-            Image {
-                width: 21px;
-                height: 21px;
-                source: @image-url("icons/mail.svg");
-                colorize: Theme.on-surface-variant;
-            }
-
-            mail-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    Space.message();
-                }
-            }
-        }
-
-        Rectangle {
-            horizontal-stretch: 1;
-            height: 40px;
-            border-radius: 20px;
-            background: Space.follow-active || !Space.follow-enabled ? Theme.on-inverse-surface : Theme.secondary-container;
-            opacity: Space.follow-enabled ? 1 : 0.6;
-            HorizontalLayout {
-                alignment: center;
-                spacing: 4px;
-                if Space.follow-icon > 0: Image {
-                    y: (parent.height - self.height) / 2;
-                    width: 16px;
-                    height: 16px;
-                    source: Space.follow-icon == 1 ? @image-url("icons/block.svg") : @image-url("icons/sort.svg");
-                    colorize: Theme.outline;
-                }
-                Text {
-                    text: Space.follow-text;
-                    font-size: 14px;
-                    vertical-alignment: center;
-                    color: Space.follow-active ? Theme.outline : Theme.on-secondary-container;
-                }
-            }
-
-            TouchArea {
-                enabled: Space.follow-enabled;
-                mouse-cursor: pointer;
-                clicked => {
-                    Space.follow();
-                }
-            }
-        }
-    }
+    if !inline: Counts { }
+    if !inline: RelationButtons { }
 }
 
 // 一串重叠的小头像（基线 `avatars(gap: 10)`）：每个 20，后一个压前一个 10。
@@ -417,9 +389,9 @@ component Faces inherits Rectangle {
         height: 20px;
         border-radius: 10px;
         border-width: 1px;
-        border-color: Theme.surface;
+        border-color: Design.canvas;
         clip: true;
-        background: Theme.surface-container-highest;
+        background: Design.pressed;
         Image {
             width: parent.width;
             height: parent.height;
@@ -453,7 +425,7 @@ component StripItem inherits Rectangle {
             Text {
                 text: root.count;
                 font-size: 12px;
-                color: Theme.on-surface-variant;
+                color: Design.text-secondary;
                 vertical-alignment: center;
             }
 
@@ -461,7 +433,7 @@ component StripItem inherits Rectangle {
                 text: root.desc;
                 overflow: elide;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 vertical-alignment: center;
             }
         }
@@ -471,7 +443,7 @@ component StripItem inherits Rectangle {
             width: 20px;
             height: 20px;
             source: @image-url("icons/chevron_right.svg");
-            colorize: Theme.outline;
+            colorize: Design.text-secondary;
         }
     }
 
@@ -488,7 +460,7 @@ component InfoText inherits Text {
     in property <bool> link;
     callback clicked();
     font-size: 12px;
-    color: link ? Theme.primary : Theme.outline;
+    color: link ? Design.accent : Design.text-secondary;
     TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -514,9 +486,11 @@ component Info inherits VerticalLayout {
         cross-axis-alignment: center;
         Text {
             text: Space.name;
-            font-size: 17px;
+            max-width: max(0px, parent.width);
+            overflow: elide;
+            font-size: Type.detail-title(root.portrait).size;
             font-weight: 700;
-            color: Space.name-vip ? #fb7299 : Theme.on-surface;
+            color: Space.name-vip ? #fb7299 : Design.text-primary;
             TouchArea {
                 mouse-cursor: pointer;
                 clicked => {
@@ -585,7 +559,7 @@ component Info inherits VerticalLayout {
             width: min(official-row.preferred-width + 10px, parent.width);
             height: 22px;
             border-radius: 11px;
-            background: Theme.on-inverse-surface;
+            background: Design.pressed;
             official-row := HorizontalLayout {
                 x: 5px;
                 width: parent.width - 10px;
@@ -595,7 +569,7 @@ component Info inherits VerticalLayout {
                     width: 18px;
                     height: 18px;
                     border-radius: 9px;
-                    background: Theme.surface;
+                    background: Design.canvas;
                     Image {
                         width: 18px;
                         height: 18px;
@@ -609,7 +583,7 @@ component Info inherits VerticalLayout {
                     overflow: elide;
                     font-size: 12px;
                     font-weight: 700;
-                    color: Theme.on-surface.with-alpha(0.7);
+                    color: Design.text-primary.with-alpha(0.7);
                     vertical-alignment: center;
                 }
             }
@@ -620,7 +594,7 @@ component Info inherits VerticalLayout {
     if Space.sign != "": Text {
         text: Space.sign;
         font-size: 14px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
         wrap: word-wrap;
         // 基线 padding-top 6。
         height: self.preferred-height + 6px;
@@ -666,7 +640,7 @@ component Info inherits VerticalLayout {
             Text {
                 text: Space.followed-names;
                 font-size: 13px;
-                color: Theme.on-surface-variant;
+                color: Design.text-secondary;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
@@ -676,7 +650,7 @@ component Info inherits VerticalLayout {
             Text {
                 text: Space.followed-suffix;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 vertical-alignment: center;
             }
 
@@ -685,7 +659,7 @@ component Info inherits VerticalLayout {
                 width: 20px;
                 height: 20px;
                 source: @image-url("icons/chevron_right.svg");
-                colorize: Theme.outline;
+                colorize: Design.text-secondary;
             }
         }
 
@@ -810,121 +784,97 @@ component PrInfo inherits Rectangle {
     }
 }
 
-// 竖版头部（基线 `HeaderLayoutWidget`）：头图 135；头像在 (20, 115)；右侧
-// 计数与按钮从 y=140、x=160 起，右留 15；高度 = 135 + max(头像露出的 60,
-// 右侧高) + 5。
-component PortraitHeader inherits Rectangle {
-    in property <MediaViewport> media-viewport;
-    property <length> banner-h: 135px;
-    property <length> actions-w: max(0px, root.width - 160px - 15px);
-    height: banner-h + max(60px, actions.preferred-height) + 5px;
-
-    Rectangle {
-        y: 0;
-        height: banner-h;
-        clip: true;
-        background: Theme.surface-container-low;
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: Theme.dark ? Space.banner-night : Space.banner;
-            image-fit: ImageFit.cover;
-        }
-
-        if Space.banner-filter: Rectangle {
-            background: Theme.dark ? #0000008d : #ffffff5d;
-        }
-
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                Space.banner-clicked();
-            }
-        }
+// 移动端仅留下窄幅可点头图；桌面没有头图，给作品区留容量。
+component PortraitBanner inherits Rectangle {
+    height: clamp(self.width / 8, SpaceStyle.hit, SpaceStyle.hit + SpaceStyle.gap);
+    border-top-left-radius: Design.cover-radius;
+    border-top-right-radius: Design.cover-radius;
+    clip: true;
+    background: Design.pressed;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Theme.dark ? Space.banner-night : Space.banner;
+        image-fit: ImageFit.cover;
     }
-
-    actions := Actions {
-        x: 160px;
-        y: 140px;
-        width: actions-w;
-        height: self.preferred-height;
+    if Space.banner-filter: Rectangle {
+        background: Theme.dark ? #0000008d : #ffffff5d;
     }
-
-    Avatar {
-        media-viewport: root.media-viewport;
-        x: 20px - (Space.has-pendant ? 0px : 4px);
-        y: 115px - (Space.has-pendant ? 0px : 4px);
+    accessible-role: button;
+    accessible-label: "空间头图";
+    accessible-action-default => { Space.banner-clicked(); }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Space.banner-clicked(); }
     }
 }
 
-// 用户卡片：竖版或横版。
-component Card inherits VerticalLayout {
+component Identity inherits HorizontalLayout {
     in property <MediaViewport> media-viewport;
     in property <bool> portrait;
-    if portrait: PortraitHeader { media-viewport: root.media-viewport; }
-    if portrait: Rectangle {
-        height: 5px;
+    spacing: Space.has-pendant ? SpaceStyle.inset * 1.5 : SpaceStyle.gap;
+    Avatar {
+        y: 0px;
+        size: root.portrait ? SpaceStyle.hit + SpaceStyle.gap : SpaceStyle.hit + SpaceStyle.inset;
+        media-viewport: root.media-viewport;
     }
-    // Info 放进不参与布局约束的 Rectangle：里面过长的一行（认证、充电横条）
-    // 不会把整页的最小宽度撑大、把内容挤出视口。
-    if portrait: Rectangle {
-        height: info-p.preferred-height;
-        info-p := Info {
+    Rectangle {
+        horizontal-stretch: 1;
+        height: info.preferred-height;
+        // 保留现有资料块；让超长认证/标签留在这列内，不撑开关系区。
+        info := Info {
             x: 0;
             y: 0;
             width: parent.width;
             height: parent.height;
-            portrait: true;
+            portrait: root.portrait;
+            padding-left: 0px;
+            padding-right: 0px;
         }
     }
-    if !portrait: HorizontalLayout {
-        padding-left: 20px;
-        padding-right: 20px;
-        // 挂件比头像宽出两边各约 20，基线里会压到昵称上；这里让开。
-        spacing: Space.has-pendant ? 30px : 10px;
-        VerticalLayout {
-            padding-top: 10px;
-            padding-bottom: Space.pr-text == "" ? 10px : 0px;
-            alignment: start;
-            Avatar { media-viewport: root.media-viewport; }
-        }
+}
 
-        VerticalLayout {
-            horizontal-stretch: 5;
-            padding-top: 10px;
-            padding-bottom: 5px;
-            alignment: start;
-            // Info 自带左右 20，横版里头像右边只留 10。
-            Rectangle {
-                height: info-l.preferred-height;
-                info-l := Info {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: parent.height;
-                    portrait: false;
-                    padding-left: 0px;
-                    padding-right: 0px;
+component Card inherits SpaceSurface {
+    in property <MediaViewport> media-viewport;
+    in property <bool> portrait;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        alignment: start;
+        if root.portrait: PortraitBanner { }
+        if root.portrait: VerticalLayout {
+            padding: SpaceStyle.gap;
+            spacing: SpaceStyle.gap / 2;
+            Identity {
+                portrait: true;
+                media-viewport: root.media-viewport;
+            }
+            Actions {
+                inline: root.width >= SpaceStyle.hit * 7;
+            }
+        }
+        if !root.portrait: HorizontalLayout {
+            padding: SpaceStyle.inset;
+            spacing: SpaceStyle.inset;
+            Identity {
+                horizontal-stretch: 5;
+                media-viewport: root.media-viewport;
+            }
+            VerticalLayout {
+                horizontal-stretch: 3;
+                alignment: center;
+                Actions {
+                    inline: root.width >= SpaceStyle.hit * 18;
                 }
             }
         }
-
-        VerticalLayout {
-            horizontal-stretch: 3;
-            alignment: center;
-            Actions { }
-        }
-    }
-    PrInfo { }
-    Rectangle {
-        height: 5px;
+        PrInfo { }
     }
 }
 
 // 资料失败的错误条（基线 MaterialBanner）。
 component ErrorBanner inherits Rectangle {
     height: row.preferred-height;
-    background: Theme.surface-container-low;
+    background: Design.glass-surface;
     row := HorizontalLayout {
         padding-left: 16px;
         padding-right: 8px;
@@ -935,7 +885,7 @@ component ErrorBanner inherits Rectangle {
             horizontal-stretch: 1;
             text: "空间资料加载失败：" + Space.profile-error;
             font-size: 14px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             wrap: word-wrap;
             vertical-alignment: center;
         }
@@ -945,11 +895,11 @@ component ErrorBanner inherits Rectangle {
             height: 36px;
             y: (parent.height - self.height) / 2;
             border-radius: 18px;
-            background: retry-touch.has-hover ? Theme.hover-fill : transparent;
+            background: retry-touch.has-hover ? Design.hover : transparent;
             retry-text := Text {
                 text: "重试";
                 font-size: 14px;
-                color: Theme.primary;
+                color: Design.accent;
             }
 
             retry-touch := TouchArea {
@@ -964,14 +914,14 @@ component ErrorBanner inherits Rectangle {
     Rectangle {
         y: parent.height - 1px;
         height: 1px;
-        background: Theme.outline-variant;
+        background: Design.border-subtle;
     }
 }
 
 export component SpacePage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    property <bool> portrait: root.width < 600px;
+    background: Design.canvas;
+    property <bool> portrait: Design.compact(root.width);
 
     changed width => {
         // 横竖切换时内容高度会变，保持在合法范围内。
@@ -979,6 +929,7 @@ export component SpacePage inherits Rectangle {
     }
 
     bar := TopBar {
+        glass: true;
         y: 0;
         width: parent.width;
         title: Space.title;
@@ -987,9 +938,10 @@ export component SpacePage inherits Rectangle {
         }
         if Space.reserve-count > 0: Rectangle {
             y: (parent.height - self.height) / 2;
-            width: 40px;
-            height: 40px;
-            IconButton {
+            width: SpaceStyle.hit;
+            height: SpaceStyle.hit;
+            SpaceIconButton {
+                label: "预约";
                 icon: @image-url("icons/notifications.svg");
                 clicked => {
                     Space.reserve();
@@ -1002,24 +954,26 @@ export component SpacePage inherits Rectangle {
                 width: max(14px, reserve-text.preferred-width + 6px);
                 height: 14px;
                 border-radius: 7px;
-                background: Theme.primary;
+                background: Design.accent;
                 reserve-text := Text {
                     text: Space.reserve-count;
                     font-size: 9px;
-                    color: Theme.on-primary;
+                    color: Design.on-accent;
                 }
             }
         }
-        IconButton {
+        SpaceIconButton {
             y: (parent.height - self.height) / 2;
+            label: "空间内搜索";
             icon: @image-url("icons/search.svg");
             clicked => {
                 Space.search();
             }
         }
 
-        IconButton {
+        SpaceIconButton {
             y: (parent.height - self.height) / 2;
+            label: "更多";
             icon: @image-url("icons/more_vert.svg");
             clicked => {
                 Space.more();
@@ -1031,7 +985,7 @@ export component SpacePage inherits Rectangle {
         y: bar.height;
         height: parent.height - bar.height;
         text: "加载中…";
-        color: Theme.outline;
+        color: Design.text-secondary;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -1065,15 +1019,20 @@ export component SpacePage inherits Rectangle {
                 content := VerticalLayout {
                     width: sv.width;
                     alignment: start;
-                    if Space.has-card: Card {
-                        media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
-                        portrait: root.portrait;
+                    if Space.has-card: VerticalLayout {
+                        padding-left: root.portrait ? SpaceStyle.gap : SpaceStyle.inset;
+                        padding-right: root.portrait ? SpaceStyle.gap : SpaceStyle.inset;
+                        padding-top: SpaceStyle.gap;
+                        Card {
+                            media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height);
+                            portrait: root.portrait;
+                        }
                     }
                     if Space.profile-error != "": ErrorBanner { }
 
                     // 标签栏保留原位占高，实际控件写在内容层之上。
                     tab-anchor := Rectangle {
-                        height: Space.tabs.length > 1 ? 46px : 0px;
+                        height: Space.tabs.length > 1 ? SpaceStyle.hit : 0px;
                     }
 
                     // 主页标签（#461）。
@@ -1137,6 +1096,7 @@ export component SpacePage inherits Rectangle {
                             x: (parent.width - self.width) / 2 + pager.active-offset;
                             y: 0;
                             width: min(parent.width, 480px);
+                            glass: true;
                             view: SpaceDyn.space;
                             card-tab: SpaceDyn.space-tab;
                             which: 0;
@@ -1156,7 +1116,7 @@ export component SpacePage inherits Rectangle {
                             vertical-alignment: center;
                             text: Space.tabs.length == 0 ? "没有可显示的内容" : Space.tabs[Space.tab] + "\n这个标签还没迁移到这个版本";
                             font-size: 14px;
-                            color: Theme.outline;
+                            color: Design.text-secondary;
                         }
                     }
                 }
@@ -1165,19 +1125,25 @@ export component SpacePage inherits Rectangle {
                     height: tab-anchor.height;
                     anchor-y: tab-anchor.y;
                     content-y: sv.content-y;
-                    background: Theme.surface;
+                    background: Design.canvas;
                     TabStrip {
                         labels: Space.tabs;
                         current: Space.tab;
                         position: pager.position;
-                        side-padding: 0px;
+                        side-padding: root.portrait ? SpaceStyle.gap : SpaceStyle.inset;
+                        indicator-height: 2px;
+                        label-size: Type.tab.size;
+                        selected-color: Design.accent;
+                        unselected-color: Design.text-secondary;
+                        indicator-color: Design.accent;
+                        hover-fill: Design.hover;
                         select(i) => { Space.select-tab(i); }
                     }
 
                     Rectangle {
                         y: parent.height - 1px;
                         height: 1px;
-                        background: Theme.outline.with-alpha(0.2);
+                        background: Design.text-secondary.with-alpha(0.2);
                     }
                 }
             }

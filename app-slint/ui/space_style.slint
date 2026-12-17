@@ -1,0 +1,52 @@
+// #989 空间 / 关系页专属尺寸，复用全局语义色，不改变其他页的控件默认值。
+import { Design, Motion, Type } from "design.slint";
+
+export global SpaceStyle {
+    // 点按区下限；头像、内嵌图标和指示线不跟着放大。
+    out property <length> hit: 44px;
+    out property <length> gap: Design.content-gap / 2;
+    out property <length> inset: Design.content-gap;
+    out property <length> hairline: 1px;
+    // 名单行仍给 32px 头像和双行正文留下紧凑但可读的距离。
+    out property <length> row: max(self.hit, Type.body.line + Type.meta.line + Design.content-gap * 0.75);
+}
+
+export component SpaceSurface inherits Rectangle {
+    background: Design.glass-surface;
+    border-color: Design.glass-edge;
+    border-width: SpaceStyle.hairline;
+    border-radius: Design.cover-radius;
+}
+
+export component SpaceIconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+    width: SpaceStyle.hit;
+    height: SpaceStyle.hit;
+    border-radius: self.height / 2;
+    border-width: SpaceStyle.hairline;
+    border-color: focus.has-focus ? Design.accent : Design.glass-edge;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : Design.glass-surface;
+    animate background { duration: Motion.press; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    Image {
+        width: Type.tab.line;
+        height: self.width;
+        source: root.icon;
+        colorize: Design.text-primary;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

@@ -1,3 +1,4 @@
+import { SpaceStyle, SpaceSurface } from "space_style.slint";
 // 编辑资料页与空间隐私设置页（#469，EPIC #352 模块 6）。照基线
 // `EditProfilePage`（「账号资料」：头像、昵称、性别、出生年月、个性签名 |
 // 头像挂件 | UID | 哔哩哔哩认证，组间一道 16px 的粗分隔）与 `SpaceSettingPage`
@@ -6,7 +7,7 @@
 // 取数、提交、长度上限、开关判据都在 Rust（src/profile_edit.rs），这里只摆放、
 // 把点击交回去。
 import { Design } from "design.slint";
-import { DatePickerPopup, Date, Switch, TextEdit } from "std-widgets.slint";
+import { DatePickerPopup, Date, ScrollView, Switch, TextEdit } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
@@ -77,12 +78,12 @@ export global SpaceSetting {
 component Gap inherits Rectangle {
     in property <length> size: 16px;
     height: size;
-    background: Theme.outline.with-alpha(0.1);
+    background: transparent;
 }
 
 component Hairline inherits Rectangle {
     height: 1px;
-    background: Theme.outline.with-alpha(0.1);
+    background: Design.text-secondary.with-alpha(0.1);
 }
 
 // 一行（基线 `_item`：左标题、右侧灰字或头像、末尾「>」）。
@@ -93,7 +94,7 @@ component Item inherits Rectangle {
     in property <length> row-height: 48px;
     callback clicked();
     height: row-height;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : Design.glass-surface;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -108,7 +109,7 @@ component Item inherits Rectangle {
         Text {
             text: root.title;
             font-size: 14px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             vertical-alignment: center;
         }
 
@@ -119,7 +120,7 @@ component Item inherits Rectangle {
                 width: parent.width;
                 text: root.text;
                 font-size: 14px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 horizontal-alignment: right;
                 vertical-alignment: center;
                 overflow: elide;
@@ -137,7 +138,7 @@ component Item inherits Rectangle {
                 source: @image-url("icons/chevron_right.svg");
                 width: 24px;
                 height: 24px;
-                colorize: Theme.outline;
+                colorize: Design.text-secondary;
             }
         }
     }
@@ -158,7 +159,7 @@ component Status inherits Rectangle {
         Text {
             text: root.error == "" ? "没有数据" : root.error;
             font-size: 14px;
-            color: Theme.outline;
+            color: Design.text-secondary;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -212,7 +213,7 @@ component EditBox inherits Rectangle {
             Text {
                 text: "修改" + root.title;
                 font-size: 22px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             // 两种输入框都常驻（`if` 里的元素 id 在 init 里访问不到），按
@@ -223,14 +224,14 @@ component EditBox inherits Rectangle {
                     visible: !root.multi-line;
                     y: parent.height - self.height;
                     height: input.has-focus ? 2px : 1px;
-                    background: input.has-focus ? Theme.primary : Theme.outline;
+                    background: input.has-focus ? Design.accent : Design.text-secondary;
                 }
 
                 Text {
                     visible: !root.multi-line && input.text == "";
                     text: ProfileEdit.edit-original;
                     font-size: 14px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     x: 0;
                     vertical-alignment: center;
                 }
@@ -241,8 +242,8 @@ component EditBox inherits Rectangle {
                     width: parent.width;
                     text <=> ProfileEdit.edit-text;
                     font-size: 14px;
-                    color: Theme.on-surface;
-                    selection-background-color: Theme.primary-container;
+                    color: Design.text-primary;
+                    selection-background-color: Design.soft-accent;
                     vertical-alignment: center;
                     single-line: true;
                     edited => {
@@ -274,7 +275,7 @@ component EditBox inherits Rectangle {
                 spacing: 4px;
                 TextButton {
                     text: "取消";
-                    tint: Theme.outline;
+                    tint: Design.text-secondary;
                     clicked => {
                         ProfileEdit.edit-cancel();
                     }
@@ -318,7 +319,7 @@ component SexBox inherits Rectangle {
             padding-bottom: 12px;
             for opt in [{ v: 1, t: "男" }, { v: 0, t: "保密" }, { v: 2, t: "女" }]: Rectangle {
                 height: 40px;
-                background: touch.has-hover && opt.v != ProfileEdit.sex ? Theme.hover-fill : transparent;
+                background: touch.has-hover && opt.v != ProfileEdit.sex ? Design.hover : transparent;
                 touch := TouchArea {
                     mouse-cursor: opt.v == ProfileEdit.sex ? MouseCursor.default : MouseCursor.pointer;
                     clicked => {
@@ -332,7 +333,7 @@ component SexBox inherits Rectangle {
                     x: 26px;
                     text: opt.t;
                     font-size: 14px;
-                    color: opt.v == ProfileEdit.sex ? Theme.outline : Theme.on-surface;
+                    color: opt.v == ProfileEdit.sex ? Design.text-secondary : Design.text-primary;
                     vertical-alignment: center;
                 }
 
@@ -341,7 +342,7 @@ component SexBox inherits Rectangle {
                     source: @image-url("icons/check.svg");
                     width: 22px;
                     height: 22px;
-                    colorize: Theme.on-surface;
+                    colorize: Design.text-primary;
                 }
             }
         }
@@ -350,7 +351,7 @@ component SexBox inherits Rectangle {
 
 export component ProfileEditPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     // Rust 弹日期框：盯着 token。
     property <int> date-token: ProfileEdit.date-token;
@@ -374,6 +375,7 @@ export component ProfileEditPage inherits Rectangle {
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: "账号资料";
             back => {
                 root.back();
@@ -390,99 +392,105 @@ export component ProfileEditPage inherits Rectangle {
                 }
             }
 
-            if ProfileEdit.phase == FeedPhase.ready: VerticalLayout {
-                alignment: start;
-                Gap { }
-                Item {
-                    title: "头像";
-                    row-height: 72px;
-                    clicked => {
-                        ProfileEdit.face-clicked();
-                    }
-                    if ProfileEdit.uploading: CatLoading {
-                        width: 20px;
-                        height: 20px;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    Rectangle {
-                        width: 55px;
-                        height: 55px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: self.width / 2;
-                        clip: true;
-                        background: Theme.surface-container-highest;
-                        Image {
-                            width: parent.width;
-                            height: parent.height;
-                            source: ProfileEdit.face;
-                            image-fit: ImageFit.cover;
+            if ProfileEdit.phase == FeedPhase.ready: ScrollView {
+                content-width: self.visible-width;
+                content-height: rows.preferred-height;
+                rows := VerticalLayout {
+                    x: (parent.width - self.width) / 2;
+                    width: min(parent.width, SpaceStyle.hit * 18);
+                    alignment: start;
+                    Gap { }
+                    Item {
+                        title: "头像";
+                        row-height: 72px;
+                        clicked => {
+                            ProfileEdit.face-clicked();
+                        }
+                        if ProfileEdit.uploading: CatLoading {
+                            width: 20px;
+                            height: 20px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Rectangle {
+                            width: 55px;
+                            height: 55px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: self.width / 2;
+                            clip: true;
+                            background: Design.pressed;
+                            Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: ProfileEdit.face;
+                                image-fit: ImageFit.cover;
+                            }
                         }
                     }
-                }
 
-                Hairline { }
-                Item {
-                    title: "昵称";
-                    text: ProfileEdit.name;
-                    clicked => {
-                        ProfileEdit.name-clicked();
+                    Hairline { }
+                    Item {
+                        title: "昵称";
+                        text: ProfileEdit.name;
+                        clicked => {
+                            ProfileEdit.name-clicked();
+                        }
                     }
-                }
 
-                Hairline { }
-                Item {
-                    title: "性别";
-                    text: ProfileEdit.sex-text;
-                    clicked => {
-                        ProfileEdit.sex-clicked();
+                    Hairline { }
+                    Item {
+                        title: "性别";
+                        text: ProfileEdit.sex-text;
+                        clicked => {
+                            ProfileEdit.sex-clicked();
+                        }
                     }
-                }
 
-                Hairline { }
-                Item {
-                    title: "出生年月";
-                    text: ProfileEdit.birthday;
-                    clicked => {
-                        ProfileEdit.birthday-clicked();
+                    Hairline { }
+                    Item {
+                        title: "出生年月";
+                        text: ProfileEdit.birthday;
+                        clicked => {
+                            ProfileEdit.birthday-clicked();
+                        }
                     }
-                }
 
-                Hairline { }
-                Item {
-                    title: "个性签名";
-                    text: ProfileEdit.sign;
-                    clicked => {
-                        ProfileEdit.sign-clicked();
+                    Hairline { }
+                    Item {
+                        title: "个性签名";
+                        text: ProfileEdit.sign;
+                        clicked => {
+                            ProfileEdit.sign-clicked();
+                        }
                     }
-                }
 
-                Gap { }
-                Item {
-                    title: "头像挂件";
-                    clicked => {
-                        ProfileEdit.pendant-clicked();
+                    Gap { }
+                    Item {
+                        title: "头像挂件";
+                        clicked => {
+                            ProfileEdit.pendant-clicked();
+                        }
                     }
-                }
 
-                Gap { }
-                Item {
-                    title: "UID";
-                    text: ProfileEdit.uid;
-                    arrow: false;
-                    clicked => {
-                        ProfileEdit.uid-clicked();
+                    Gap { }
+                    Item {
+                        title: "UID";
+                        text: ProfileEdit.uid;
+                        arrow: false;
+                        clicked => {
+                            ProfileEdit.uid-clicked();
+                        }
                     }
-                }
 
-                Gap { }
-                Item {
-                    title: "哔哩哔哩认证";
-                    clicked => {
-                        ProfileEdit.official-clicked();
+                    Gap { }
+                    Item {
+                        title: "哔哩哔哩认证";
+                        clicked => {
+                            ProfileEdit.official-clicked();
+                        }
                     }
-                }
 
-                Gap { }
+                    Gap { }
+                }
             }
         }
     }
@@ -497,10 +505,11 @@ export component ProfileEditPage inherits Rectangle {
 
 export component SpaceSettingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: "空间设置";
             back => {
                 root.back();
@@ -525,7 +534,8 @@ export component SpaceSettingPage inherits Rectangle {
                 visible: SpaceSetting.phase == FeedPhase.ready;
                 content-height: list.preferred-height + 100px;
                 list := VerticalLayout {
-                    width: body.width;
+                    x: (body.width - self.width) / 2;
+                    width: min(body.width, SpaceStyle.hit * 18);
                     alignment: start;
                     for row[i] in SpaceSetting.rows: VerticalLayout {
                         if row.group-start: Gap {
@@ -536,12 +546,12 @@ export component SpaceSettingPage inherits Rectangle {
                             Rectangle {
                                 x: 16px;
                                 width: parent.width - 16px;
-                                background: Theme.outline.with-alpha(0.1);
+                                background: Design.text-secondary.with-alpha(0.1);
                             }
                         }
                         Rectangle {
                             height: 48px;
-                            background: touch.has-hover ? Theme.hover-fill : transparent;
+                            background: touch.has-hover ? Design.hover : Design.glass-surface;
                             HorizontalLayout {
                                 padding-left: 16px;
                                 padding-right: 16px;
@@ -549,7 +559,7 @@ export component SpaceSettingPage inherits Rectangle {
                                 Text {
                                     text: row.label;
                                     font-size: 14px;
-                                    color: Theme.on-surface;
+                                    color: Design.text-primary;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                     overflow: elide;

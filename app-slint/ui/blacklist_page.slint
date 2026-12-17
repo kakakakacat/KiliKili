@@ -1,3 +1,4 @@
+import { SpaceStyle } from "space_style.slint";
 // 黑名单管理（#431，EPIC #351 模块 5）。照基线 `BlackListPage`：两个标签，
 // 「本地」是本地屏蔽集合（一串 mid，点去个人空间（#459）、长按 / 右键移除，右下角
 // 「添加」），「在线」是账号的黑名单（头像、昵称、添加时间、「移除」）。
@@ -6,8 +7,9 @@
 // 把点击交回去。
 import { Design } from "design.slint";
 import { Theme } from "theme.slint";
+import { TabStrip } from "tab_swipe.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
+import { ConfirmLayer, TextButton } from "history_page.slint";
 import { FollowCard, UserRow, UserGrid, UserSlots, UserSlotSet, TopBar } from "follow_page.slint";
 import { SlotView } from "virtual_list.slint";
 import { ScrollView } from "std-widgets.slint";
@@ -60,11 +62,11 @@ component MidChip inherits Rectangle {
     height: 30px;
     width: label.preferred-width + 22px;
     border-radius: 6px;
-    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    background: touch.has-hover ? Design.pressed : Design.glass-surface;
     label := Text {
         text: root.text;
         font-size: 14px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
     }
 
     touch := TouchArea {
@@ -129,20 +131,20 @@ component PromptBox inherits Rectangle {
             Text {
                 text: "屏蔽用户";
                 font-size: 22px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             Rectangle {
                 height: 52px;
                 border-radius: 4px;
                 border-width: input.has-focus ? 2px : 1px;
-                border-color: input.has-focus ? Theme.primary : Theme.outline;
+                border-color: input.has-focus ? Design.accent : Design.text-secondary;
                 Text {
                     x: 14px;
                     visible: input.text == "";
                     text: "UID";
                     font-size: 16px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                 }
 
                 input := TextInput {
@@ -150,8 +152,8 @@ component PromptBox inherits Rectangle {
                     width: parent.width - 28px;
                     input-type: InputType.number;
                     font-size: 16px;
-                    color: Theme.on-surface;
-                    selection-background-color: Theme.primary-container;
+                    color: Design.text-primary;
+                    selection-background-color: Design.soft-accent;
                     vertical-alignment: center;
                     single-line: true;
                     accepted => {
@@ -165,7 +167,7 @@ component PromptBox inherits Rectangle {
                 spacing: 4px;
                 TextButton {
                     text: "取消";
-                    tint: Theme.outline;
+                    tint: Design.text-secondary;
                     clicked => {
                         Blacklist.prompt-cancel();
                     }
@@ -184,10 +186,11 @@ component PromptBox inherits Rectangle {
 
 export component BlacklistPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: "黑名单管理";
             back => {
                 root.back();
@@ -197,21 +200,22 @@ export component BlacklistPage inherits Rectangle {
         Rectangle {
             height: 47px;
             // 两个标签平分宽度（基线 TabBar 默认不滚动）。
-            for t[i] in ["本地", "在线"]: Tab {
-                x: i * parent.width / 2;
-                y: 0;
-                width: parent.width / 2;
-                text: t;
-                selected: i == Blacklist.current-tab;
-                clicked => {
-                    Blacklist.select-tab(i);
-                }
+            TabStrip {
+                labels: ["本地", "在线"];
+                current: Blacklist.current-tab;
+                fill: true;
+                indicator-height: 2px;
+                selected-color: Design.accent;
+                unselected-color: Design.text-secondary;
+                indicator-color: Design.accent;
+                hover-fill: Design.hover;
+                select(i) => { Blacklist.select-tab(i); }
             }
 
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
-                background: Theme.outline-variant.with-alpha(0.5);
+                background: Design.border-subtle.with-alpha(0.5);
             }
         }
 
@@ -246,6 +250,7 @@ export component BlacklistPage inherits Rectangle {
             }
 
             grid := UserGrid {
+                glass: true;
                 active: root.visible;
                 available: true;
                 refreshing: Blacklist.refreshing;
@@ -268,6 +273,7 @@ export component BlacklistPage inherits Rectangle {
                     Blacklist.retry();
                 }
                 UserSlots {
+                    glass: true;
                     x: 0;
                     y: 0;
                     width: grid.width;
@@ -299,7 +305,7 @@ export component BlacklistPage inherits Rectangle {
         width: 56px;
         height: 56px;
         border-radius: 16px;
-        background: Theme.primary-container;
+        background: Design.soft-accent;
         drop-shadow-blur: 6px;
         drop-shadow-offset-y: 2px;
         drop-shadow-color: #00000033;
@@ -307,7 +313,7 @@ export component BlacklistPage inherits Rectangle {
             source: @image-url("icons/add.svg");
             width: 24px;
             height: 24px;
-            colorize: Theme.on-secondary-container;
+            colorize: Design.accent;
         }
 
         TouchArea {

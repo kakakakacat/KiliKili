@@ -353,7 +353,10 @@ export component AppWindow inherits Window {
     // 搜索页、搜索结果页、问题反馈页自己铺的是 Canvas 底色，而页面树缩在安全区
     // 里，状态栏那一条露的是这里的窗口底色：不跟着换就是一条颜色不同的带子
     // （#969，iOS 验收发现；Android 同理）。
-    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 || page == 3 || page == 4 || page == 131 ? Design.canvas : Theme.surface;
+    // #986 也让工具页在 iOS / Android 安全区外沿用同一画布。
+    property <bool> mine-tools-canvas: (page >= 11 && page <= 14) || page == 21 || page == 22 || page == 28;
+    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10
+        || page == 3 || page == 4 || page == 131 || mine-tools-canvas ? Design.canvas : Theme.surface;
     in property <bool> video-layer-alpha: false;
     background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /

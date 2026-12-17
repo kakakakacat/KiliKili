@@ -7,13 +7,11 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // （src/my_reply.rs），这里只摆放、把点击交回去。正文复用评论区的 `ReplyText`。
 import { MediaAnimation, MediaViewport } from "media_image.slint";
 import { Theme } from "theme.slint";
+import { Design, Motion, Type } from "design.slint";
+import { MineToolsStyle, MineToolHeader, MineToolAction, MineToolConfirm } from "mine_tools_chrome.slint";
 import { LevelTag } from "level_tag.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { ReplyPicture, PictureGrid } from "reply_list.slint";
-import { TopBar } from "follow_page.slint";
-import { Scrim } from "follow_tags.slint";
-import { IconButton } from "popular_page.slint";
-import { ConfirmLayer, MenuRow } from "history_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 
@@ -62,7 +60,23 @@ component MyReplyItem inherits Rectangle {
     in property <MediaViewport> media-viewport;
     in property <MyReplyRow> item;
     in property <int> index;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    in property <bool> restore-origin;
+    callback more-at(int, length, length);
+    changed restore-origin => { if self.restore-origin { more-button.focus-button(); } }
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    border-radius: Design.cover-radius / 2;
+    border-width: row-keys.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.item.name + "，" + root.item.meta;
+    accessible-action-default => { MyReply.open-item(root.index); }
+    forward-focus: row-keys;
+    row-keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { MyReply.open-item(root.index); return accept; }
+            return reject;
+        }
+    }
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -72,22 +86,22 @@ component MyReplyItem inherits Rectangle {
     }
 
     VerticalLayout {
-        padding-left: 12px;
-        padding-right: 4px;
+        padding-left: 2px;
+        padding-right: 2px;
         padding-top: 12px;
         padding-bottom: 8px;
         spacing: 6px;
 
         HorizontalLayout {
             spacing: 10px;
-            height: 36px;
+            height: MineToolsStyle.target;
             Rectangle {
-                width: 34px;
-                height: 34px;
-                y: 1px;
-                border-radius: 17px;
+                width: Design.content-gap * 2;
+                height: self.width;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.height / 2;
                 clip: true;
-                background: Theme.secondary-container;
+                background: Design.soft-accent;
                 Image {
                     source: item.face;
                     image-fit: cover;
@@ -105,8 +119,9 @@ component MyReplyItem inherits Rectangle {
                     alignment: start;
                     Text {
                         text: item.name;
-                        color: item.vip ? #fb7299 : Theme.outline;
-                        font-size: 13px;
+                        color: item.vip ? Theme.primary : Design.text-primary;
+                        font-size: Type.body.size;
+                        font-weight: 650;
                         overflow: elide;
                         vertical-alignment: center;
                     }
@@ -119,31 +134,30 @@ component MyReplyItem inherits Rectangle {
 
                 Text {
                     text: item.meta;
-                    color: Theme.outline;
-                    font-size: 11px;
+                    color: Design.text-secondary;
+                    font-size: Type.meta.size;
                     overflow: elide;
                 }
             }
 
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                width: 36px;
-                height: 36px;
+            more-button := MineToolAction {
+                icon-only: true;
+                label: "更多";
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
-                    MyReply.more(root.index);
+                    root.more-at(root.index, self.absolute-position.x + self.width, self.absolute-position.y + self.height);
                 }
             }
         }
 
         VerticalLayout {
-            padding-left: 44px;
+            padding-left: Design.content-gap * 2 + 10px;
             padding-right: 8px;
             spacing: 6px;
             ReplyText {
                 media-viewport: root.media-viewport;
                 spans: item.message;
-                font-size: 14px;
+                font-size: Type.body.size;
                 // 正文里的链接与点条目一样：去原处。
                 link(url) => {
                     MyReply.open-item(root.index);
@@ -164,12 +178,12 @@ component MyReplyItem inherits Rectangle {
                     width: 14px;
                     height: 14px;
                     y: (parent.height - self.height) / 2;
-                    colorize: Theme.outline;
+                    colorize: Design.text-secondary;
                 }
 
                 Text {
                     text: item.like;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     font-size: 12px;
                     vertical-alignment: center;
                 }
@@ -178,13 +192,15 @@ component MyReplyItem inherits Rectangle {
 
         Rectangle {
             height: 1px;
-            background: Theme.surface-container-highest;
+            background: Design.border-subtle;
         }
     }
 }
 
 // 只摆可见区附近的几条。条目会被换上别的数据接着用，回调一律用 `spot.index`。
 export component MyReplySlots inherits SlotArea {
+    in property <int> restore-index: -1;
+    callback more-at(int, length, length);
     extent: MyReply.slot-extent;
     arrange(view, fresh) => {
         return MyReply.arrange(view, fresh);
@@ -200,6 +216,8 @@ export component MyReplySlots inherits SlotArea {
         media-viewport: root.viewport;
         item: row;
         index: spot.index;
+        restore-origin: root.restore-index >= 0 && root.restore-index == spot.index;
+        more-at(i, x, y) => { root.more-at(i, x, y); }
         init => {
             MyReply.sized(measured, true);
         }
@@ -209,42 +227,202 @@ export component MyReplySlots inherits SlotArea {
     }
 }
 
+// 同一个宿主菜单的三种入口，保留返回原选项下标，不从标签推断权限。
+component MyReplyMenu inherits Rectangle {
+    in property <bool> shown;
+    in property <[string]> labels;
+    in property <string> heading;
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    callback choose(int);
+    callback dismiss();
+    callback finished();
+    property <bool> kept;
+    property <bool> entered;
+    property <[string]> kept-labels;
+    property <string> kept-heading;
+    property <int> cursor;
+    property <bool> sheet: Design.compact(root.width);
+    property <duration> enter-time: sheet ? Motion.enter : Motion.pop-enter;
+    property <duration> exit-time: sheet ? Motion.exit : Motion.pop-exit;
+    visible: kept;
+
+    opacity: shown && entered ? 1 : 0;
+    animate opacity {
+        duration: root.shown ? root.enter-time : root.exit-time;
+        easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+    }
+    changed shown => {
+        if self.shown {
+            self.kept-labels = self.labels;
+            self.kept-heading = self.heading;
+            self.cursor = -1;
+            self.kept = true;
+        }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.kept && root.shown && !root.entered;
+        triggered => { root.entered = true; keys.focus(); }
+    }
+    Timer {
+        interval: max(1ms, root.exit-time);
+        running: root.kept && !root.shown;
+        triggered => {
+            root.kept = false;
+            root.entered = false;
+            root.finished();
+        }
+    }
+    background: Design.modal-scrim.with-alpha(sheet ? 0.38 : 0.15);
+    accessible-role: groupbox;
+    accessible-label: root.kept-heading;
+
+    keys := FocusScope {
+        enabled: root.shown;
+        key-pressed(e) => {
+            if e.text == Key.Escape || e.text == Key.Back {
+                root.dismiss();
+                return accept;
+            }
+            if e.text == Key.DownArrow || e.text == Key.UpArrow {
+                let n = root.kept-labels.length;
+                if n > 0 {
+                    root.cursor = root.cursor < 0 ? (e.text == Key.DownArrow ? 0 : n - 1)
+                        : mod(root.cursor + (e.text == Key.DownArrow ? 1 : n - 1), n);
+                }
+                return accept;
+            }
+            if e.text == Key.Return || e.text == " " {
+                if root.cursor >= 0 && root.cursor < root.kept-labels.length { root.choose(root.cursor); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    TouchArea { clicked => { if root.shown { root.dismiss(); } } }
+
+    Rectangle {
+        width: min(root.width - 24px, root.sheet ? 560px : 236px);
+        height: min(menu-box.preferred-height, max(0px, root.height - 24px));
+        x: root.sheet ? (root.width - self.width) / 2
+            : clamp(root.anchor-x - self.width, 12px, max(12px, root.width - self.width - 12px));
+        property <length> target-y: root.sheet ? root.height - self.height
+            : clamp(root.anchor-y + self.height + 12px > root.height ? root.anchor-y - self.height - MineToolsStyle.target : root.anchor-y,
+                12px, max(12px, root.height - self.height - 12px));
+        y: self.target-y + (root.sheet && (!root.shown || !root.entered) ? self.height : 0px);
+        transform-scale-x: root.sheet || (root.shown && root.entered) ? 1 : 0.92;
+        transform-scale-y: self.transform-scale-x;
+        transform-origin: { x: self.width, y: 0px };
+        animate y, transform-scale-x {
+            duration: root.shown ? root.enter-time : root.exit-time;
+            easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+        }
+        border-radius: Design.glass-radius;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        background: Design.glass-dialog;
+        clip: true;
+        TouchArea { }
+
+        Flickable {
+            content-height: menu-box.preferred-height;
+            menu-box := VerticalLayout {
+                width: parent.width;
+                padding: Design.content-gap / 2;
+                Text {
+                    height: 25px;
+                    text: root.kept-heading;
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
+                    vertical-alignment: center;
+                }
+                for label[i] in root.kept-labels: Rectangle {
+                    height: MineToolsStyle.target;
+                    border-radius: Design.cover-radius;
+                    background: root.cursor == i ? Design.soft-accent : row-touch.has-hover ? Design.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: label;
+                    accessible-action-default => { if root.shown { root.choose(i); } }
+                    Text {
+                        x: Design.content-gap / 2;
+                        width: parent.width - Design.content-gap;
+                        text: label;
+                        font-size: Type.body.size;
+                        color: label == "删除" ? Theme.error : Design.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    row-touch := TouchArea {
+                        enabled: root.shown;
+                        mouse-cursor: pointer;
+                        clicked => { root.choose(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component MyReplyPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
+    property <string> menu-heading: "评论选项";
+    property <length> menu-x: root.width - 12px;
+    property <length> menu-y: MineToolsStyle.header-height - 4px;
+    // 负下标保留给顶栏按钮；有评论时用虚拟列表的真实下标返回焦点。
+    property <int> menu-origin: -2;
+    property <int> restore-index: -1;
+    function set-anchor(x: length, y: length) {
+        root.menu-x = x - root.absolute-position.x;
+        root.menu-y = y - root.absolute-position.y;
+    }
+    function restore-menu-focus() {
+        if !root.visible || MyReply.confirm-text != "" || MyReply.menu-items.length > 0 { return; }
+        if root.menu-origin == -3 { import-btn.focus-button(); }
+        else if root.menu-origin >= 0 && root.menu-origin < MyReply.items.length { root.restore-index = root.menu-origin; }
+        else { export-btn.focus-button(); }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.restore-index >= 0;
+        triggered => { root.restore-index = -1; }
+    }
 
     VerticalLayout {
-        TopBar {
+        MineToolHeader {
             title: "我的评论";
-            back => {
-                root.back();
-            }
-            IconButton {
+            max-content-width: MineToolsStyle.reading-width;
+            back => { root.back(); }
+            export-btn := MineToolAction {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/upload.svg");
+                label: "导出";
                 clicked => {
+                    root.menu-heading = "导出";
+                    root.menu-origin = -2;
+                    root.set-anchor(self.absolute-position.x + self.width, self.absolute-position.y + self.height);
                     MyReply.export();
                 }
             }
-
-            IconButton {
+            import-btn := MineToolAction {
                 y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/download.svg");
+                label: "导入";
                 clicked => {
+                    root.menu-heading = "导入";
+                    root.menu-origin = -3;
+                    root.set-anchor(self.absolute-position.x + self.width, self.absolute-position.y + self.height);
                     MyReply.import();
                 }
             }
         }
 
         body := Rectangle {
-            // 读宽时一栏最宽 760（基线是瀑布流多栏；这里先一栏居中）。
-            property <length> col-w: min(body.width, 760px);
+            property <length> col-w: MineToolsStyle.column(body.width, MineToolsStyle.reading-width);
             PullToRefresh {
                 at-top: list.content-y >= -0.5px;
                 refresh => { MyReply.refresh(); }
                 list := ScrollView {
-                    x: 0;
-                    y: 0;
+                    x: 0; y: 0;
                     width: body.width;
                     height: body.height;
                     visible: MyReply.items.length > 0;
@@ -253,51 +431,45 @@ export component MyReplyPage inherits Rectangle {
                         x: (body.width - body.col-w) / 2;
                         y: 0;
                         width: body.col-w;
+                        restore-index: root.restore-index;
                         viewport: MediaAnimation.clip-area(root.visible && MyReply.items.length > 0, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
-                        moved(distance) => {
-                            list.content-y -= distance;
+                        moved(distance) => { list.content-y -= distance; }
+                        more-at(i, x, y) => {
+                            root.menu-heading = "评论选项";
+                            root.menu-origin = i;
+                            root.set-anchor(x, y);
+                            MyReply.more(i);
                         }
                     }
                 }
             }
 
-            // 空（基线 `HttpError` 默认文案）。
+            // 空态不表示错误；本地记录的加载语义仍由原宿主管理。
             if MyReply.items.length == 0: Text {
                 text: "没有数据";
-                color: Theme.outline;
-                font-size: 14px;
+                color: Design.text-secondary;
+                font-size: Type.body.size;
             }
         }
     }
 
-    if MyReply.menu-items.length > 0: Scrim {
-        box-h: menu-box.preferred-height;
-        dismiss => {
-            MyReply.menu-close();
-        }
-        menu-box := VerticalLayout {
-            padding-top: 12px;
-            padding-bottom: 12px;
-            for label[i] in MyReply.menu-items: MenuRow {
-                has-icon: false;
-                height: 44px;
-                text: label;
-                clicked => {
-                    MyReply.choose(i);
-                }
-            }
-        }
+    MyReplyMenu {
+        shown: root.visible && MyReply.menu-items.length > 0;
+        labels: MyReply.menu-items;
+        heading: root.menu-heading;
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        choose(i) => { MyReply.choose(i); }
+        dismiss => { MyReply.menu-close(); }
+        finished => { root.restore-menu-focus(); }
     }
 
-    if MyReply.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: root.visible && MyReply.confirm-text != "";
         title: "删除评论";
         text: MyReply.confirm-text;
-        ok: "确定";
-        accept => {
-            MyReply.confirm-accept();
-        }
-        cancel => {
-            MyReply.confirm-cancel();
-        }
+        accept => { MyReply.confirm-accept(); }
+        cancel => { MyReply.confirm-cancel(); }
+        dismissed => { root.restore-menu-focus(); }
     }
 }

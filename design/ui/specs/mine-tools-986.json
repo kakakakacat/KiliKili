@@ -1,0 +1,239 @@
+{
+  "issue": 986,
+  "status": "owner-approved",
+  "skill": "kilikili-ui-design",
+  "visualBasis": {
+    "kind": "inherited",
+    "files": [
+      "design/ui/DESIGN.md",
+      "app-slint/ui/design.slint",
+      "app-slint/ui/theme.slint"
+    ],
+    "description": "Apple-inspired Minimal Glass; existing skin-aware tokens and existing root navigation stay unchanged."
+  },
+  "viewports": {
+    "kind": "illustrative",
+    "mobilePortrait": [
+      [
+        360,
+        800
+      ],
+      [
+        402,
+        874
+      ],
+      [
+        440,
+        956
+      ]
+    ],
+    "mobileLandscape": [
+      [
+        800,
+        360
+      ],
+      [
+        956,
+        440
+      ]
+    ],
+    "desktop": [
+      [
+        1280,
+        720
+      ],
+      [
+        1512,
+        982
+      ],
+      [
+        1536,
+        864
+      ],
+      [
+        1920,
+        1080
+      ]
+    ],
+    "safeArea": "preserve the app and OS insets; representative workbench frames do not emulate system chrome"
+  },
+  "layout": {
+    "surface": {
+      "kind": "token",
+      "description": "same canvas behind header and body; glass for selected controls and overlays only, no list blur"
+    },
+    "width": {
+      "kind": "derived",
+      "preview": "min(parent minus responsive side insets, 1180 CSS px); keep maximum a configurable semantic token, not a device width"
+    },
+    "mediaRows": {
+      "kind": "derived",
+      "preview": "narrow single-column; wide two-column when text and action targets fit; keep existing virtualization and use existing responsive threshold"
+    },
+    "cover": {
+      "kind": "inherited",
+      "aspectRatio": "16:10",
+      "crop": "cover",
+      "asset": "synthetic demo photos only; real runtime draws existing data"
+    },
+    "typography": {
+      "kind": "token",
+      "description": "semantic page title, body, metadata; max two title lines where required and retain accessible label"
+    },
+    "tapTarget": {
+      "kind": "accessibility-minimum",
+      "illustrated": "44 logical units for icon actions, back and checkbox"
+    },
+    "overflow": {
+      "kind": "derived",
+      "description": "shrink the content column before shrinking controls; top and body share insets; modal body scrolls independently of footer"
+    }
+  },
+  "routes": [
+    {
+      "name": "history",
+      "source": "app-slint/ui/history_page.slint",
+      "states": [
+        "list",
+        "paused-with-records",
+        "submit-search",
+        "multi-select",
+        "delete-viewed",
+        "clear-confirm"
+      ],
+      "notAllowed": [
+        "copy",
+        "move"
+      ],
+      "restore": [
+        "filter",
+        "scroll",
+        "search query"
+      ]
+    },
+    {
+      "name": "later",
+      "source": "app-slint/ui/later_page.slint",
+      "states": [
+        "all",
+        "unfinished",
+        "sort",
+        "submit-search",
+        "select",
+        "copy-to-favorites",
+        "move-to-favorites",
+        "remove",
+        "clear-expired",
+        "clear-watched",
+        "clear-all",
+        "play-all"
+      ],
+      "restore": [
+        "filter",
+        "sort",
+        "scroll",
+        "search query"
+      ],
+      "desktopEntry": "existing right-click behavior"
+    },
+    {
+      "name": "subscriptions",
+      "source": "app-slint/ui/sub_page.slint",
+      "states": [
+        "list",
+        "cancel-subscription-confirm",
+        "collection-detail",
+        "collection-sort"
+      ]
+    },
+    {
+      "name": "my-comments",
+      "source": "app-slint/ui/my_reply.slint",
+      "states": [
+        "list",
+        "open-original",
+        "more",
+        "delete-confirm",
+        "import",
+        "export"
+      ],
+      "preserve": "existing provider and permission checks"
+    },
+    {
+      "name": "state-samples",
+      "states": [
+        "before-search",
+        "no-results",
+        "empty",
+        "initial-error",
+        "pagination-error"
+      ],
+      "behavior": "keep visible results when only pagination fails"
+    }
+  ],
+  "motion": {
+    "kind": "proposed-shared-tokens",
+    "curves": {
+      "enter": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "exit": [
+        0.4,
+        0,
+        0.6,
+        1
+      ]
+    },
+    "page": {
+      "trigger": "open/back",
+      "inMs": 250,
+      "outMs": 180,
+      "mobile": "trailing translate; previous page moves about 25% and dims",
+      "desktop": "short translate and fade",
+      "gesture": "edge ownership stays with host/platform; app-owned drag follows finger 1:1 then projects release velocity and settles from current progress"
+    },
+    "popover": {
+      "trigger": "more or sort / outside tap or Escape",
+      "inMs": 160,
+      "outMs": 110,
+      "from": "opacity 0 and scale .92",
+      "to": "opacity 1 and scale 1 from anchor"
+    },
+    "confirm": {
+      "trigger": "request deletion / cancel, confirm or Escape",
+      "inMs": 220,
+      "outMs": 150,
+      "from": "opacity 0 and scale .96",
+      "to": "opacity 1 and scale 1; fixed safe cancel"
+    },
+    "sheet": {
+      "trigger": "phone selection of operation / cancel or drag to dismiss",
+      "inMs": 260,
+      "outMs": 180,
+      "from": "below viewport, alpha 0",
+      "to": "content height capped by safe area; scrim tied to position",
+      "gesture": "1:1 after axis lock, transfer scroll only at top, release projects velocity"
+    },
+    "all": {
+      "interrupt": "take over current position/opacity; do not submit twice; return focus to originating control",
+      "reduceMotion": "0 ms for transforms, no blur; immediate focus",
+      "fallback": "solid or tinted surface if blur unavailable"
+    }
+  },
+  "prototypeLimits": "Demonstrates sort, submit-search, multi-selection, panels and confirmations with fictional data; no services, no permanent mutations. Host navigation and follow-finger motion are handoff specs.",
+  "assets": {
+    "covers": "生产使用现有条目封面与占位；不引入预览素材。",
+    "icons": "复用 app-slint/ui/icons 中的现有矢量。",
+    "fonts": "复用 Theme / Design 字体与字阶。"
+  },
+  "approval": "2026-12-17：所有者批准 #986 在线评审稿落地，不重做其他页面。",
+  "scopeNotes": {
+    "selectAll": "选择当前分类或搜索模型全部已加载 ID，包含屏幕外已加载项，不包含未请求分页；不是清空。",
+    "historyDeleteWatched": "当前分类中已加载的看完项；和账号全部历史清空不同。",
+    "laterCopyMove": "复制不删除原条目；移动仅在目标写入成功后移除原条目，失败保留。",
+    "myComments": "删除的是原评论，成功才移除本地行。符合条件的视频保留 #983 跳转锚点，专栏和动态沿用各自入口。"
+  }
+}

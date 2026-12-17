@@ -19,6 +19,7 @@ mod leftover_slots;
 mod live_slots;
 mod login_panel;
 mod messages;
+mod mine_tools;
 mod msg_slots;
 mod player_layout;
 mod player_menu;

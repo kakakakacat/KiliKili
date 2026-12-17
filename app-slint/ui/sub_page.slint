@@ -1,4 +1,4 @@
-import { Design } from "design.slint";
+import { Design, Type } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 我的订阅与订阅的合集详情（#428，EPIC #351 模块 5）。照基线 `SubPage`
 // （订阅的收藏夹 / 合集网格：封面右上角类型角标、封面底部「n个视频」、
@@ -7,13 +7,13 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 //
 // 取数、到底判定、点开去哪在 Rust（src/sub.rs、`bili_domain::mine`），这里只
 // 摆放、把点击交回去。视频卡片复用收藏夹详情的 FavTile（#424）。
-import { HeaderCollapse, CollapsingToolbar } from "scroll_header.slint";
+import { HeaderCollapse } from "scroll_header.slint";
 import { Theme } from "theme.slint";
 import { CardText } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
-import { Badge, MenuRow, ConfirmLayer } from "history_page.slint";
-import { GridMetrics, Shell, FavTile, EmptyState, Footer, FavItemCard } from "fav_page.slint";
+import { Badge, MenuRow } from "history_page.slint";
+import { MineToolsStyle, MineToolHeader, MineToolAction, MineToolConfirm } from "mine_tools_chrome.slint";
+import { GridMetrics, Shell, EmptyState, Footer, FavItemCard } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { PopIn } from "pop_in.slint";
 import { MediaAnimation, MediaViewport } from "media_image.slint";
@@ -305,6 +305,175 @@ component SubHeader inherits Rectangle {
     }
 }
 
+// 订阅与合集详情的媒体行；空间使用的旧 SubTile 保持不变。
+component SubToolRow inherits Rectangle {
+    in property <image> cover;
+    in property <string> title;
+    in property <string> creator;
+    in property <string> meta;
+    in property <string> badge;
+    in property <string> stats;
+    in property <bool> cancellable;
+    in property <bool> restore-cancel;
+    in property <length> thumb;
+    callback clicked();
+    callback cancel();
+
+    // 虚拟行仍是固定尺寸，标题截在两行，辅助功能保留完整文字。
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    border-radius: Design.cover-radius / 2;
+    accessible-role: button;
+    accessible-label: title + (creator == "" ? "" : "，" + creator)
+        + (meta == "" ? "" : "，" + meta) + (badge == "" ? "" : "，" + badge)
+        + (stats == "" ? "" : "，" + stats);
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+
+    HorizontalLayout {
+        spacing: clamp(root.width * 0.025, 8px, 14px);
+        Rectangle {
+            width: root.thumb;
+            height: self.width * Design.cover-aspect;
+            y: (parent.height - self.height) / 2;
+            background: Design.pressed;
+            border-radius: Design.cover-radius - 3px;
+            clip: true;
+
+            Image { source: root.cover; width: parent.width; height: parent.height; image-fit: ImageFit.cover; }
+            if root.meta != "": Rectangle {
+                width: min(meta-text.preferred-width + 10px, parent.width - 8px);
+                height: Type.timecode.line + 2px;
+                x: parent.width - self.width - 4px;
+                y: parent.height - self.height - 4px;
+                border-radius: 6px;
+                background: Design.scrim;
+                meta-text := Text {
+                    width: parent.width - 10px;
+                    text: root.meta;
+                    font-size: Type.timecode.size;
+                    font-weight: Type.timecode.weight;
+                    color: Design.on-image;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                height: min(self.preferred-height, Type.card-title(Design.compact(root.width)).line * 2);
+                text: root.title;
+                font-size: Type.card-title(Design.compact(root.width)).size;
+                font-weight: 650;
+                color: Design.text-primary;
+                vertical-alignment: top;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            if root.creator != "" || root.badge != "": Text {
+                text: root.creator + (root.creator != "" && root.badge != "" ? " · " : "") + root.badge;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                overflow: elide;
+            }
+            if root.stats != "": Text {
+                text: root.stats;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                overflow: elide;
+            }
+        }
+        if root.cancellable: MineToolAction {
+            property <bool> restoring: root.restore-cancel;
+            changed restoring => { if self.restoring { self.focus-button(); } }
+            y: (parent.height - self.height) / 2;
+            icon-only: true;
+            label: "取消订阅";
+            icon: @image-url("icons/delete_outline.svg");
+            clicked => { root.cancel(); }
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 1px;
+        background: Design.border-subtle;
+    }
+}
+
+component SubToolSummary inherits Rectangle {
+    in property <length> poster-width;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.border-subtle;
+    border-radius: Design.media-radius;
+
+    HorizontalLayout {
+        padding: Design.content-gap / 2;
+        spacing: Design.content-gap * 0.8;
+        Rectangle {
+            width: root.poster-width;
+            height: self.width * Design.cover-aspect;
+            y: (parent.height - self.height) / 2;
+            border-radius: Design.cover-radius - 3px;
+            clip: true;
+            background: Design.pressed;
+            Image { width: parent.width; height: parent.height; image-fit: cover; source: SubDetail.cover; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: SubDetail.title;
+                height: min(self.preferred-height, Type.detail-title(Design.compact(root.width)).line * 2);
+                font-size: Type.detail-title(Design.compact(root.width)).size;
+                font-weight: 700;
+                color: Design.text-primary;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            if SubDetail.up-name != "": Rectangle {
+                height: 26px;
+                accessible-role: button;
+                accessible-label: SubDetail.up-name;
+                accessible-action-default => { SubDetail.up-clicked(); }
+                forward-focus: creator-key;
+                creator-key := FocusScope {
+                    key-pressed(e) => {
+                        if e.text == Key.Return || e.text == " " { SubDetail.up-clicked(); return accept; }
+                        return reject;
+                    }
+                }
+                Text {
+                    text: SubDetail.up-name;
+                    color: Theme.primary;
+                    font-size: Type.body.size;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { SubDetail.up-clicked(); } }
+            }
+            Text {
+                text: SubDetail.count-text + (SubDetail.count-text != "" && SubDetail.play-text != "" ? " · " : "") + SubDetail.play-text;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+}
+
 // 通用网格：`header` 为真时第一行是可折叠合集头部。内容高度按条数自己算，
 // 触底翻页只看它。格子由 @children 摆：订阅页与合集详情放一个 `SlotArea`，
 // 位置、列数、格高用下面的 `area-*` / `cols` / `row-h`，只摆可见区附近的几张
@@ -315,6 +484,8 @@ export component SubGrid inherits PullToRefresh {
     at-top: list.content-y >= -0.5px;
     refreshing: phase == FeedPhase.loading;
     in property <bool> header;
+    // 仅订阅与合集详情打开行式布局；空间继续用原网格。
+    in property <bool> tool-rows;
     out property <float> header-progress: header ? collapse.progress : 0;
     in property <int> count;
     in property <FeedPhase> phase;
@@ -323,21 +494,24 @@ export component SubGrid inherits PullToRefresh {
     in property <string> footer-error;
     in property <int> scroll-token;
     // 每格的位置，交给 @children 用。
-    out property <length> cell-w: m.cell-w - 2 * m.margin;
-    out property <length> cell-h: m.cell-h - 2 * m.margin;
-    out property <bool> flat: m.flat;
-    out property <length> head-h: header ? 139px : 0px;
+    out property <length> cell-w: tool-rows ? tool-cell-w : m.cell-w - 2 * m.margin;
+    out property <length> cell-h: tool-rows ? max(84px, thumb-w * Design.cover-aspect + 18px) : m.cell-h - 2 * m.margin;
+    out property <length> thumb-w: clamp(tool-cell-w * 0.32, 88px, 148px);
+    out property <bool> flat: tool-rows || m.flat;
+    property <length> summary-thumb: clamp(tool-width * 0.26, 90px, 162px);
+    property <length> summary-height: tool-rows ? max(125px, summary-thumb * Design.cover-aspect + Design.content-gap) : 0px;
+    out property <length> head-h: header ? (tool-rows ? summary-height + 3 * Design.content-gap : 139px) : 0px;
     // 摆它的页面露着（藏起来时 `viewport` 为空，槽位不再跟着排）。
     in property <bool> shown: true;
     // 给 `SlotArea` 用：占位的位置与宽度、列数、格高（含行距）、格子在一格里的
     // 左边距，以及滚动区露出来的那一块。列距、行距随档位变，Rust 那边间距为 0：
     // 每格都含右边、下边的缝，所以占位比可用宽度多一个列距。
-    out property <length> area-x: m.pad;
-    out property <length> area-y: head-h + m.top;
-    out property <length> area-w: m.avail + m.gap-x;
-    out property <int> cols: m.cols;
-    out property <length> cell-pitch: m.cell-h + m.gap-y;
-    out property <length> margin: m.margin;
+    out property <length> area-x: tool-rows ? (root.width - tool-width) / 2 : m.pad;
+    out property <length> area-y: head-h + (tool-rows ? Design.content-gap / 2 : m.top);
+    out property <length> area-w: tool-rows ? tool-width + tool-gap : m.avail + m.gap-x;
+    out property <int> cols: tool-rows ? (Design.compact(root.width) ? 1 : 2) : m.cols;
+    out property <length> cell-pitch: tool-rows ? cell-h : m.cell-h + m.gap-y;
+    out property <length> margin: tool-rows ? 0px : m.margin;
     out property <MediaViewport> viewport: MediaAnimation.clip-area(root.shown, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height);
     callback load-more();
     callback retry();
@@ -362,14 +536,17 @@ export component SubGrid inherits PullToRefresh {
         w: root.width;
     }
 
-    property <int> rows: ceil(count / m.cols);
+    property <length> tool-width: MineToolsStyle.column(root.width, MineToolsStyle.max-width);
+    property <length> tool-gap: tool-rows && cols > 1 ? Design.content-gap : 0px;
+    property <length> tool-cell-w: max(0px, (tool-width - (cols - 1) * tool-gap) / cols);
+    property <int> rows: ceil(count / cols);
     property <bool> show-list: phase == FeedPhase.ready && count > 0;
-    property <length> row-h: m.cell-h + m.gap-y;
+    property <length> row-h: cell-pitch;
     property <length> body-h: show-list ? rows * row-h + 64px : max(240px, root.height - head-h);
 
     function maybe-load-more() {
         if phase == FeedPhase.ready && footer == FooterPhase.idle && count > 0 {
-            if -list.content-y + list.visible-height + m.cell-h + root.height / 2 >= list.content-height {
+            if -list.content-y + list.visible-height + (root.tool-rows ? root.cell-h : m.cell-h) + root.height / 2 >= list.content-height {
                 load-more();
             }
         }
@@ -385,13 +562,13 @@ export component SubGrid inherits PullToRefresh {
             width: root.width;
             height: body-h;
             clip: true;
-            for c in m.cols * 2: Rectangle {
-                x: m.pad + mod(c, m.cols) * (m.cell-w + m.gap-x) + m.margin;
-                y: m.top + floor(c / m.cols) * row-h;
-                width: m.cell-w - 2 * m.margin;
-                height: m.cell-h - 2 * m.margin;
-                border-radius: Theme.card-radius;
-                background: Theme.surface-container-highest;
+            for c in root.cols * 2: Rectangle {
+                x: root.tool-rows ? root.area-x + mod(c, root.cols) * (root.cell-w + root.tool-gap) : m.pad + mod(c, m.cols) * (m.cell-w + m.gap-x) + m.margin;
+                y: (root.tool-rows ? Design.content-gap / 2 : m.top) + floor(c / root.cols) * row-h;
+                width: root.tool-rows ? root.thumb-w : root.cell-w;
+                height: root.tool-rows ? root.thumb-w * Design.cover-aspect : root.cell-h;
+                border-radius: root.tool-rows ? Design.cover-radius : Theme.card-radius;
+                background: root.tool-rows ? Design.pressed : Theme.surface-container-highest;
             }
         }
         if !show-list && phase != FeedPhase.loading: EmptyState {
@@ -422,7 +599,25 @@ export component SubGrid inherits PullToRefresh {
             width: list.width;
             expanded-height: root.head-h;
             content-y: list.content-y;
-            SubHeader { }
+            if !root.tool-rows: SubHeader { }
+            if root.tool-rows && root.header: SubToolSummary {
+                x: root.area-x;
+                y: Design.content-gap / 2;
+                width: root.tool-width;
+                height: root.summary-height;
+                poster-width: root.summary-thumb;
+            }
+            if root.tool-rows && root.header: Text {
+                x: root.area-x;
+                y: root.summary-height + Design.content-gap;
+                width: root.tool-width;
+                height: Design.content-gap * 1.75;
+                text: "视频";
+                font-size: Type.section.size;
+                font-weight: Type.section.weight;
+                color: Design.text-secondary;
+                vertical-alignment: center;
+            }
         }
 
         changed content-y => {
@@ -437,49 +632,20 @@ export component SubGrid inherits PullToRefresh {
     }
 }
 
-component TopBar inherits HorizontalLayout {
-    in property <string> title;
-    in property <string> subtitle;
-    callback back();
-    height: 52px;
-    padding-left: 6px;
-    padding-right: 8px;
-    spacing: 4px;
-    IconButton {
-        y: (parent.height - self.height) / 2;
-        icon: @image-url("icons/back.svg");
-        clicked => {
-            root.back();
-        }
-    }
-
-    VerticalLayout {
-        alignment: center;
-        horizontal-stretch: 1;
-        Text {
-            text: root.title;
-            font-size: root.subtitle == "" ? 18px : 16px;
-            color: Theme.on-surface;
-            overflow: elide;
-        }
-
-        if root.subtitle != "": Text {
-            text: root.subtitle;
-            font-size: 12px;
-            color: Theme.on-surface-variant;
-            overflow: elide;
-        }
-    }
-
-    @children
-}
-
 export component SubPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
+    property <int> last-cancel-index: -1;
+    property <int> restore-index: -1;
+    property <bool> restore-after-cancel: false;
+    Timer {
+        interval: 1ms;
+        running: root.restore-index >= 0;
+        triggered => { root.restore-index = -1; }
+    }
 
     VerticalLayout {
-        TopBar {
+        MineToolHeader {
             title: "我的订阅";
             back => {
                 root.back();
@@ -487,6 +653,7 @@ export component SubPage inherits Rectangle {
         }
 
         grid := SubGrid {
+            tool-rows: true;
             pull-enabled: true;
             refreshing: Sub.refreshing;
             refresh => { Sub.refresh(); }
@@ -518,10 +685,16 @@ export component SubPage inherits Rectangle {
                 moved(distance) => {
                     grid.shift(distance);
                 }
-                for item[i] in Sub.slots: SubTile {
+                for item[i] in Sub.slots: SubToolRow {
                     property <SlotSpot> spot: Sub.spots[i];
-                    item: item;
-                    flat: grid.flat;
+                    cover: item.cover;
+                    title: item.title;
+                    creator: item.up-name;
+                    meta: item.meta;
+                    badge: item.badge;
+                    cancellable: true;
+                    restore-cancel: root.restore-index >= 0 && root.restore-index == spot.index;
+                    thumb: grid.thumb-w;
                     x: spot.cross + grid.margin;
                     y: spot.main;
                     width: grid.cell-w;
@@ -531,6 +704,7 @@ export component SubPage inherits Rectangle {
                         Sub.clicked(spot.index);
                     }
                     cancel => {
+                        root.last-cancel-index = spot.index;
                         Sub.cancel(spot.index);
                     }
                 }
@@ -538,22 +712,29 @@ export component SubPage inherits Rectangle {
         }
     }
 
-    if Sub.confirm-text != "": ConfirmLayer {
-        title: "提示";
+    MineToolConfirm {
+        shown: root.visible && Sub.confirm-text != "";
+        title: "取消订阅？";
         text: Sub.confirm-text;
-        ok: "确定";
         accept => {
             Sub.confirm-accept();
         }
         cancel => {
+            root.restore-after-cancel = true;
             Sub.confirm-cancel();
+        }
+        dismissed => {
+            // 取消保留目标；成功退订后槽位若已换项，不能聚焦另一条的删除键。
+            if root.restore-after-cancel && root.visible { root.restore-index = root.last-cancel-index; }
+            root.restore-after-cancel = false;
+            root.last-cancel-index = -1;
         }
     }
 }
 
 export component SubDetailPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     // 调试出图（KK_NAV 的 sub-page-menu）。
     public function show-page-menu() {
@@ -561,26 +742,30 @@ export component SubDetailPage inherits Rectangle {
     }
 
     VerticalLayout {
-        CollapsingToolbar {
-            height: 52px;
-            progress: grid.header-progress;
-            TopBar {
+        Rectangle {
+            height: MineToolsStyle.header-height;
+            MineToolHeader {
                 title: SubDetail.title;
                 subtitle: SubDetail.count-text;
-                back => {
-                    root.back();
-                }
-                IconButton {
+                back => { root.back(); }
+                MineToolAction {
                     y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/sort_order.svg");
-                    clicked => {
-                        page-menu.show();
-                    }
+                    label: SubDetail.page-desc ? "倒序" : "正序";
+                    clicked => { page-menu.show(); }
                 }
+            }
+
+            Rectangle {
+                x: grid.area-x;
+                width: MineToolsStyle.column(root.width, MineToolsStyle.max-width);
+                y: parent.height - self.height;
+                height: 1px;
+                background: Design.border-subtle.with-alpha(grid.header-progress);
             }
         }
 
         grid := SubGrid {
+            tool-rows: true;
             pull-enabled: true;
             refreshing: SubDetail.refreshing;
             refresh => { SubDetail.refresh(); }
@@ -612,11 +797,18 @@ export component SubDetailPage inherits Rectangle {
                 moved(distance) => {
                     grid.shift(distance);
                 }
-                for item[i] in SubDetail.slots: FavTile {
+                for item[i] in SubDetail.slots: SubToolRow {
                     property <SlotSpot> spot: SubDetail.spots[i];
-                    item: item;
-                    flat: grid.flat;
-                    owner: false;
+                    cover: item.cover;
+                    title: item.title;
+                    creator: item.up-name;
+                    meta: item.duration;
+                    badge: item.badge;
+                    // 合集详情原有的播放量、弹幕数及发布日期保留在缩略图旁。
+                    stats: (item.view == "" ? "" : item.view + "播放")
+                        + (item.danmaku == "" ? "" : (item.view == "" ? "" : " · ") + item.danmaku + "弹幕")
+                        + (item.date == "" ? "" : (item.view == "" && item.danmaku == "" ? "" : " · ") + item.date);
+                    thumb: grid.thumb-w;
                     x: spot.cross + grid.margin;
                     y: spot.main;
                     width: grid.cell-w;
@@ -633,9 +825,9 @@ export component SubDetailPage inherits Rectangle {
     // 基线 `PageOrderBtnMixin`：正序 / 倒序。
     page-menu := PopupWindow {
         width: 120px;
-        height: 2 * 38px + 16px;
-        x: root.width - self.width - 8px;
-        y: 48px;
+        height: 2 * MineToolsStyle.target + Design.content-gap;
+        x: root.width - grid.area-x - self.width;
+        y: MineToolsStyle.header-height - 4px;
         PopIn {
             // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
             border-radius: 14px;
@@ -650,6 +842,7 @@ export component SubDetailPage inherits Rectangle {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 MenuRow {
+                    height: MineToolsStyle.target;
                     icon: SubDetail.page-desc ? @image-url("") : @image-url("icons/check.svg");
                     text: "正序";
                     clicked => {
@@ -658,6 +851,7 @@ export component SubDetailPage inherits Rectangle {
                 }
 
                 MenuRow {
+                    height: MineToolsStyle.target;
                     icon: SubDetail.page-desc ? @image-url("icons/check.svg") : @image-url("");
                     text: "倒序";
                     clicked => {

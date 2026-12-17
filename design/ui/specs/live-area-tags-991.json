@@ -11,7 +11,7 @@
     "outside-scope": "详情页子分区标签条与排序条保留现有文字控件；直播卡片、进入方式、首帧切换、搜索及播放无修改"
   },
   "layout": {
-    "compact": "token: Design.compact；分组横滑，宫格最多两列；放不下两列时回到单列",
+    "compact": "token: Design.compact；分组横滑，选中仅强调色文字和居中 2px 平下划线，不画圆形填充或选中描边；继续保留至少 44px 点击区与独立键盘焦点描边。宫格最多两列；放不下两列时回到单列",
     "desktop": "derived: 分组栏宽 = clamp(页面宽度 / 6, Type.tab.size × 8, Type.tab.size × 12)，目录与全屏菜单按可用宽度增加列数",
     "grid": "derived: floor((可用宽度 + 间距) / (目标最小列宽 + 间距))，列数至少 1；间距 10 为保留的虚拟列表间距；候选最小列宽窄屏 Type.tab.size × 8，宽屏 × 12",
     "label": "derived: 高 max(44, 2 × Type.tab.line + Design.content-gap / 2)；图标 Type.meta.line + Design.content-gap / 4；单行名称超长时从末尾截尾，读屏仍用完整标题；常用不多时换行，否则改为单行横滑以保留目录可视区域",

@@ -25,6 +25,8 @@ export component LiveLabel inherits Rectangle {
     in property <int> indicator;
     in property <bool> selected;
     in property <bool> navigation;
+    // 窄屏横排分组用平下划线；短名称也不能变成圆形选中底。
+    in property <bool> underline-tab;
     in property <bool> capsule;
     callback clicked();
 
@@ -40,9 +42,10 @@ export component LiveLabel inherits Rectangle {
     border-radius: root.capsule ? self.height / 2 : Design.cover-radius;
     border-width: 1px;
     border-color: focus.has-focus ? Design.accent
-        : root.selected ? Design.accent.with-alpha(0.45)
+        : root.selected && !root.underline-tab ? Design.accent.with-alpha(0.45)
         : root.navigation ? transparent : Design.glass-edge;
-    background: press.pressed ? Design.pressed : root.selected ? Design.soft-accent
+    background: press.pressed ? Design.pressed : root.underline-tab ? transparent
+        : root.selected ? Design.soft-accent
         : press.has-hover ? Design.hover
         : root.navigation ? transparent : Design.glass-surface;
     animate background, border-color { duration: Motion.press; }
@@ -96,6 +99,16 @@ export component LiveLabel inherits Rectangle {
             colorize: root.indicator == 3 ? Theme.error
                 : root.indicator == 2 ? Design.accent : Design.text-secondary;
         }
+    }
+
+    if root.underline-tab: Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - Design.content-gap / 4 - self.height;
+        width: min(label.preferred-width, Design.content-gap, max(0px, root.width - 2 * root.pad));
+        // 水平分组选中标记，两像素便于浅 / 深色辨认；不影响点击区。
+        height: 2px;
+        background: root.selected ? Design.accent : transparent;
+        animate background { duration: Motion.press; }
     }
 
     press := TouchArea {

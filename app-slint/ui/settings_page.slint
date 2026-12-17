@@ -2,8 +2,8 @@
 // EPIC #356 模块 10），以及设置搜索页（页号 87，#629）。
 //
 // 首页对应基线 `SettingPage`（v0.1.0:lib/pages/setting/view.dart）：顶部搜索框、九个
-// 分类 + WebDAV、切换账号、退出登录（有账号时）、关于。竖屏（宽 ≤ 高）点分类进
-// 二级页；横屏左右 4:6 两栏，右栏显示选中的分类，左栏高亮它，顶栏标题换成分类名。
+// 分类 + WebDAV、切换账号、退出登录（有账号时）、关于。#985-A：窄屏进分类页；
+// 够宽时显示分类栏和当前设置，搜索继续原地操作。
 //
 // 一行设置对应 `SettingsModel` 的几种：普通项（NormalModel）、开关（SwitchModel，
 // 关着时副标题不变）、分栏开关（SplitModel：整行点进去、右边的开关单独切，开关
@@ -13,11 +13,10 @@
 // 哪一项是什么、当前值、点下去弹什么、写回与校验都在 Rust（src/settings.rs、
 // src/settings/item.rs 与 `bili_domain::settings`），这里只摆放。
 
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
+import { CanvasWash } from "kk_bar.slint";
 import { Theme } from "theme.slint";
 import { Nav } from "nav.slint";
-import { TopBar } from "follow_page.slint";
-import { IconButton } from "popular_page.slint";
 import { Slider, TextEdit } from "std-widgets.slint";
 import { AboutPane } from "about_pane.slint";
 import { FadeIn, PopIn } from "pop_in.slint";
@@ -34,7 +33,8 @@ export struct SettingItem {
     subtitle: string,
     // 开关的状态。
     on: bool,
-    // 弹出选择的当前项名（副标题位，主色）。
+    // 当前项名和视觉规格里单独设计过的桌面选择层。
+    desktop-choice: bool,
     value: string,
     options: [string],
     selected: int,
@@ -56,6 +56,7 @@ export global SettingsUi {
     in property <int> current;
     in property <string> pane-title;
     in property <[SettingItem]> items;
+    in property <int> theme-start: -1;
     // 分类还没迁移过来时的提示；空 = 显示 items。
     in property <string> placeholder;
 
@@ -135,6 +136,113 @@ export global SettingsUi {
     callback webdav-restore();
 }
 
+
+// #985-A 的局部尺寸；用可用宽度而不是设备平台决定布局。
+export global SettingsStyle {
+    out property <length> inset: Design.fluid(20 / 390, Design.content-gap, 24px);
+    out property <length> hit: 44px;
+    out property <length> row: 48px;
+    out property <length> icon-tile: 30px;
+    out property <length> gap: Design.content-gap / 2;
+    out property <color> active: Design.soft-accent.mix(Theme.primary, 0.88);
+    public pure function wide(width: length) -> bool { return width >= 700px; }
+}
+
+// 只有经评审的桌面主题模式使用它。结果依旧通过原 popup-pick 回调提交。
+export global SettingsChoice {
+    in-out property <bool> open;
+    in-out property <int> row: -1;
+    in-out property <int> return-row: -1;
+    public function cancel(restore: bool) {
+        // 缩到单栏后桌面行已卸载，不能把回焦留到下次展开。
+        self.return-row = restore ? self.row : -1;
+        self.open = false;
+    }
+    in-out property <string> title;
+    in-out property <[string]> options;
+    in-out property <int> selected: -1;
+}
+
+component SettingHeaderButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> text;
+    callback activate();
+    height: SettingsStyle.hit;
+    min-width: SettingsStyle.hit;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.primary : Design.glass-edge;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : Design.glass-surface;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activate(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.text == "" ? 0px : SettingsStyle.inset / 2;
+        spacing: SettingsStyle.gap;
+        alignment: root.text == "" ? center : start;
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: root.text == "" ? 20px : 16px;
+                height: self.width;
+                colorize: root.text == "" ? Theme.primary : Design.text-secondary;
+            }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: Design.text-secondary;
+            font-size: 15px;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+}
+
+component SettingTitle inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> show-search;
+    callback back();
+    padding: SettingsStyle.inset;
+    spacing: SettingsStyle.gap;
+    SettingHeaderButton {
+        width: SettingsStyle.hit;
+        icon: @image-url("icons/kk_back.svg");
+        label: "返回";
+        activate => { root.back(); }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.title;
+        color: Design.text-primary;
+        font-size: 27px;
+        font-weight: 700;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    if root.show-search: SettingHeaderButton {
+        width: clamp(Design.viewport-width * 0.26, 200px, 280px);
+        icon: @image-url("icons/search.svg");
+        label: "搜索设置";
+        text: self.label;
+        activate => { SettingsUi.search(); }
+    }
+}
+
 // 分隔线以下的一行（基线 `ListTile`：leading 图标、标题 titleMedium、副标题
 // labelMedium outline 色）。
 export component Tile inherits Rectangle {
@@ -145,11 +253,41 @@ export component Tile inherits Rectangle {
     in property <color> subtitle-color: Theme.outline;
     in property <bool> enabled: true;
     in property <bool> highlighted;
+    in property <bool> glass;
+    in property <bool> rail;
+    in property <bool> arrow;
+    in property <bool> separator;
+    public function restore-focus() { focus.focus(); }
     callback clicked(length, length);
 
-    height: max(56px, box.preferred-height);
-    background: highlighted ? Theme.on-inverse-surface
-        : touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    height: max(root.glass ? SettingsStyle.row : 56px, box.preferred-height);
+    border-radius: root.glass && root.rail ? Design.cover-radius : 0px;
+    border-width: root.glass && focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    background: highlighted ? (root.glass ? SettingsStyle.active : Theme.on-inverse-surface)
+        : touch.has-hover && root.enabled ? (root.glass ? Design.hover : Theme.hover-fill) : transparent;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(self.width / 2, self.height / 2); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked(root.width / 2, root.height / 2);
+                return accept;
+            }
+            return reject;
+        }
+    }
+    if root.separator: Rectangle {
+        x: Design.content-gap;
+        y: 0px;
+        width: max(0px, root.width - 2 * self.x);
+        height: 1px; // 细分隔线，不参与行高。
+        background: Design.border-subtle;
+    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -163,14 +301,21 @@ export component Tile inherits Rectangle {
         padding-right: 16px;
         padding-top: 8px;
         padding-bottom: 8px;
-        spacing: 16px;
+        spacing: root.glass ? SettingsStyle.gap * 1.5 : 16px;
         if root.has-icon: VerticalLayout {
             alignment: center;
-            Image {
-                width: 24px;
-                height: 24px;
-                source: root.icon;
-                colorize: root.enabled ? Theme.on-surface-variant : Theme.outline;
+            Rectangle {
+                width: root.glass ? SettingsStyle.icon-tile : 24px;
+                height: self.width;
+                border-radius: self.width * 0.30;
+                background: root.glass && !root.rail ? SettingsStyle.active : transparent;
+                Image {
+                    width: root.glass ? 16px : 24px;
+                    height: self.width;
+                    source: root.icon;
+                    colorize: root.glass ? (root.rail && !root.highlighted ? Design.text-secondary : Theme.primary)
+                        : root.enabled ? Theme.on-surface-variant : Theme.outline;
+                }
             }
         }
         VerticalLayout {
@@ -179,20 +324,27 @@ export component Tile inherits Rectangle {
             horizontal-stretch: 1;
             Text {
                 text: root.title;
-                font-size: 16px;
-                color: root.enabled ? Theme.on-surface : Theme.outline;
+                font-size: root.glass ? 15px : 16px;
+                font-weight: root.highlighted && root.glass ? 600 : 400;
+                color: root.glass ? (root.enabled ? Design.text-primary : Design.text-secondary)
+                    : root.enabled ? Theme.on-surface : Theme.outline;
                 wrap: word-wrap;
             }
 
             if root.subtitle != "": Text {
                 text: root.subtitle;
                 font-size: 12px;
-                color: root.subtitle-color;
+                color: root.glass ? Design.text-secondary : root.subtitle-color;
                 wrap: word-wrap;
             }
         }
 
         @children
+        if root.arrow: Text {
+            text: "›";
+            color: Design.text-secondary;
+            vertical-alignment: center;
+        }
     }
 }
 
@@ -200,27 +352,33 @@ export component Tile inherits Rectangle {
 // 分栏开关的那块处理。
 export component Toggle inherits Rectangle {
     in property <bool> on;
+    in property <bool> glass;
     width: 42px;
-    height: 26px;
-    border-radius: 13px;
-    background: on ? Theme.primary : Theme.surface-container-highest;
-    border-width: on ? 0px : 2px;
+    height: root.glass ? 24px : 26px;
+    border-radius: self.height / 2;
+    background: on ? Theme.primary : root.glass ? Design.track : Theme.surface-container-highest;
+    border-width: on || root.glass ? 0px : 2px;
     border-color: Theme.outline;
     Rectangle {
-        width: on ? 18px : 13px;
+        width: on || root.glass ? 18px : 13px;
         height: self.width;
         border-radius: self.width / 2;
-        x: on ? parent.width - self.width - 4px : 6px;
+        x: on ? parent.width - self.width - 4px : root.glass ? 3px : 6px;
         y: (parent.height - self.height) / 2;
-        background: on ? Theme.on-primary : Theme.outline;
-        animate x, width { duration: 120ms; }
+        background: on ? Theme.on-primary : root.glass ? Design.on-image : Theme.outline;
+        animate x, width { duration: Motion.controls; }
     }
 }
 
 component ItemRow inherits VerticalLayout {
     in property <int> index;
     in property <SettingItem> item;
+    in property <bool> wide;
+    in property <bool> separator;
+
     if root.item.kind == 0: Tile {
+        glass: true;
+        separator: root.separator;
         title: root.item.title;
         subtitle: root.item.subtitle;
         clicked => {
@@ -231,12 +389,14 @@ component ItemRow inherits VerticalLayout {
             alignment: center;
             Text {
                 text: root.item.value;
-                font-size: 14px;
-                color: Theme.on-surface;
+                font-size: 12px;
+                color: Design.text-secondary;
             }
         }
     }
     if root.item.kind == 1: Tile {
+        glass: true;
+        separator: root.separator;
         title: root.item.title;
         subtitle: root.item.subtitle;
         clicked => {
@@ -246,12 +406,15 @@ component ItemRow inherits VerticalLayout {
             alignment: center;
             Toggle {
                 on: root.item.on;
+                glass: true;
             }
         }
     }
     if root.item.kind == 2: HorizontalLayout {
         Tile {
             horizontal-stretch: 1;
+            glass: true;
+            separator: root.separator;
             title: root.item.title;
             subtitle: root.item.subtitle;
             enabled: root.item.on;
@@ -274,6 +437,7 @@ component ItemRow inherits VerticalLayout {
             Toggle {
                 x: 4px;
                 on: root.item.on;
+                glass: true;
             }
 
             TouchArea {
@@ -292,10 +456,34 @@ component ItemRow inherits VerticalLayout {
             x: 0;
             y: 0;
             width: parent.width;
+            glass: true;
+            separator: root.separator;
             title: root.item.title;
-            subtitle: root.item.value;
-            subtitle-color: Theme.primary;
+            Timer {
+                // Rust 刷新选项会重建行；下个事件循环让当前那一份取回焦点。
+                interval: 1ms;
+                running: root.wide && !SettingsChoice.open && SettingsChoice.return-row == root.index && root.item.desktop-choice;
+                triggered => {
+                    SettingsChoice.return-row = -1;
+                    tile.restore-focus();
+                }
+            }
+            arrow: true;
+            if root.item.value != "": Text {
+                text: root.item.value;
+                font-size: 12px;
+                color: Design.text-secondary;
+                vertical-alignment: center;
+            }
             clicked(x, y) => {
+                if root.item.desktop-choice && root.wide {
+                    SettingsChoice.row = root.index;
+                    SettingsChoice.title = root.item.title;
+                    SettingsChoice.options = root.item.options;
+                    SettingsChoice.selected = root.item.selected;
+                    SettingsChoice.open = true;
+                    return;
+                }
                 parent.menu-x = max(0px, min(x, self.width - 200px));
                 parent.menu-y = y;
                 menu.show();
@@ -512,152 +700,177 @@ component WebDavPane inherits Rectangle {
 }
 
 // 一个分类的设置项列表（基线 `CommonSetting`），或还没迁移时的提示。
-export component SettingPane inherits Rectangle {
-    // 下面的 Flickable 不在布局里，几何显式给。
-    if SettingsUi.placeholder != "": Text {
-        x: 24px;
-        y: 0;
-        width: parent.width - 48px;
-        height: parent.height;
-        text: SettingsUi.placeholder;
-        font-size: 14px;
-        color: Theme.outline;
-        wrap: word-wrap;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+
+component SettingsCard inherits Rectangle {
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    border-radius: Design.glass-radius;
+    clip: true;
+    @children
+}
+
+
+component SettingGroup inherits VerticalLayout {
+    in property <string> title;
+    in property <bool> wide;
+    in property <int> from;
+    in property <int> until;
+    spacing: SettingsStyle.gap;
+    Text {
+        height: SettingsStyle.inset;
+        text: root.title;
+        color: Design.text-secondary;
+        font-size: 12px;
+        font-weight: 600;
     }
-    // WebDAV 不是设置项列表，单独一块（#626）。
-    if SettingsUi.current == 9: WebDavPane {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-    }
-    // 关于也是单独一块（#627）。
-    if SettingsUi.current == 10: AboutPane {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-    }
-    if SettingsUi.placeholder == "" && SettingsUi.current != 9 && SettingsUi.current != 10: Flickable {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height;
-        // 底下留白（基线 bottom: padding.bottom + 100）。
-        content-height: list.preferred-height + 100px;
+    SettingsCard {
+        height: list.preferred-height;
         list := VerticalLayout {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: self.preferred-height;
             alignment: start;
-            for it[i] in SettingsUi.items: ItemRow {
-                index: i;
-                item: it;
+            for it[i] in SettingsUi.items: VerticalLayout {
+                if i >= root.from && i < root.until: ItemRow {
+                    index: i;
+                    item: it;
+                    wide: root.wide;
+                    separator: i > root.from;
+                }
             }
         }
     }
 }
 
-// 首页左栏（基线 `_buildList`）。
+// Rust 传来的顺序、副标题和可见性不变；只把列表放进共享玻璃分组。
+export component SettingPane inherits Rectangle {
+    in property <bool> wide;
+    in property <bool> search;
+    property <int> theme-start: root.search ? -1 : SettingsUi.theme-start;
+    if SettingsUi.placeholder != "": Text {
+        x: SettingsStyle.inset;
+        width: max(0px, parent.width - 2 * self.x);
+        height: parent.height;
+        text: SettingsUi.placeholder;
+        color: Design.text-secondary;
+        font-size: 14px;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // 已有的单独功能块维持原样，避免把 B 的表单和危险操作卷进本次变更。
+    if !root.search && SettingsUi.current == 9: WebDavPane { width: 100%; height: 100%; }
+    if !root.search && SettingsUi.current == 10: AboutPane { width: 100%; height: 100%; }
+    if SettingsUi.placeholder == "" && (root.search || (SettingsUi.current != 9 && SettingsUi.current != 10)): Flickable {
+        width: 100%;
+        height: 100%;
+        content-height: sections.preferred-height + 2 * SettingsStyle.inset;
+        sections := VerticalLayout {
+            x: SettingsStyle.inset;
+            y: SettingsStyle.gap;
+            width: max(0px, root.width - 2 * self.x);
+            height: self.preferred-height;
+            alignment: start;
+            spacing: SettingsStyle.inset;
+            if root.theme-start < 0: SettingGroup {
+                title: root.search ? "搜索结果" : "选项";
+                wide: root.wide;
+                until: SettingsUi.items.length;
+            }
+            if root.theme-start > 0: SettingGroup {
+                title: "显示与布局";
+                wide: root.wide;
+                until: root.theme-start;
+            }
+            if root.theme-start >= 0: SettingGroup {
+                title: "主题";
+                wide: root.wide;
+                from: root.theme-start;
+                // 与现有外观页连续三行对应：模式、纯黑和应用主题。
+                until: root.theme-start + 3;
+            }
+            if root.theme-start >= 0 && root.theme-start + 3 < SettingsUi.items.length: SettingGroup {
+                title: "其它外观选项";
+                wide: root.wide;
+                from: root.theme-start + 3;
+                until: SettingsUi.items.length;
+            }
+        }
+    }
+}
+
 component HomeList inherits Flickable {
     in property <bool> wide;
     callback picked(int);
     property <[image]> icons: [
-        @image-url("icons/shield.svg"),
-        @image-url("icons/thumb_up.svg"),
-        @image-url("icons/play_circle.svg"),
-        @image-url("icons/player_play.svg"),
-        @image-url("icons/danmaku.svg"),
-        @image-url("icons/comment.svg"),
-        @image-url("icons/motion_photos_on.svg"),
-        @image-url("icons/theme_light.svg"),
-        @image-url("icons/widgets.svg"),
-        @image-url("icons/folder.svg"),
-        @image-url("icons/info.svg"),
+        @image-url("icons/shield.svg"), @image-url("icons/kk_home.svg"), @image-url("icons/volume.svg"),
+        @image-url("icons/player_play.svg"), @image-url("icons/subtitles.svg"), @image-url("icons/comment.svg"),
+        @image-url("icons/subscriptions.svg"), @image-url("icons/theme_system.svg"), @image-url("icons/widgets.svg"),
+        @image-url("icons/save.svg"), @image-url("icons/info.svg"),
     ];
-    content-height: col.preferred-height + 100px;
+    content-height: col.preferred-height + SettingsStyle.inset;
     col := VerticalLayout {
-        x: 0;
-        y: 0;
+        x: 0px;
+        y: 0px;
         width: root.width;
         height: self.preferred-height;
+        padding-left: SettingsStyle.inset;
+        padding-right: SettingsStyle.inset;
+        padding-top: SettingsStyle.gap;
+        spacing: SettingsStyle.gap;
         alignment: start;
-        // 搜索框（基线圆角 50 的 onInverseSurface 胶囊，点了进设置搜索）。
-        HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 8px;
-            Rectangle {
-                height: 36px;
-                border-radius: 18px;
-                background: search-touch.has-hover ? Theme.on-inverse-surface.darker(0.04) : Theme.on-inverse-surface;
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 4px;
-                    VerticalLayout {
-                        alignment: center;
-                        Image {
-                            width: 18px;
-                            height: 18px;
-                            source: @image-url("icons/search.svg");
-                            colorize: Theme.on-surface;
-                        }
-                    }
-
-                    Text {
-                        text: "搜索";
-                        font-size: 14px;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                    }
-                }
-
-                search-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        SettingsUi.search();
-                    }
-                }
-            }
+        if !root.wide: SettingHeaderButton {
+            icon: @image-url("icons/search.svg");
+            label: "搜索设置";
+            text: self.label;
+            activate => { SettingsUi.search(); }
         }
-
-        for c[i] in SettingsUi.categories: VerticalLayout {
-            if i < 10: Tile {
-                has-icon: true;
-                icon: root.icons[i];
-                title: c.title;
-                subtitle: c.subtitle;
-                highlighted: root.wide && SettingsUi.current == i;
-                clicked => {
-                    root.picked(i);
-                }
-            }
-            if i == 9: Tile {
-                has-icon: true;
-                icon: @image-url("icons/account_switch.svg");
-                title: "切换账号";
-                clicked => {
-                    SettingsUi.switch-account();
-                }
-            }
-            if i == 9 && SettingsUi.has-account: Tile {
-                has-icon: true;
-                icon: @image-url("icons/login.svg");
-                title: "退出登录";
-                clicked => {
-                    SettingsUi.logout();
-                }
-            }
-            if i == 10: Tile {
-                has-icon: true;
-                icon: root.icons[i];
-                title: c.title;
-                highlighted: root.wide && SettingsUi.current == i;
-                clicked => {
-                    root.picked(i);
+        if !root.wide: Text {
+            height: SettingsStyle.inset;
+            text: "分类";
+            font-size: 12px;
+            font-weight: 600;
+            color: Design.text-secondary;
+        }
+        Rectangle {
+            border-radius: Design.glass-radius;
+            background: root.wide ? transparent : Design.glass-surface;
+            border-width: root.wide ? 0px : 1px;
+            border-color: Design.glass-edge;
+            height: categories.preferred-height;
+            clip: true;
+            categories := VerticalLayout {
+                spacing: root.wide ? SettingsStyle.gap / 2 : 0px;
+                alignment: start;
+                for c[i] in SettingsUi.categories: VerticalLayout {
+                    Tile {
+                        glass: true;
+                        rail: root.wide;
+                        arrow: !root.wide;
+                        separator: !root.wide && i > 0;
+                        has-icon: true;
+                        icon: root.icons[i];
+                        title: c.title;
+                        subtitle: i < 10 && !root.wide ? c.subtitle : "";
+                        highlighted: root.wide && SettingsUi.current == i;
+                        clicked => { root.picked(i); }
+                    }
+                    if i == 9: Tile {
+                        glass: true;
+                        rail: root.wide;
+                        separator: !root.wide;
+                        has-icon: true;
+                        icon: @image-url("icons/account_switch.svg");
+                        title: "切换账号";
+                        clicked => { SettingsUi.switch-account(); }
+                    }
+                    if i == 9 && SettingsUi.has-account: Tile {
+                        glass: true;
+                        rail: root.wide;
+                        separator: !root.wide;
+                        has-icon: true;
+                        icon: @image-url("icons/login.svg");
+                        title: "退出登录";
+                        clicked => { SettingsUi.logout(); }
+                    }
                 }
             }
         }
@@ -666,83 +879,62 @@ component HomeList inherits Flickable {
 
 export component SettingsPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    // 基线 `MediaQuery.sizeOf(context).isPortrait`：宽 ≤ 高。
-    property <bool> wide: root.width > root.height;
-
+    property <bool> wide: SettingsStyle.wide(root.width);
+    CanvasWash { width: 100%; height: 100%; }
     VerticalLayout {
-        TopBar {
-            title: root.wide ? SettingsUi.pane-title : "设置";
-            back => {
-                root.back();
-            }
+        SettingTitle {
+            title: "设置";
+            show-search: root.wide;
+            back => { root.back(); }
         }
-
-        // Flickable 放进布局时内容宽度会跟着首选宽度走，所以拿出布局、显式给
-        // 几何（见 #388 的坑）。
-        body := Rectangle {
+        if root.wide: Rectangle {
+            height: 1px;
+            background: Design.border-subtle;
+        }
+        HorizontalLayout {
             vertical-stretch: 1;
-            if !root.wide: HomeList {
-                x: 0;
-                y: 0;
-                width: body.width;
-                height: body.height;
-                wide: false;
+            HomeList {
+                // 1060 宽时约 244；限制两栏空间，短屏各自滚动。
+                width: root.wide ? clamp(root.width * 0.23, 220px, 280px) : root.width;
+                wide: root.wide;
                 picked(i) => {
-                    root.pick(i);
-                }
-            }
-            if root.wide: HomeList {
-                x: 0;
-                y: 0;
-                width: body.width * 0.4;
-                height: body.height;
-                wide: true;
-                picked(i) => {
-                    root.pick(i);
+                    SettingsUi.select(i);
+                    if !root.wide { Nav.open-page(81); }
                 }
             }
             if root.wide: Rectangle {
-                x: body.width * 0.4;
-                y: 0;
                 width: 1px;
-                height: body.height;
-                background: Theme.outline.with-alpha(0.1);
+                background: Design.border-subtle;
             }
-            if root.wide: SettingPane {
-                x: body.width * 0.4 + 1px;
-                y: 0;
-                width: body.width * 0.6 - 1px;
-                height: body.height;
+            if root.wide: VerticalLayout {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    padding-left: SettingsStyle.inset;
+                    padding-top: SettingsStyle.inset;
+                    padding-right: SettingsStyle.inset;
+                    Text {
+                        text: SettingsUi.pane-title;
+                        color: Design.text-primary;
+                        font-size: 22px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                }
+                SettingPane { wide: true; vertical-stretch: 1; }
             }
-        }
-    }
-
-    // 基线 `_toPage`：竖屏进二级页（页号 81），横屏只换右栏。宽窄是布局的事，
-    // 留在宿主；右栏摆什么由 Rust 的 `select` 决定。
-    function pick(i: int) {
-        SettingsUi.select(i);
-        if !root.wide {
-            Nav.open-page(81);
         }
     }
 }
 
-// 窄屏的分类二级页（基线 `CommonSetting(showAppBar: true)`）。
 export component SettingCategoryPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    CanvasWash { width: 100%; height: 100%; }
     VerticalLayout {
-        TopBar {
+        SettingTitle {
             title: SettingsUi.pane-title;
-            back => {
-                root.back();
-            }
+            back => { root.back(); }
         }
-
-        SettingPane {
-            vertical-stretch: 1;
-        }
+        SettingPane { vertical-stretch: 1; }
     }
 }
 
@@ -1153,69 +1345,243 @@ export component SettingsDialogLayer inherits FadeIn {
 // 瀑布流，这里一列。
 export component SettingsSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    init => {
-        input.focus();
-    }
-
+    init => { input.focus(); }
+    CanvasWash { width: 100%; height: 100%; }
     VerticalLayout {
+        SettingTitle { title: "搜索设置"; back => { root.back(); } }
         HorizontalLayout {
-            height: 52px;
-            padding-left: 6px;
-            padding-right: 8px;
-            spacing: 4px;
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/back.svg");
-                clicked => {
-                    root.back();
-                }
-            }
-
+            padding-left: SettingsStyle.inset;
+            padding-right: SettingsStyle.inset;
+            padding-bottom: SettingsStyle.gap;
             Rectangle {
-                horizontal-stretch: 1;
-                Text {
-                    x: 0;
-                    width: parent.width;
-                    visible: input.text == "";
-                    text: "搜索";
-                    font-size: 16px;
-                    color: Theme.outline;
-                    vertical-alignment: center;
-                }
-
-                input := TextInput {
-                    x: 0;
-                    width: parent.width;
-                    text <=> SettingsUi.search-text;
-                    font-size: 16px;
-                    vertical-alignment: center;
-                    color: Theme.on-surface;
-                    selection-background-color: Theme.primary-container;
-                    single-line: true;
-                    edited => {
-                        SettingsUi.search-edited(self.text);
+                height: SettingsStyle.hit;
+                border-radius: self.height / 2;
+                background: Design.glass-surface;
+                border-width: 1px;
+                border-color: input.has-focus ? Theme.primary : Design.glass-edge;
+                HorizontalLayout {
+                    padding-left: SettingsStyle.gap * 1.5;
+                    spacing: SettingsStyle.gap;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 16px;
+                            height: self.width;
+                            source: @image-url("icons/search.svg");
+                            colorize: Design.text-secondary;
+                        }
                     }
-                }
-            }
-
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/close.svg");
-                clicked => {
-                    if SettingsUi.search-text == "" {
-                        root.back();
-                    } else {
-                        SettingsUi.search-text = "";
-                        SettingsUi.search-edited("");
-                        input.focus();
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        Text {
+                            visible: input.text == "";
+                            text: "搜索设置";
+                            font-size: 15px;
+                            color: Design.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        input := TextInput {
+                            width: 100%;
+                            height: 100%;
+                            text <=> SettingsUi.search-text;
+                            font-size: 15px;
+                            color: Design.text-primary;
+                            selection-background-color: Theme.primary;
+                            selection-foreground-color: Theme.on-primary;
+                            vertical-alignment: center;
+                            single-line: true;
+                            edited => { SettingsUi.search-edited(self.text); }
+                        }
+                    }
+                    SettingHeaderButton {
+                        width: SettingsStyle.hit;
+                        icon: @image-url("icons/close.svg");
+                        label: SettingsUi.search-text == "" ? "返回" : "清空搜索";
+                        activate => {
+                            if SettingsUi.search-text == "" { root.back(); }
+                            else {
+                                SettingsUi.search-text = "";
+                                SettingsUi.search-edited("");
+                                input.focus();
+                            }
+                        }
                     }
                 }
             }
         }
-
         SettingPane {
+            search: true;
+            wide: SettingsStyle.wide(root.width);
             vertical-stretch: 1;
+        }
+    }
+}
+
+// 只限 #985-A 桌面主题选项。常驻层可反向接续动画；完全退场才撤掉空遮罩。
+export component SettingsThemeLayer inherits Rectangle {
+    property <bool> retained;
+    property <bool> entered;
+    property <int> cursor;
+    property <int> count: SettingsChoice.options.length;
+    visible: retained;
+    opacity: SettingsChoice.open && entered ? 1 : 0;
+    animate opacity {
+        duration: SettingsChoice.open ? Motion.dialog-enter : Motion.dialog-exit;
+        easing: SettingsChoice.open ? Motion.enter-ease : Motion.exit-ease;
+    }
+    changed visible => { if self.visible && SettingsChoice.open { keys.focus(); } }
+    property <bool> shown: SettingsChoice.open;
+    changed shown => {
+        if self.shown {
+            self.cursor = clamp(SettingsChoice.selected, 0, max(0, self.count - 1));
+            self.retained = true;
+            keys.focus();
+            if Design.reduce-motion { self.entered = true; }
+        } else if Design.reduce-motion {
+            self.retained = false;
+            self.entered = false;
+        }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.retained && root.shown && !root.entered;
+        triggered => { root.entered = true; }
+    }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: root.retained && !root.shown;
+        triggered => {
+            root.retained = false;
+            root.entered = false;
+        }
+    }
+    function dismiss() {
+        if !root.shown { return; }
+        SettingsChoice.cancel(SettingsStyle.wide(root.width));
+    }
+    function pick(index: int) {
+        if !root.shown || index < 0 || index >= root.count { return; }
+        let row = SettingsChoice.row;
+        root.dismiss();
+        SettingsUi.popup-pick(row, index);
+    }
+    background: Design.modal-scrim;
+    accessible-role: groupbox;
+    accessible-label: SettingsChoice.title;
+    keys := FocusScope {
+        enabled: root.shown;
+        key-pressed(e) => {
+            if e.text == Key.Escape || e.text == Key.Back {
+                root.dismiss();
+                return accept;
+            }
+            if e.text == Key.UpArrow || e.text == Key.DownArrow || e.text == Key.Tab || e.text == Key.Backtab {
+                let delta = e.text == Key.UpArrow || e.text == Key.Backtab || (e.text == Key.Tab && e.modifiers.shift) ? -1 : 1;
+                root.cursor = root.cursor + delta < 0 ? root.count
+                    : root.cursor + delta > root.count ? 0 : root.cursor + delta;
+                return accept;
+            }
+            if e.text == Key.Return || e.text == " " {
+                if root.cursor == root.count { root.dismiss(); }
+                else { root.pick(root.cursor); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: min(360px, max(0px, parent.width - 2 * SettingsStyle.inset));
+        height: min(card.preferred-height, max(0px, parent.height - 2 * SettingsStyle.inset));
+        y: (parent.height - self.height) / 2 + (root.shown && root.entered ? 0px : SettingsStyle.gap);
+        border-radius: Design.glass-radius;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        background: Design.glass-dialog;
+        clip: true;
+        animate y {
+            duration: root.shown ? Motion.dialog-enter : Motion.dialog-exit;
+            easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+        }
+        TouchArea { }
+        card := VerticalLayout {
+            padding: SettingsStyle.inset;
+            spacing: SettingsStyle.gap;
+            Text {
+                text: SettingsChoice.title;
+                color: Design.text-primary;
+                font-size: 22px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            Text {
+                text: "选择应用跟随的主题模式";
+                color: Design.text-secondary;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            Flickable {
+                height: min(options.preferred-height, max(SettingsStyle.row, root.height - 200px));
+                content-height: options.preferred-height;
+                options := VerticalLayout {
+                    y: 0px;
+                    width: card.width - 2 * SettingsStyle.inset;
+                    height: self.preferred-height;
+                    for option[i] in SettingsChoice.options: Rectangle {
+                        height: SettingsStyle.row;
+                        border-radius: Design.cover-radius;
+                        border-width: root.cursor == i ? 1px : 0px;
+                        border-color: Theme.primary;
+                        background: i == SettingsChoice.selected ? SettingsStyle.active
+                            : hit.has-hover ? Design.hover : transparent;
+                        accessible-role: button;
+                        accessible-label: option;
+                        accessible-action-default => { root.pick(i); }
+                        HorizontalLayout {
+                            padding-left: SettingsStyle.gap * 1.5;
+                            padding-right: SettingsStyle.gap * 1.5;
+                            Text {
+                                text: option;
+                                color: Design.text-primary;
+                                vertical-alignment: center;
+                            }
+                            if i == SettingsChoice.selected: Text {
+                                text: "✓";
+                                vertical-alignment: center;
+                                color: Theme.primary;
+                            }
+                        }
+                        hit := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick(i); }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: end;
+                Rectangle {
+                    width: 2 * SettingsStyle.hit;
+                    height: SettingsStyle.hit;
+                    border-radius: self.height / 2;
+                    background: SettingsStyle.active;
+                    border-width: root.cursor == root.count ? 1px : 0px;
+                    border-color: Theme.primary;
+                    accessible-role: button;
+                    accessible-label: "取消";
+                    accessible-action-default => { root.dismiss(); }
+                    Text {
+                        text: "取消";
+                        color: Theme.primary;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.dismiss(); }
+                    }
+                }
+            }
         }
     }
 }

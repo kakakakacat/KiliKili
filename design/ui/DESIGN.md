@@ -82,3 +82,8 @@ Windows / Linux 的 #784 切片只把出帧移到共享 GL 线程，现有播放
 每次冷启动随机用一种，首屏就绪就提前退场、不必播完；通用加载用「左右张望」；播放器的光环也换成猫头。
 实施规格见 [cat-motion-960.json](specs/cat-motion-960.json)，[Slint 软件渲染出图](references/concepts/cat-motion-960.png)
 （蓝底代替首页）只供设计对照。猫头用图标本身的颜色，不跟皮肤。
+
+
+## 设置首批（#985-A）
+
+批准的 [Figma 画布和批注](https://www.figma.com/design/5UkNv8RrfwRdELvVqWtdZ8?node-id=2-792)。覆盖设置首页、分类、搜索与桌面主题模式选择。按原顺序渲染完整设置，示例稿未摆出的账号入口、说明和设置项不删；主题选择沿用原有回调。窄屏选择、关于、导入导出、危险确认及其它独立设置子页保持原样。可机读约束见 [settings-985-a.json](specs/settings-985-a.json)，人工路径见 SL985-A。

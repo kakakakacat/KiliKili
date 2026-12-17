@@ -419,8 +419,7 @@ pub fn open_category(i: usize) {
     let Some(app) = window() else { return };
     app.invoke_open_page(HOME_PAGE);
     select(i);
-    let size = app.window().size();
-    if size.width <= size.height {
+    if !app.invoke_settings_wide() {
         crate::nav::open_page(CATEGORY_PAGE);
     }
 }
@@ -594,6 +593,16 @@ fn render() {
         };
         ui.set_placeholder(placeholder.into());
         let rows: Vec<SettingItem> = s.items.iter().map(|it| row(it, &settings)).collect();
+        // 只给外观分类标视觉分组；搜索沿用服务器/本地原顺序与行索引。
+        let theme_start = if s.current == STYLE_CATEGORY {
+            rows.iter()
+                .position(|row| row.desktop_choice)
+                .and_then(|i| i32::try_from(i).ok())
+                .unwrap_or(-1)
+        } else {
+            -1
+        };
+        ui.set_theme_start(theme_start);
         ui.set_items(ModelRc::new(VecModel::from(rows)));
         render_dialog(s, &ui, &settings);
     });
@@ -614,14 +623,16 @@ fn row(it: &Item, s: &Settings) -> SettingItem {
         value: SharedString::new(),
         options: ModelRc::default(),
         selected: -1,
+        desktop_choice: false,
     };
     match it.kind {
         Kind::Switch { key, split } => {
             r.kind = if split.is_some() { 2 } else { 1 };
             r.on = s.bool(key);
         }
-        Kind::Popup { labels, .. } => {
+        Kind::Popup { key, labels, .. } => {
             r.kind = 3;
+            r.desktop_choice = key == "themeMode";
             r.selected = item::selected_index(it, s);
             r.value = index(r.selected)
                 .and_then(|i| labels.get(i))
@@ -1615,21 +1626,16 @@ pub fn debug_run(action: &str) -> bool {
     } else if let Some(n) = arg("-select=").and_then(|n| n.parse::<i32>().ok()) {
         if let Some(app) = window() {
             app.global::<SettingsUi>().invoke_select(n);
-            let wide = {
-                let size = app.window().size();
-                size.width > size.height
-            };
-            if !wide {
+            if !app.invoke_settings_wide() {
                 crate::nav::open_page(CATEGORY_PAGE);
             }
         }
     } else if rest == "-demo" {
         select(DEMO);
-        if let Some(app) = window() {
-            let size = app.window().size();
-            if size.width <= size.height {
-                crate::nav::open_page(CATEGORY_PAGE);
-            }
+        if let Some(app) = window()
+            && !app.invoke_settings_wide()
+        {
+            crate::nav::open_page(CATEGORY_PAGE);
         }
     } else if let Some(n) = arg("-tap=").and_then(|n| n.parse().ok()) {
         tap(n);
@@ -1807,6 +1813,39 @@ mod tests {
                 "WebDAV 设置",
                 "关于",
             ]
+        );
+    }
+
+    #[test]
+    fn desktop_theme_chooser_reuses_original_popup_rows_and_option_order() {
+        let settings = Settings::new(bili_domain::settings::HostPlatform::current());
+        let items = style::items();
+        let rows: Vec<_> = items.iter().map(|it| row(it, &settings)).collect();
+        let themes: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.desktop_choice)
+            .collect();
+        assert_eq!(themes.len(), 1);
+        let (i, theme) = themes[0];
+        assert_eq!(theme.kind, 3);
+        assert_eq!(
+            theme
+                .options
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+            ["浅色", "深色", "跟随系统"]
+        );
+        assert_eq!(rows[i + 1].title.as_str(), "纯黑主题");
+        assert_eq!(rows[i + 2].title.as_str(), "应用主题");
+        let results = search_items("主题模式", &settings);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|it| row(it, &settings).desktop_choice)
+                .count(),
+            1
         );
     }
 

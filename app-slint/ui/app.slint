@@ -154,7 +154,7 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
-import { SettingsPage, SettingCategoryPage, SettingsSearchPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+import { SettingsPage, SettingCategoryPage, SettingsSearchPage, SettingsDialogLayer, SettingsUi, SettingsChoice, SettingsThemeLayer, SettingsStyle } from "settings_page.slint";
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 export { About } from "about_pane.slint";
 import { AppUpdateLayer, AppUpdate } from "app_update.slint";
@@ -480,9 +480,15 @@ export component AppWindow inherits Window {
         }
     }
 
+    public function settings-wide() -> bool {
+        return SettingsStyle.wide(root.content-width);
+    }
+
     public function back() {
         // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。登录面板（#702）同理。
-        if Login.panel-open {
+        if SettingsChoice.open {
+            SettingsChoice.cancel(root.settings-wide());
+        } else if Login.panel-open {
             Login.close-panel();
         } else if Cast.shown {
             Cast.close();
@@ -765,6 +771,8 @@ export component AppWindow inherits Window {
         root.nav-dir = 0;
     }
     changed page => {
+        SettingsChoice.open = false;
+        SettingsChoice.return-row = -1;
         root.home-bars-receded = false;
         // 这次是打开（而不是返回）：下面会把 `nav-dir` 清零，先记下来。
         let opened = root.nav-dir > 0;
@@ -2122,6 +2130,11 @@ export component AppWindow inherits Window {
 
         // 收到的赞的长按菜单与确认框、系统通知的删除确认框（src/msg_like.rs，#555）。
         MsgLikeLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        if page == 80 || page == 81 || page == 87: SettingsThemeLayer {
             width: 100%;
             height: 100%;
         }

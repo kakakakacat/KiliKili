@@ -18,7 +18,8 @@ use prost::Message;
 const ROOT: i64 = 9_000_000_001;
 const CHILD: i64 = 9_000_000_002;
 
-struct Scripted(Mutex<VecDeque<(Option<i64>, Result<HttpBytesResponse, DomainError>)>>);
+type ExpectedResponse = (Option<i64>, Result<HttpBytesResponse, DomainError>);
+struct Scripted(Mutex<VecDeque<ExpectedResponse>>);
 
 impl HttpTransport for Scripted {
     async fn get(&self, _: HttpGet) -> Result<HttpResponse, DomainError> {

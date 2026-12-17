@@ -12,3 +12,9 @@
 生成脚本是一次性的（直接 import 了已删除的 `api_type.dart`），没有进仓库；
 原实现删掉之后，这份文件就是基线的唯一记录，**不要重新生成**，要改规则就
 手改这里并在 PR 里写明为什么与基线不同。没有凭据：cookie 值都是占位串。
+
+手改记录：
+
+- #1005：`request_account` 加了直播观看心跳的两条（`x25Kn/E`、`x25Kn/X` →
+  `heartbeat`）。不是与基线不同，而是跟进上游：PiliPlus `bd93f4792` 在
+  `ApiType.apiTypeSet[heartbeat]` 里加了这两条（`// live trace`）。

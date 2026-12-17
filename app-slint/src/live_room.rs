@@ -18,6 +18,8 @@
 //! - **开播时长**：`bili_core::live_message::live_duration_label`，五分钟刷新一次。
 //! - **进房上报**：「记录观看」槽位已登录且没暂停观看历史时发一次
 //!   `roomEntryAction`（基线 `onInit`），结果不看。
+//! - **观看心跳（#1005）**：「记录观看」槽位已登录、在播时按服务端给的间隔发
+//!   `x25Kn` E/X，累计粉丝勋章观看时长。何时开始 / 停见 [`trace`]。
 //! - **右上菜单**：复制链接、分享直播间（移动端系统分享）、浏览器打开、分享至
 //!   消息（#560 还没合，先提示）。链接拼法在 `bili_core::share_link::live`。
 //!
@@ -74,6 +76,7 @@ mod medal;
 mod rank;
 mod send;
 mod superchat;
+mod trace;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -252,6 +255,13 @@ struct State {
     loaded: bool,
     /// 打开房间时主账号的 mid（基线 `onInit` 里定下的 `isLogin` / `mid`）。
     self_mid: Option<i64>,
+    /// 播放器最近一次报的播 / 停（不论页面在不在前台）。
+    playing: bool,
+
+    // ---- 观看心跳（#1005） ----
+    trace: Option<trace::Running>,
+    /// 这个房间的心跳 uuid，打开房间时生成（上游每个直播间一份）。
+    trace_uuid: String,
 
     // ---- 弹幕长连接（#567） ----
     /// 长连接在用（基线 `LiveMessageSession.active`）。
@@ -426,6 +436,9 @@ pub fn install(
         ruid: None,
         loaded: false,
         self_mid: None,
+        playing: false,
+        trace: None,
+        trace_uuid: String::new(),
         msg_active: false,
         msg_generation: 0,
         socket: None,
@@ -515,6 +528,8 @@ pub fn leave() {
         crate::player::stop();
         crate::player::reset_brightness();
     }
+    // 不看 `was_active`：压页时留着的心跳，要在之后某次切页（回首页、清栈）时收掉。
+    trace::stop_unless_stacked();
 }
 
 /// 换成房间 `room_id`：清空、取流、取房间信息、进房上报（基线 `onInit`）。
@@ -552,6 +567,9 @@ fn show(room_id: i64) {
         s.ruid = None;
         s.loaded = false;
         s.self_mid = s.session.main_account().and_then(|a| a.mid());
+        // 换房间：旧房间的心跳停掉，新房间另起一个 uuid。
+        trace::stop(s);
+        s.trace_uuid = trace::new_uuid();
         close_msg(s);
         s.rules = LiveBlockRules::default();
         s.messages.clear();
@@ -914,6 +932,8 @@ fn on_h5(generation: u64, result: Result<LiveRoomH5, DomainError>) {
             .filter(|f| !f.is_empty())
             .map(|f| image_url::thumbnail(f, image_url::DEFAULT_QUALITY));
         s.h5 = Some(room);
+        // H5 晚于开播回来时，分区这时才凑齐。
+        trace::maybe_start(s);
         Some((face, background, s.covers.clone(), s.rt.clone()))
     })
     .flatten();
@@ -1022,10 +1042,22 @@ fn room_entry(rt: &Handle, session: &Session, room_id: i64, history_paused: bool
 /// 播放器播 / 停（基线 `playerListener`）：在播就连长连接、弹幕层走时钟；
 /// 暂停、断流就关长连接、弹幕停住。
 pub fn on_player_state(playing: bool) {
-    if !with_state(|s| s.active).unwrap_or(false) {
+    let active = with_state(|s| {
+        s.playing = playing;
+        s.active
+    });
+    if !active.unwrap_or(false) {
         return;
     }
     crate::danmaku::live_set_playing(playing);
+    // 观看心跳跟着播 / 停走（上游 `playerListener` → `startService` / `stopService`）。
+    with_state(|s| {
+        if playing {
+            trace::maybe_start(s);
+        } else {
+            trace::stop(s);
+        }
+    });
     if playing {
         start_msg();
     } else {

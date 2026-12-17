@@ -692,6 +692,10 @@ struct RoomH5RoomDto {
     cover: Option<String>,
     #[serde(default)]
     app_background: Option<String>,
+    #[serde(default, deserialize_with = "crate::lenient::opt_i64")]
+    parent_area_id: Option<i64>,
+    #[serde(default, deserialize_with = "crate::lenient::opt_i64")]
+    area_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -944,6 +948,8 @@ pub fn parse_room_h5(body: &str) -> Result<LiveRoomH5, DomainError> {
     let base = dto.anchor_info.and_then(|a| a.base_info);
     Ok(LiveRoomH5 {
         uid: room.as_ref().and_then(|r| r.uid),
+        parent_area_id: room.as_ref().and_then(|r| r.parent_area_id),
+        area_id: room.as_ref().and_then(|r| r.area_id),
         title: room.as_ref().and_then(|r| r.title.clone()),
         cover: room.as_ref().and_then(|r| r.cover.clone()),
         app_background: room.and_then(|r| r.app_background),

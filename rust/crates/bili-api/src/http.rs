@@ -154,6 +154,23 @@ pub trait HttpTransport {
         }
     }
 
+    /// 带响应头的 GET（#1005：取直播 `LIVE_BUVID` 要读 `Set-Cookie`）。
+    ///
+    /// 约定同 [`Self::get`]（只读、按 [`RetryPolicy::Read`] 重试）。默认实现
+    /// 明确失败，理由同 [`Self::post_bytes`]：静默退回 [`Self::get`] 会把
+    /// 「拿不到响应头」伪装成「服务端没下发」。
+    fn get_with_headers(
+        &self,
+        _request: HttpGet,
+    ) -> impl Future<Output = Result<HttpBytesResponse, DomainError>> + Send {
+        async {
+            Err(DomainError::new(
+                ErrorKind::Protocol,
+                "传输未实现带响应头的 GET",
+            ))
+        }
+    }
+
     /// 发送 GET 请求。
     ///
     /// 实现方只负责把字节取回来：**不要**在这里解释业务 code，也不要

@@ -46,6 +46,10 @@ pub const APP_SEC: &str = "b5475a8825547a4fc26c7d518eaaa02e";
 /// [`API_BASE_URL`] 下，见 [`crate::live`] 的模块文档。
 pub const LIVE_BASE_URL: &str = "https://api.live.bilibili.com";
 
+/// 直播观看心跳的主机（#1005，上游 `HttpString.liveTraceBaseUrl`），见
+/// [`crate::live_trace`]。
+pub const LIVE_TRACE_BASE_URL: &str = "https://live-trace.bilibili.com";
+
 /// App 端接口的版本号（基线 `RustLive._build`，各调用点写死的 `build`）。
 /// 与 [`APP_VERSION`]、[`APP_USER_AGENT`]、[`APP_STATISTICS`] 是同一套
 /// 8.43.0，改一处要四处一起改。

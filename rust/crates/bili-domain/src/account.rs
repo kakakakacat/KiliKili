@@ -105,6 +105,9 @@ pub const HEARTBEAT_PATHS: &[&str] = &[
     "https://api.live.bilibili.com/xlive/web-room/v1/index/roomEntryAction",
     "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3",
     "/x/v1/medialist/history",
+    // 直播观看心跳（#1005，上游 `bd93f4792` 的 `// live trace`）
+    "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/E",
+    "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X",
     // 进度
     "/pgc/view/web/season",
     "/pugv/view/web/season",

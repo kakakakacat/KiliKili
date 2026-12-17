@@ -147,6 +147,25 @@ impl HttpTransport for ReqwestTransport {
         }
     }
 
+    async fn get_with_headers(&self, request: HttpGet) -> Result<HttpBytesResponse, DomainError> {
+        let client = client(&self.config)?;
+        let mut attempt: u32 = 0;
+        loop {
+            match send_get_with_headers_once(&client, &request).await {
+                Ok(resp) => return Ok(resp),
+                Err(e) => {
+                    if attempt >= self.config.retry_count
+                        || !should_retry(RetryPolicy::Read, failure_shape(&e))
+                    {
+                        return Err(map_reqwest_error(&e));
+                    }
+                    attempt += 1;
+                    tokio::time::sleep(backoff_delay(attempt, self.config.retry_delay_ms)).await;
+                }
+            }
+        }
+    }
+
     async fn post_bytes(&self, request: HttpPost) -> Result<HttpBytesResponse, DomainError> {
         let client = client(&self.config)?;
         let mut attempt = 0;
@@ -247,7 +266,17 @@ async fn send_bytes_once(
     };
     let response = builder.send().await?;
     let status = response.status().as_u16();
-    let headers = response
+    let headers = response_headers(&response);
+    let body = response.bytes().await?.to_vec();
+    Ok(HttpBytesResponse {
+        status,
+        headers,
+        body,
+    })
+}
+
+fn response_headers(response: &reqwest::Response) -> Vec<(String, String)> {
+    response
         .headers()
         .iter()
         .map(|(key, value)| {
@@ -256,7 +285,20 @@ async fn send_bytes_once(
                 String::from_utf8_lossy(value.as_bytes()).into_owned(),
             )
         })
-        .collect();
+        .collect()
+}
+
+async fn send_get_with_headers_once(
+    client: &reqwest::Client,
+    request: &HttpGet,
+) -> Result<HttpBytesResponse, reqwest::Error> {
+    let mut builder = client.get(&request.url).timeout(request.timeout);
+    for (k, v) in &request.headers {
+        builder = builder.header(k, v);
+    }
+    let response = builder.send().await?;
+    let status = response.status().as_u16();
+    let headers = response_headers(&response);
     let body = response.bytes().await?.to_vec();
     Ok(HttpBytesResponse {
         status,

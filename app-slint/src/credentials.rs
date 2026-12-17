@@ -230,6 +230,21 @@ impl CredentialStore {
         change
     }
 
+    /// 给已存账号 `mid` 写入或覆盖一个 cookie 并落盘；账号不在或值没变时不动。
+    ///
+    /// 目前只有直播观看心跳用：服务端下发的 `LIVE_BUVID` 记回账号（#1005），
+    /// 相当于浏览器 cookie jar 记下 `Set-Cookie`。
+    pub fn set_account_cookie(&self, mid: i64, name: &str, value: &str) {
+        self.update_if(|c| {
+            let account = c.accounts.iter_mut().find(|a| a.mid() == Some(mid))?;
+            if account.cookie(name) == Some(value) {
+                return None;
+            }
+            account.set_cookie(name.to_owned(), value.to_owned());
+            Some(())
+        });
+    }
+
     /// 已存的账号（mid），按存储里的顺序；cookie 不完整的跳过。
     pub fn mids(&self) -> Vec<i64> {
         self.lock()
@@ -445,6 +460,22 @@ mod tests {
         store.leave_incognito();
         assert!(!store.incognito());
         assert_eq!(store.slots().get(AccountType::Heartbeat), Some(1));
+    }
+
+    #[test]
+    fn set_account_cookie_adds_to_that_account_only() {
+        let store = CredentialStore::in_memory();
+        store.login(account("1")).unwrap();
+        store.login(account("2")).unwrap();
+        store.set_account_cookie(2, "LIVE_BUVID", "AUTO1");
+        assert_eq!(
+            store.account(2).unwrap().cookie("LIVE_BUVID"),
+            Some("AUTO1")
+        );
+        assert_eq!(store.account(1).unwrap().cookie("LIVE_BUVID"), None);
+        // 不存在的账号：什么也不做。
+        store.set_account_cookie(3, "LIVE_BUVID", "AUTO2");
+        assert_eq!(store.mids(), [1, 2]);
     }
 
     #[test]

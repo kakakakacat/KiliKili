@@ -114,6 +114,12 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons";
     pub const LIVE_LIKE_REPORT: &str =
         "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3";
+    // 直播观看心跳（#1005，「记录观看」槽位），上游 `Api.liveTraceE` / `liveTraceX`。
+    pub const LIVE_TRACE_E: &str =
+        "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/E";
+    #[allow(dead_code)] // 与 `LIVE_TRACE_E` 同槽位、共用上下文，只在测试里钉住
+    pub const LIVE_TRACE_X: &str =
+        "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X";
     // 直播间贡献榜（#570，主账号），基线 `Api.liveContributionRank`。
     pub const LIVE_CONTRIBUTION_RANK: &str =
         "https://api.live.bilibili.com/xlive/general-interface/v1/rank/queryContributionRank";
@@ -597,6 +603,8 @@ mod tests {
         assert_eq!(slot(api::SHOOT_DANMAKU), AccountType::Main);
         assert_eq!(slot(api::LIVE_EMOTICONS), AccountType::Main);
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_TRACE_E), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_TRACE_X), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);
         assert_eq!(slot(api::LIVE_AREA_LIST), AccountType::Recommend);
         assert_eq!(slot(api::LIVE_FOLLOW), AccountType::Main);

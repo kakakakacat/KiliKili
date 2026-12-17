@@ -20,6 +20,8 @@
     "https://api.live.bilibili.com/xlive/web-room/v1/index/roomEntryAction": "heartbeat",
     "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3": "heartbeat",
     "/x/v1/medialist/history": "heartbeat",
+    "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/E": "heartbeat",
+    "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X": "heartbeat",
     "/pgc/view/web/season": "heartbeat",
     "/pugv/view/web/season": "heartbeat",
     "/x/player/pagelist": "heartbeat",

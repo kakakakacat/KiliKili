@@ -168,6 +168,10 @@ pub struct LiveRoomH5 {
     pub anchor_face: Option<String>,
     /// `watched_show.text_large`。
     pub watched_text: Option<String>,
+    /// `room_info.parent_area_id` / `area_id`：观看心跳的 `id` 要它们（#1005，
+    /// 上游 `RoomInfo.parentAreaId` / `areaId`）。
+    pub parent_area_id: Option<i64>,
+    pub area_id: Option<i64>,
 }
 
 /// 一档画质。

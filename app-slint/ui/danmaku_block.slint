@@ -6,9 +6,11 @@
 // 交回去。
 import { Design } from "design.slint";
 import { Theme } from "theme.slint";
-import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
+import { ConfirmLayer, TextButton } from "history_page.slint";
 import { TopBar } from "follow_page.slint";
 import { ScrollView } from "std-widgets.slint";
+import { FadeIn } from "pop_in.slint";
+import { SettingsSubpagePanel, SettingsSubpageStyle, SettingsSubpageButton } from "settings_subpage_style.slint";
 
 export global DanmakuBlock {
     // 0 关键词、1 正则、2 用户（下标即服务端的 type）。
@@ -40,8 +42,8 @@ export global DanmakuBlock {
 component SmallIcon inherits Rectangle {
     in property <image> icon;
     callback clicked();
-    width: 40px;
-    height: 40px;
+    width: SettingsSubpageStyle.hit;
+    height: self.width;
     border-radius: 20px;
     background: touch.has-hover ? Theme.hover-fill : transparent;
     Image {
@@ -66,45 +68,51 @@ component RuleList inherits Rectangle {
     if root.items.length == 0: Text {
         text: DanmakuBlock.loading ? "正在同步弹幕屏蔽规则……" : "没有数据";
         font-size: 14px;
-        color: Theme.on-surface;
+        color: Design.text-secondary;
+        wrap: word-wrap;
+        horizontal-alignment: center;
     }
     if root.items.length > 0: ScrollView {
-        // 底下给右下角的按钮让位（基线 bottom: padding.bottom + 100）。
-        content-height: rows.preferred-height + 100px;
+        content-height: rows.preferred-height;
         rows := VerticalLayout {
             x: 0;
             y: 0;
-            width: root.width;
+            width: parent.width;
             height: self.preferred-height;
-            for t[i] in root.items: HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 8px;
-                min-height: 52px;
-                spacing: 4px;
-                Text {
-                    text: t;
-                    font-size: 14px;
-                    color: Theme.on-surface;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    horizontal-stretch: 1;
-                }
+            for t[i] in root.items: VerticalLayout {
+                if i > 0: Rectangle { height: 1px; background: Design.border-subtle; }
+                HorizontalLayout {
+                    padding-left: Design.content-gap;
+                    padding-right: 8px;
+                    min-height: SettingsSubpageStyle.min-row;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    spacing: 4px;
+                    Text {
+                        text: t;
+                        font-size: 14px;
+                        color: Design.text-primary;
+                        vertical-alignment: center;
+                        wrap: char-wrap;
+                        horizontal-stretch: 1;
+                    }
 
-                if root.editable: VerticalLayout {
-                    alignment: center;
-                    SmallIcon {
-                        icon: @image-url("icons/edit.svg");
-                        clicked => {
-                            DanmakuBlock.edit(i);
+                    if root.editable: VerticalLayout {
+                        alignment: center;
+                        SmallIcon {
+                            icon: @image-url("icons/edit.svg");
+                            clicked => {
+                                DanmakuBlock.edit(i);
+                            }
                         }
                     }
-                }
-                VerticalLayout {
-                    alignment: center;
-                    SmallIcon {
-                        icon: @image-url("icons/delete_outline.svg");
-                        clicked => {
-                            DanmakuBlock.remove(i);
+                    VerticalLayout {
+                        alignment: center;
+                        SmallIcon {
+                            icon: @image-url("icons/delete_outline.svg");
+                            clicked => {
+                                DanmakuBlock.remove(i);
+                            }
                         }
                     }
                 }
@@ -114,8 +122,8 @@ component RuleList inherits Rectangle {
 }
 
 // 添加 / 编辑输入框（基线 `_showAddDialog`）。
-component PromptBox inherits Rectangle {
-    background: #00000052;
+component PromptBox inherits FadeIn {
+    background: Design.modal-scrim;
     init => {
         input.text = DanmakuBlock.prompt-text;
         input.focus();
@@ -200,7 +208,7 @@ component PromptBox inherits Rectangle {
 
 export component DanmakuBlockPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: SettingsSubpageStyle.background;
 
     VerticalLayout {
         TopBar {
@@ -210,74 +218,55 @@ export component DanmakuBlockPage inherits Rectangle {
             }
         }
 
-        Rectangle {
-            height: 47px;
-            for t[i] in [
-                "关键词(" + DanmakuBlock.keywords.length + ")",
-                "正则(" + DanmakuBlock.patterns.length + ")",
-                "用户(" + DanmakuBlock.users.length + ")",
-            ]: Tab {
-                x: i * parent.width / 3;
-                y: 0;
-                width: parent.width / 3;
-                text: t;
-                selected: i == DanmakuBlock.current-tab;
-                clicked => {
-                    DanmakuBlock.current-tab = i;
+        body := Rectangle {
+            vertical-stretch: 1;
+            VerticalLayout {
+                x: (body.width - self.width) / 2;
+                width: SettingsSubpageStyle.column(body.width);
+                padding-top: SettingsSubpageStyle.group-gap;
+                padding-bottom: SettingsSubpageStyle.group-gap;
+                spacing: SettingsSubpageStyle.group-gap;
+                SettingsSubpagePanel {
+                    height: SettingsSubpageStyle.hit + SettingsSubpageStyle.group-gap;
+                    HorizontalLayout {
+                        padding: SettingsSubpageStyle.group-gap / 2;
+                        spacing: SettingsSubpageStyle.group-gap / 2;
+                        for t[i] in [
+                            "关键词(" + DanmakuBlock.keywords.length + ")",
+                            "正则(" + DanmakuBlock.patterns.length + ")",
+                            "用户(" + DanmakuBlock.users.length + ")",
+                        ]: SettingsSubpageButton {
+                            horizontal-stretch: 1;
+                            label: t;
+                            selected: i == DanmakuBlock.current-tab;
+                            activate => { DanmakuBlock.current-tab = i; }
+                        }
+                    }
                 }
-            }
-
-            Rectangle {
-                y: parent.height - 1px;
-                height: 1px;
-                background: Theme.outline-variant.with-alpha(0.5);
-            }
-        }
-
-        Rectangle {
-            // 三个标签各留各的滚动位置（基线 `KeepAliveWrapper`）。
-            RuleList {
-                visible: DanmakuBlock.current-tab == 0;
-                items: DanmakuBlock.keywords;
-                editable: true;
-            }
-
-            RuleList {
-                visible: DanmakuBlock.current-tab == 1;
-                items: DanmakuBlock.patterns;
-                editable: true;
-            }
-
-            RuleList {
-                visible: DanmakuBlock.current-tab == 2;
-                items: DanmakuBlock.users;
-                editable: false;
-            }
-        }
-    }
-
-    // 右下角「添加」（基线 FloatingActionButton）。
-    Rectangle {
-        x: parent.width - self.width - 16px;
-        y: parent.height - self.height - 16px;
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        background: Theme.primary-container;
-        drop-shadow-blur: 6px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: #00000033;
-        Image {
-            source: @image-url("icons/add.svg");
-            width: 24px;
-            height: 24px;
-            colorize: Theme.on-secondary-container;
-        }
-
-        TouchArea {
-            mouse-cursor: pointer;
-            clicked => {
-                DanmakuBlock.add();
+                SettingsSubpagePanel {
+                    vertical-stretch: 1;
+                    // 常驻三个列表，各自保留滚动位置。
+                    RuleList {
+                        visible: DanmakuBlock.current-tab == 0;
+                        items: DanmakuBlock.keywords;
+                        editable: true;
+                    }
+                    RuleList {
+                        visible: DanmakuBlock.current-tab == 1;
+                        items: DanmakuBlock.patterns;
+                        editable: true;
+                    }
+                    RuleList {
+                        visible: DanmakuBlock.current-tab == 2;
+                        items: DanmakuBlock.users;
+                        editable: false;
+                    }
+                }
+                SettingsSubpageButton {
+                    label: "添加";
+                    accent: true;
+                    activate => { DanmakuBlock.add(); }
+                }
             }
         }
     }

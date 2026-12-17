@@ -251,6 +251,7 @@ export component Tile inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <color> subtitle-color: Theme.outline;
+    in property <bool> subtitle-char-wrap;
     in property <bool> enabled: true;
     in property <bool> highlighted;
     in property <bool> glass;
@@ -334,8 +335,8 @@ export component Tile inherits Rectangle {
             if root.subtitle != "": Text {
                 text: root.subtitle;
                 font-size: 12px;
-                color: root.glass ? Design.text-secondary : root.subtitle-color;
-                wrap: word-wrap;
+                color: root.glass && root.subtitle-color == Theme.outline ? Design.text-secondary : root.subtitle-color;
+                wrap: root.subtitle-char-wrap ? TextWrap.char-wrap : TextWrap.word-wrap;
             }
         }
 
@@ -942,16 +943,40 @@ component DlgButton inherits Rectangle {
     in property <string> text;
     in property <color> tint: Theme.primary;
     in property <bool> enabled: true;
+    in property <bool> glass;
+    in property <bool> destructive;
+    in property <bool> primary;
     callback clicked();
-    height: 40px;
+    public function focus-button() { keys.focus(); }
+    height: root.glass ? SettingsStyle.hit : 40px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
     width: t.preferred-width + 24px;
-    border-radius: 20px;
-    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    border-radius: self.height / 2;
+    border-width: root.glass ? 1px : 0px;
+    border-color: keys.has-focus ? Theme.primary : Design.glass-edge;
+    background: root.glass && root.enabled
+        ? (touch.pressed ? Design.pressed : touch.has-hover ? Design.hover
+            : root.destructive ? Theme.error.with-alpha(0.10)
+            : root.primary ? SettingsStyle.active : Design.glass-surface)
+        : touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    keys := FocusScope {
+        enabled: root.glass && root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     t := Text {
         text: root.text;
         font-size: 14px;
-        color: root.enabled ? root.tint : Theme.outline;
+        color: root.enabled ? (root.destructive ? Theme.error : root.tint) : Theme.outline;
         vertical-alignment: center;
+        horizontal-alignment: root.glass ? center : left;
     }
 
     touch := TouchArea {
@@ -971,15 +996,36 @@ component ChoiceRow inherits Rectangle {
     // 0 单选、1 多选、2 有序多选、3 不带勾选标记（选项列表）。
     in property <int> style;
     in property <int> mark;
+    in property <bool> glass;
+    in property <bool> destructive;
     callback clicked();
-    height: max(48px, texts.preferred-height + 16px);
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    height: max(SettingsStyle.row, texts.preferred-height + SettingsStyle.gap * 2);
+    background: root.glass ? (touch.pressed ? Design.pressed : touch.has-hover || keys.has-focus ? Design.hover
+        : root.destructive ? Theme.error.with-alpha(0.08) : Design.glass-surface)
+        : touch.has-hover ? Theme.hover-fill : transparent;
+    border-radius: root.glass ? Design.control-radius / 2 : 0px;
+    border-width: root.glass ? 1px : 0px;
+    border-color: keys.has-focus ? Theme.primary : Design.glass-edge;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    keys := FocusScope {
+        enabled: root.glass;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 24px;
         spacing: 16px;
         VerticalLayout {
             alignment: center;
+            visible: root.style < 3;
             if root.style == 0: Rectangle {
                 width: 20px;
                 height: 20px;
@@ -1022,8 +1068,9 @@ component ChoiceRow inherits Rectangle {
             Text {
                 text: root.text;
                 font-size: 16px;
-                color: Theme.on-surface;
-                wrap: word-wrap;
+                color: root.destructive ? Theme.error : root.glass ? Design.text-primary : Theme.on-surface;
+                font-weight: root.glass ? 500 : 400;
+                wrap: root.glass ? char-wrap : word-wrap;
             }
 
             if root.subtitle != "": Text {
@@ -1083,8 +1130,22 @@ component SliderBlock inherits VerticalLayout {
 
 // 设置页的对话框层（基线 `AlertDialog` 系列）。叠在设置首页 / 二级页上面。
 export component SettingsDialogLayer inherits FadeIn {
-    background: #00000052;
+    // 类型和值仍完全由现有 Dialog enum 传入；第 10 类以外保留原布局。
+    property <int> dialog-mode: SettingsUi.dialog;
+    property <bool> about-data: SettingsUi.current == 10 &&
+        (root.dialog-mode == 7 || root.dialog-mode == 12 || root.dialog-mode == 13 || root.dialog-mode == 14);
+    // 仅作危险色区分，不参与选择或调用写入。
+    property <bool> reset-menu: root.about-data && root.dialog-mode == 12 &&
+        SettingsUi.dialog-title == "是否重置所有设置？";
+    property <length> margin: root.about-data ? SettingsStyle.inset : 24px;
+    property <length> body-cap: max(1px, root.height - 2 * root.margin - box.padding-top
+        - box.padding-bottom - title-bar.preferred-height - 2 * box.spacing - SettingsStyle.hit);
+    accessible-role: groupbox;
+    accessible-label: SettingsUi.dialog-title;
+    background: root.about-data ? Design.modal-scrim : #00000052;
     TouchArea {
+        // 正文消费滚动后，禁止已打开的关于弹层把滚轮传到背后的列表。
+        scroll-event(_) => { return root.about-data ? accept : reject; }
         clicked => {
             if !SettingsUi.busy {
                 SettingsUi.dialog-cancel();
@@ -1093,34 +1154,43 @@ export component SettingsDialogLayer inherits FadeIn {
     }
 
     Rectangle {
-        width: min(root.width - 48px, 340px);
-        height: min(box.preferred-height, root.height - 48px);
-        border-radius: 24px;
+        width: min(max(1px, root.width - 2 * root.margin), root.about-data ? 400px : 340px);
+        height: min(box.preferred-height, max(1px, root.height - 2 * root.margin));
+        border-radius: root.about-data ? Design.glass-radius : 24px;
         clip: true;
         // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-        background: Design.glass-dialog;
+        // 长正文下不透出底层标题，避免两层文字同时可读。
+        background: root.about-data ? Design.glass-dialog.with-alpha(1) : Design.glass-dialog;
         border-width: 1px;
         border-color: Design.glass-edge;
         drop-shadow-blur: 32px;
         drop-shadow-offset-y: 12px;
-        drop-shadow-color: #20132240;
+        drop-shadow-color: root.about-data ? Design.glass-shadow : #20132240;
         TouchArea { }
         box := VerticalLayout {
-            padding-top: 24px;
-            padding-bottom: 12px;
-            spacing: 12px;
-            HorizontalLayout {
-                padding-left: 24px;
-                padding-right: 24px;
+            padding-top: root.about-data ? SettingsStyle.inset : 24px;
+            padding-bottom: root.about-data ? SettingsStyle.gap : 12px;
+            spacing: root.about-data ? SettingsStyle.gap : 12px;
+            title-bar := VerticalLayout {
+                padding-left: root.about-data ? SettingsStyle.inset : 24px;
+                padding-right: self.padding-left;
+                spacing: SettingsStyle.gap / 2;
                 Text {
                     text: SettingsUi.dialog-title;
                     font-size: 22px;
-                    color: Theme.on-surface;
+                    font-weight: root.about-data ? 700 : 400;
+                    color: root.about-data ? Design.text-primary : Theme.on-surface;
+                    wrap: word-wrap;
+                }
+                if root.reset-menu: Text {
+                    text: "选择后立即执行。请选择要重置的范围。";
+                    font-size: 13px;
+                    color: Design.text-secondary;
                     wrap: word-wrap;
                 }
             }
 
-            if SettingsUi.dialog-text != "" && SettingsUi.dialog != 9 && SettingsUi.dialog != 14: HorizontalLayout {
+            if !root.about-data && SettingsUi.dialog-text != "" && SettingsUi.dialog != 9 && SettingsUi.dialog != 14: HorizontalLayout {
                 padding-left: 24px;
                 padding-right: 24px;
                 Text {
@@ -1132,14 +1202,19 @@ export component SettingsDialogLayer inherits FadeIn {
             }
 
             if (SettingsUi.dialog >= 1 && SettingsUi.dialog <= 3) || SettingsUi.dialog == 12: Flickable {
-                height: min(opts.preferred-height, 360px);
+                height: min(opts.preferred-height, root.about-data ? root.body-cap : 360px);
                 content-height: opts.preferred-height;
                 opts := VerticalLayout {
                     x: 0;
                     y: 0;
                     width: box.width;
                     height: self.preferred-height;
+                    padding-left: root.about-data ? SettingsStyle.inset : 0px;
+                    padding-right: self.padding-left;
+                    spacing: root.about-data ? SettingsStyle.gap / 2 : 0px;
                     for o[k] in SettingsUi.dialog-options: ChoiceRow {
+                        glass: root.about-data;
+                        destructive: root.reset-menu;
                         text: o;
                         subtitle: k < SettingsUi.dialog-subtitles.length ? SettingsUi.dialog-subtitles[k] : "";
                         style: SettingsUi.dialog == 12 ? 3 : SettingsUi.dialog - 1;
@@ -1155,7 +1230,27 @@ export component SettingsDialogLayer inherits FadeIn {
                 }
             }
             // 只看的长说明（「了解账号模式」）与导入前的预览（#627），可滚动。
-            if SettingsUi.dialog == 9 || SettingsUi.dialog == 14: Flickable {
+            // ZIP 警告和 JSON 预览共用可滚动正文；底部操作不跟正文滚走。
+            if root.about-data && (root.dialog-mode == 7 || root.dialog-mode == 14): Flickable {
+                height: min(body.preferred-height, root.body-cap);
+                content-height: body.preferred-height;
+                content-width: self.width;
+                body := VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding-left: SettingsStyle.inset;
+                    padding-right: self.padding-left;
+                    Text {
+                        text: SettingsUi.dialog-text;
+                        font-size: 14px;
+                        color: Design.text-secondary;
+                        wrap: char-wrap;
+                    }
+                }
+            }
+            if !root.about-data && (SettingsUi.dialog == 9 || SettingsUi.dialog == 14): Flickable {
                 height: min(info.preferred-height, 360px);
                 content-height: info.preferred-height;
                 info := VerticalLayout {
@@ -1285,21 +1380,44 @@ export component SettingsDialogLayer inherits FadeIn {
             }
             // 关于页「输入」JSON（基线 `TextFormField` minLines 4、maxLines 12）。
             if SettingsUi.dialog == 13: HorizontalLayout {
-                padding-left: 24px;
-                padding-right: 24px;
+                padding-left: root.about-data ? SettingsStyle.inset : 24px;
+                padding-right: self.padding-left;
                 TextEdit {
-                    height: 200px;
+                    height: root.about-data ? min(200px, root.body-cap) : 200px;
                     text <=> SettingsUi.input-text;
                     font-size: 14px;
-                    wrap: word-wrap;
+                    wrap: root.about-data ? char-wrap : word-wrap;
                     init => {
                         self.focus();
                     }
                 }
             }
-            // 单选与选项列表点了就关（基线 `RadioGroup.onChanged` / `SimpleDialog`
-            // 直接 pop），没有按钮。
-            if SettingsUi.dialog >= 2 && SettingsUi.dialog != 12: HorizontalLayout {
+            // 关于的数据对话框保留安全出口；重置仍由菜单项直接回调，
+            // 不插入新确认步骤。JSON 表单保留输入框初始焦点。
+            if root.about-data: HorizontalLayout {
+                padding-left: SettingsStyle.inset;
+                padding-right: self.padding-left;
+                alignment: end;
+                spacing: SettingsStyle.gap;
+                DlgButton {
+                    text: "取消";
+                    tint: Design.text-secondary;
+                    glass: true;
+                    enabled: !SettingsUi.busy;
+                    init => { if root.dialog-mode != 13 { self.focus-button(); } }
+                    clicked => { SettingsUi.dialog-cancel(); }
+                }
+                if root.dialog-mode != 12: DlgButton {
+                    text: SettingsUi.dialog-ok-label != "" ? SettingsUi.dialog-ok-label : "确定";
+                    glass: true;
+                    primary: root.dialog-mode == 13;
+                    destructive: root.dialog-mode != 13;
+                    enabled: !SettingsUi.busy;
+                    clicked => { SettingsUi.dialog-ok(); }
+                }
+            }
+            // 其它分类的单选与选项列表保留原有行为。
+            if !root.about-data && SettingsUi.dialog >= 2 && SettingsUi.dialog != 12: HorizontalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
                 alignment: end;

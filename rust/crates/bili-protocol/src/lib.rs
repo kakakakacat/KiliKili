@@ -17,6 +17,7 @@ pub mod app_sign;
 pub mod bvid;
 pub mod grpc;
 pub mod keys;
+pub mod live_trace;
 pub mod login_crypto;
 pub mod login_ids;
 pub mod risk;

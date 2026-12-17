@@ -1,0 +1,138 @@
+{
+  "generator": "tool/fixture-gen/live_trace_fixture.py",
+  "room": {
+    "parent_area_id": 9,
+    "area_id": 371,
+    "room_id": 100001,
+    "ruid": 200001
+  },
+  "live_buvid": "AUTO0000000000000001",
+  "uuid": "0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9",
+  "csrf": "csrf00000000000000000000000000ab",
+  "mixin_key": "ea1db124af3c7062474693fa704f4ff8",
+  "e": {
+    "wts": 1765900000,
+    "ts_ms": 1765900000456,
+    "query": [
+      [
+        "id",
+        "[9,371,0,100001]"
+      ],
+      [
+        "device",
+        "[\"AUTO0000000000000001\",\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\"]"
+      ],
+      [
+        "ruid",
+        "200001"
+      ],
+      [
+        "ts",
+        "1765900000456"
+      ],
+      [
+        "is_patch",
+        "0"
+      ],
+      [
+        "ua",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.2 Safari/605.1.15"
+      ],
+      [
+        "web_location",
+        "444.8"
+      ],
+      [
+        "csrf",
+        "csrf00000000000000000000000000ab"
+      ],
+      [
+        "wts",
+        "1765900000"
+      ],
+      [
+        "w_rid",
+        "b58f6cc21ffec44fc5810dde432916db"
+      ]
+    ]
+  },
+  "e_response": {
+    "code": 0,
+    "message": "0",
+    "ttl": 1,
+    "data": {
+      "timestamp": 1765900001,
+      "heartbeat_interval": 60,
+      "secret_key": "seacasdgyijfhofiuxoannn",
+      "secret_rule": [
+        2,
+        5,
+        1,
+        4
+      ]
+    }
+  },
+  "x": {
+    "wts": 1765900061,
+    "ts_ms": 1765900061789,
+    "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":1,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900001,\"time\":60,\"ts\":1765900061789}",
+    "query": [
+      [
+        "s",
+        "b1d8f6b8667e4d0c97618df3c2d2c67db1733a4e7116cdbcc1af458bab3be143a74b9eff26d56c27a762c2ff8e6f7d1229daca5ce82623bd6acf88412c54917f"
+      ],
+      [
+        "id",
+        "[9,371,1,100001]"
+      ],
+      [
+        "device",
+        "[\"AUTO0000000000000001\",\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\"]"
+      ],
+      [
+        "ruid",
+        "200001"
+      ],
+      [
+        "ets",
+        "1765900001"
+      ],
+      [
+        "benchmark",
+        "seacasdgyijfhofiuxoannn"
+      ],
+      [
+        "time",
+        "60"
+      ],
+      [
+        "ts",
+        "1765900061789"
+      ],
+      [
+        "ua",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.2 Safari/605.1.15"
+      ],
+      [
+        "trackid",
+        "-99998"
+      ],
+      [
+        "web_location",
+        "444.8"
+      ],
+      [
+        "csrf",
+        "csrf00000000000000000000000000ab"
+      ],
+      [
+        "wts",
+        "1765900061"
+      ],
+      [
+        "w_rid",
+        "f5a4f4d4309b39e02559335582d04569"
+      ]
+    ]
+  }
+}

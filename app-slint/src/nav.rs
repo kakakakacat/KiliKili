@@ -789,6 +789,15 @@ pub fn switch_root(p: i32) {
     set_page(p);
 }
 
+/// 返回栈里还有没有直播间 `room_id`（#1005：压了别的页时直播观看心跳不停，
+/// 直播间出栈才停）。
+pub fn has_live(room_id: i64) -> bool {
+    STATE.with_borrow(|s| {
+        s.as_ref()
+            .is_some_and(|s| s.stack.contains(&Entry::Live(room_id)))
+    })
+}
+
 /// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn at_home() -> bool {

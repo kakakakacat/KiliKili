@@ -9,7 +9,9 @@
       "title": "示例直播间甲",
       "cover": "//i0.example-cdn.test/bfs/live/00000000000000000000000000000021.jpg",
       "app_background": "//i0.example-cdn.test/bfs/live/00000000000000000000000000000041.jpg",
-      "live_status": 1
+      "live_status": 1,
+      "parent_area_id": 9,
+      "area_id": 371
     },
     "anchor_info": {
       "base_info": {

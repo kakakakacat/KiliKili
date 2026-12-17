@@ -28,10 +28,15 @@
 //! 写操作（#386）在 `reply_write.rs`：它经下面「写操作的接口」一节改这里的
 //! 实体与行，规则在 `bili_domain::reply_action`。
 //!
+//! 楼中楼的线程化视图（#1004）：点「树形」时拉不拉全楼、问不问、两轮隔多久在
+//! `bili_domain::reply_thread`，树的折叠态与可见投影在 `reply_tree.rs`。树摆
+//! 出来时 `thread_items` 装的是树的可见行，写操作接口里楼中楼（`list` 1）的
+//! 行号也就是可见行号，由下面几个接口换算回实体。
+//!
 //! 线程模型同 `detail.rs`：状态只在 UI 线程上动，跨线程只传 `Send` 的数据。
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -39,16 +44,22 @@ use bili_api::grpc_reply::{self, ReplyMode};
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
 use bili_domain::reply_filter::ReplyFilter;
-use bili_domain::reply_grpc::{ReplyDetailPage, ReplyEntity, ReplyMainPage};
+use bili_domain::reply_grpc::{
+    ReplyDetailPage, ReplyEntity, ReplyFlatPage, ReplyFoldCard, ReplyMainPage,
+};
 use bili_domain::reply_jump::{self, ReplyJump};
 use bili_domain::reply_richtext::{
     self, ReplyRichTextInput, ReplyRichTextSettings, ReplySegment, ReplySegmentKind, ReplyTapAction,
+};
+use bili_domain::reply_thread::{
+    self, ReplyRowReason, ThreadFetchState, ThreadRound, ThreadToggle,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 
 use crate::covers::{Covers, Pixels};
 use crate::reply_text::{self, Span};
+use crate::reply_tree::{Removal, Tree};
 use crate::session::Session;
 use crate::slots::SlotList;
 use crate::{AppWindow, FeedPhase, FooterPhase, ReplyFeed, ReplyPicture, ReplyPreview, ReplyRow};
@@ -103,6 +114,8 @@ struct Paging {
     next: String,
     end: bool,
     loading: bool,
+    /// 已经取回的页数（线程化时估算还剩几页，#1004）。
+    pages: i64,
 }
 
 struct State {
@@ -141,6 +154,18 @@ struct State {
     thread_ents: Vec<ReplyEntity>,
     /// 楼中楼顶部的楼主。
     thread_root: Option<ReplyEntity>,
+    /// 楼中楼里被过滤规则删掉的那些（线程化时拿来给子树占位，#1004）。
+    thread_removed: HashMap<i64, ReplyEntity>,
+    /// 楼中楼还没展开的折叠卡。拉全楼时翻到底后要再取一次折叠列表。
+    thread_fold: Option<ReplyFoldCard>,
+    /// 线程化视图（#1004）。建好后一直留着，直到换楼或刷新。
+    tree: Option<Tree>,
+    /// 眼下摆的是树（否则是平铺）。
+    tree_shown: bool,
+    /// 平铺时发了 / 删了回复，树跟它对不上了：切回树时重建。
+    tree_dirty: bool,
+    /// 正在把整楼拉全。
+    tree_fetching: bool,
     links: Vec<Link>,
     /// 正在下载的表情 / 配图地址，同一张只取一次。
     images_loading: HashSet<String>,
@@ -204,6 +229,10 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
     ui.on_open_thread(open_thread);
     ui.on_close_thread(close_thread);
     ui.on_thread_more(thread_more);
+    ui.on_thread_show_tree(show_tree);
+    ui.on_thread_collapse(collapse);
+    app.global::<crate::ReplyWrite>()
+        .on_thread_fetch_all(start_fetch);
     ui.on_link(|url| link(url.as_str()));
     if std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1") {
         ui.set_active(true);
@@ -234,6 +263,12 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         thread_items,
         thread_ents: Vec::new(),
         thread_root: None,
+        thread_removed: HashMap::new(),
+        thread_fold: None,
+        tree: None,
+        tree_shown: false,
+        tree_dirty: false,
+        tree_fetching: false,
         links: Vec::new(),
         images_loading: HashSet::new(),
     }));
@@ -443,7 +478,12 @@ pub fn main_error_code(oid: i64) -> Option<i64> {
 }
 
 fn refresh() {
-    let thread = with_state(|s| s.thread.is_some()).unwrap_or(false);
+    let (thread, tree) = with_state(|s| (s.thread.is_some(), s.tree_shown)).unwrap_or_default();
+    if tree {
+        // 树是整楼拉全以后建的，刷新等于把这些都扔掉重拉；基线与 PiliPlus
+        // `7929ad232` 都是摆着树时不刷新，切回平铺才能刷。
+        return;
+    }
     if thread {
         load_thread(true);
     } else {
@@ -642,6 +682,7 @@ fn open_thread_with(index: i32, child: Option<i64>) {
         s.thread_generation += 1;
         s.thread_paging = Paging::default();
         s.thread_items.clear();
+        reset_tree(s);
         let app = s.window.upgrade()?;
         let ui = app.global::<ReplyFeed>();
         ui.set_thread_root(root);
@@ -681,6 +722,7 @@ fn close_thread_in(s: &mut State) {
     s.thread_items.clear();
     s.thread_ents.clear();
     s.thread_root = None;
+    reset_tree(s);
     if let Some(app) = s.window.upgrade() {
         let ui = app.global::<ReplyFeed>();
         ui.set_thread_jump_pending(false);
@@ -784,6 +826,7 @@ fn thread_loaded(generation: u64, first: bool, result: Result<Option<ReplyDetail
             }
             Err(e) => {
                 eprintln!("[reply] 取楼中楼失败：{e}");
+                stop_fetch(s, &app);
                 if first {
                     ui.set_thread_phase(FeedPhase::Error);
                     ui.set_thread_error(e.into());
@@ -798,14 +841,26 @@ fn thread_loaded(generation: u64, first: bool, result: Result<Option<ReplyDetail
         s.thread_paging.end = page.is_end || s.thread_paging.next.is_empty();
         let now = clock();
         if first {
-            // 刷新成功后替换旧页；首屏失败仍可沿用原内容。
+            // 刷新成功后替换旧页；首屏失败仍可沿用原内容。树是按旧的那些建的，一起扔掉。
             s.thread_items.clear();
             s.thread_ents.clear();
+            s.thread_removed.clear();
+            s.thread_fold = None;
+            s.thread_paging.pages = 0;
+            reset_tree(s);
             // 楼主那条用服务端这次给的（计数、内容可能比列表里的新）。
             let mut root = row(s, &page.root, now, true);
             root.face = ui.get_thread_root().face;
             ui.set_thread_root(root);
             s.thread_root = Some(page.root.clone());
+        }
+        s.thread_paging.pages += 1;
+        for r in &page.removed {
+            s.thread_removed.insert(r.id, r.clone());
+        }
+        // 这一页没带混合卡时沿用上一页的折叠入口（基线 `if (data.hasMixedCards)`）。
+        if page.has_mixed_cards {
+            s.thread_fold = page.fold_card.clone();
         }
         let start = s.thread_items.row_count();
         for reply in &page.replies {
@@ -836,6 +891,419 @@ fn thread_loaded(generation: u64, first: bool, result: Result<Option<ReplyDetail
                 crate::toast::show(&app, "未能定位目标回复，已显示主评论", false);
             }
         }
+        fetch_progressed(s);
+    });
+}
+
+// ─────────────────────────── 线程化（#1004） ───────────────────────────
+
+/// 换楼、刷新：树与拉全楼的进度都作废。
+fn reset_tree(s: &mut State) {
+    s.tree = None;
+    s.tree_shown = false;
+    s.tree_dirty = false;
+    s.tree_fetching = false;
+    if let Some(app) = s.window.upgrade() {
+        let ui = app.global::<ReplyFeed>();
+        ui.set_thread_tree(false);
+        ui.set_thread_fetching(false);
+        ui.set_thread_progress(0.0);
+        app.global::<crate::ReplyWrite>().set_thread_confirm(false);
+    }
+}
+
+fn fetch_state(s: &State) -> ThreadFetchState {
+    ThreadFetchState {
+        built: s.tree.is_some(),
+        fetching: s.tree_fetching,
+        end: s.thread_paging.end,
+        fold_pending: s.thread_fold.is_some(),
+        count: s.thread_root.as_ref().map_or(-1, |r| r.count),
+        pages_loaded: s.thread_paging.pages,
+        loaded: s.thread_ents.len(),
+    }
+}
+
+/// 分段点了「平铺」（`false`）或「树形」（`true`）。
+fn show_tree(want: bool) {
+    let action = with_state(|s| {
+        s.thread?;
+        if s.tree.is_some() {
+            if want != s.tree_shown {
+                set_tree_shown(s, want);
+            }
+            return None;
+        }
+        if !want {
+            // 还没建好就点回平铺：不要树了，正在拉的也停下（基线没有这一手，
+            // 拉起来只能等它拉完）。
+            if s.tree_fetching
+                && let Some(app) = s.window.upgrade()
+            {
+                stop_fetch(s, &app);
+            }
+            return None;
+        }
+        Some(reply_thread::toggle_action(&fetch_state(s)))
+    })
+    .flatten();
+    match action {
+        Some(ThreadToggle::Build) => {
+            with_state(build_tree);
+        }
+        Some(ThreadToggle::Fetch) => start_fetch(),
+        Some(ThreadToggle::Busy) => with_state(|s| {
+            if let Some(app) = s.window.upgrade() {
+                crate::toast::show(&app, "正在拉取评论，请稍后", false);
+            }
+        })
+        .unwrap_or_default(),
+        Some(ThreadToggle::Confirm) => with_state(|s| {
+            if let Some(app) = s.window.upgrade() {
+                app.global::<crate::ReplyWrite>().set_thread_confirm(true);
+            }
+        })
+        .unwrap_or_default(),
+        Some(ThreadToggle::Switch | ThreadToggle::Nothing) | None => {}
+    }
+}
+
+/// 开始把整楼拉全（直接拉，或确认框点了「加载」）。
+fn start_fetch() {
+    let go = with_state(|s| {
+        if s.thread.is_none() || s.tree.is_some() || s.tree_fetching {
+            return false;
+        }
+        s.tree_fetching = true;
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<ReplyFeed>();
+            ui.set_thread_progress(reply_thread::fetch_progress(&fetch_state(s)));
+            ui.set_thread_fetching(true);
+        }
+        true
+    })
+    .unwrap_or(false);
+    if go {
+        let generation = with_state(|s| s.thread_generation).unwrap_or_default();
+        fetch_round(generation);
+    }
+}
+
+fn stop_fetch(s: &mut State, app: &AppWindow) {
+    if s.tree_fetching {
+        s.tree_fetching = false;
+        app.global::<ReplyFeed>().set_thread_fetching(false);
+    }
+}
+
+/// 拉全楼的一轮：下一页、折叠列表，或者齐了就建树。
+fn fetch_round(generation: u64) {
+    let round = with_state(|s| {
+        if !s.tree_fetching || s.thread_generation != generation {
+            return None;
+        }
+        if s.thread_paging.loading {
+            // 一页已经在路上（滚到底自己翻的）：它回来时会接着排下一轮。
+            return None;
+        }
+        Some(reply_thread::next_round(
+            s.thread_paging.end,
+            s.thread_fold.is_some(),
+        ))
+    })
+    .flatten();
+    match round {
+        Some(ThreadRound::Page) => load_thread(false),
+        Some(ThreadRound::Fold) => load_fold(),
+        Some(ThreadRound::Build) => {
+            with_state(build_tree);
+        }
+        None => {}
+    }
+}
+
+/// 一轮回来了：报进度，齐了就建树，没齐隔一会儿再来一轮（基线
+/// `_fetchNextReply` / `_createReplyTimer`）。
+fn fetch_progressed(s: &mut State) {
+    if !s.tree_fetching {
+        return;
+    }
+    let state = fetch_state(s);
+    if let Some(app) = s.window.upgrade() {
+        app.global::<ReplyFeed>()
+            .set_thread_progress(reply_thread::fetch_progress(&state));
+    }
+    if reply_thread::next_round(state.end, state.fold_pending) == ThreadRound::Build {
+        build_tree(s);
+        return;
+    }
+    let generation = s.thread_generation;
+    slint::Timer::single_shot(
+        std::time::Duration::from_millis(reply_thread::FETCH_ROUND_INTERVAL_MS),
+        move || fetch_round(generation),
+    );
+}
+
+/// 取楼中楼的折叠列表（基线 `loadFoldList`）。只取一页，回来就当折叠卡展开了。
+fn load_fold() {
+    let Some(job) = with_state(|s| {
+        let fold = s.thread_fold.clone()?;
+        if s.thread_paging.loading {
+            return None;
+        }
+        s.thread_paging.loading = true;
+        if let Some(app) = s.window.upgrade() {
+            app.global::<ReplyFeed>()
+                .set_thread_footer(FooterPhase::Loading);
+        }
+        Some((
+            s.thread_generation,
+            s.target,
+            fold.pagination_offset,
+            s.intro.clone(),
+            s.rt.clone(),
+            s.session.clone(),
+        ))
+    })
+    .flatten() else {
+        return;
+    };
+    let (generation, target, offset, intro, rt, session) = job;
+    rt.spawn(async move {
+        let result = async {
+            let anon = session.get().await;
+            let ctx = session.grpc_context(&anon);
+            let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
+            let filter = filter(intro)?;
+            grpc_reply::fetch_fold_list(&transport, &ctx, &filter, target.oid, target.kind, &offset)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
+        let _ = slint::invoke_from_event_loop(move || fold_loaded(generation, result));
+    });
+}
+
+fn fold_loaded(generation: u64, result: Result<ReplyFlatPage, String>) {
+    with_state(|s| {
+        if generation != s.thread_generation {
+            return;
+        }
+        s.thread_paging.loading = false;
+        let Some(app) = s.window.upgrade() else {
+            return;
+        };
+        let ui = app.global::<ReplyFeed>();
+        let page = match result {
+            Ok(page) => page,
+            Err(e) => {
+                eprintln!("[reply] 取折叠评论失败：{e}");
+                stop_fetch(s, &app);
+                // 楼本身已经翻到底，页脚回到「没有更多了」；页脚的重试只会翻页，
+                // 不取折叠列表，留着错误也点不好。再点「树形」会再试一次。
+                ui.set_thread_footer(FooterPhase::End);
+                crate::toast::show(&app, &format!("加载折叠评论失败：{e}"), false);
+                return;
+            }
+        };
+        s.thread_fold = None;
+        let now = clock();
+        let start = s.thread_items.row_count();
+        for reply in &page.replies {
+            let row = row(s, reply, now, true);
+            s.thread_items.push(row);
+            s.thread_ents.push(reply.clone());
+        }
+        // 基线 `count.value += response.replies.length`。
+        let added = i64::try_from(page.replies.len()).unwrap_or(0);
+        if let Some(root) = s.thread_root.as_mut() {
+            root.count += added;
+        }
+        ui.set_thread_footer(if s.thread_paging.end {
+            FooterPhase::End
+        } else {
+            FooterPhase::Idle
+        });
+        let faces: Vec<(usize, String)> = page
+            .replies
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (start + i, face_url(r)))
+            .collect();
+        load_faces(s, true, &faces);
+        load_images(s, page.replies.iter());
+        fetch_progressed(s);
+    });
+}
+
+/// 齐了，建树并摆出来（基线 `buildTree`）。一条都没有就不建（PiliPlus `f61cdab35`）。
+fn build_tree(s: &mut State) {
+    if let Some(app) = s.window.upgrade() {
+        stop_fetch(s, &app);
+    }
+    // 翻页时服务端偶尔重发同一条；树要求按 id 去重，行与实体一起删。
+    let mut keep: Vec<usize> = (0..s.thread_ents.len()).collect();
+    let ents = &s.thread_ents;
+    reply_thread::dedup_by_id(&mut keep, |&i| ents[i].id);
+    if keep.len() < s.thread_ents.len() {
+        for i in (0..s.thread_ents.len()).rev() {
+            if keep.binary_search(&i).is_err() {
+                s.thread_ents.remove(i);
+                s.thread_items.remove(i);
+            }
+        }
+    }
+    let Some(root_id) = s.thread else {
+        return;
+    };
+    let fold_depth = i32::try_from(crate::store::current_settings().int("foldDepth")).unwrap_or(0);
+    let Some(tree) = Tree::build(&s.thread_ents, &s.thread_removed, root_id, fold_depth) else {
+        return;
+    };
+    s.tree = Some(tree);
+    s.tree_dirty = false;
+    set_tree_shown(s, true);
+}
+
+/// 在树形与平铺之间换（PiliPlus `f61cdab35`）。整列重画：行里的计数、赞踩都以
+/// 实体为准，不必两边同步行。
+fn set_tree_shown(s: &mut State, shown: bool) {
+    if shown {
+        if s.tree_dirty {
+            // 平铺时发了 / 删了回复：重建。折叠态随之归位。
+            let root_id = s.thread.unwrap_or_default();
+            let fold_depth =
+                i32::try_from(crate::store::current_settings().int("foldDepth")).unwrap_or(0);
+            s.tree = Tree::build(&s.thread_ents, &s.thread_removed, root_id, fold_depth);
+            s.tree_dirty = false;
+            if s.tree.is_none() {
+                // 平铺时删光了：没有可摆的树。
+                s.tree_shown = false;
+                if let Some(app) = s.window.upgrade() {
+                    app.global::<ReplyFeed>().set_thread_tree(false);
+                }
+                return;
+            }
+        } else if let Some(tree) = s.tree.as_mut() {
+            // 平铺时点的赞、改的计数带回树里。
+            let by_id: HashMap<i64, &ReplyEntity> =
+                s.thread_ents.iter().map(|e| (e.id, e)).collect();
+            for node in &mut tree.nodes {
+                if node.reason == ReplyRowReason::None
+                    && let Some(e) = by_id.get(&node.ent.id)
+                {
+                    node.ent = (*e).clone();
+                }
+            }
+        }
+    }
+    s.tree_shown = shown;
+    let now = clock();
+    let rows: Vec<ReplyRow> = if shown {
+        let visible = s
+            .tree
+            .as_ref()
+            .map(|t| t.visible().to_vec())
+            .unwrap_or_default();
+        visible.into_iter().map(|n| tree_row(s, n, now)).collect()
+    } else {
+        let ents = s.thread_ents.clone();
+        ents.iter().map(|e| cached_row(s, e, now)).collect()
+    };
+    s.thread_items.set_vec(rows);
+    load_missing_faces(s);
+    if let Some(app) = s.window.upgrade() {
+        let ui = app.global::<ReplyFeed>();
+        ui.set_thread_jump_pending(false);
+        ui.set_thread_tree(shown);
+    }
+}
+
+/// 楼中楼的一行，头像从缓存里拿（没有的由 [`load_missing_faces`] 补）。
+fn cached_row(s: &mut State, e: &ReplyEntity, now: (i64, i64)) -> ReplyRow {
+    let mut r = row(s, e, now, true);
+    if let Some(px) = s.covers.cached(r.face_url.as_str()) {
+        r.face = Image::from_rgba8(px);
+    }
+    r
+}
+
+/// 树里第 `node` 个节点的一行。
+fn tree_row(s: &mut State, node: usize, now: (i64, i64)) -> ReplyRow {
+    let Some(n) = s.tree.as_ref().and_then(|t| t.nodes.get(node)).cloned() else {
+        return ReplyRow::default();
+    };
+    let mut r = cached_row(s, &n.ent, now);
+    r.indent = n.depth + 1;
+    r.branch = !n.is_leaf();
+    r.collapsed = n.collapsed;
+    r.reason = match n.reason {
+        ReplyRowReason::None => SharedString::new(),
+        ReplyRowReason::Deleted => "已删除".into(),
+        ReplyRowReason::Blocked => "已屏蔽".into(),
+    };
+    r
+}
+
+/// 整列重画后头像还空着的那些：按地址取，回来填进所有用它的行。
+fn load_missing_faces(s: &State) {
+    let mut urls = HashSet::new();
+    for i in 0..s.thread_items.row_count() {
+        if let Some(r) = s.thread_items.row_data(i)
+            && !r.face_url.is_empty()
+            && r.face.size().width == 0
+        {
+            urls.insert(r.face_url.to_string());
+        }
+    }
+    let generation = s.thread_generation;
+    for url in urls {
+        let covers = s.covers.clone();
+        s.rt.spawn(async move {
+            if let Some(px) = covers.load(&url).await {
+                let _ = slint::invoke_from_event_loop(move || {
+                    with_state(|s| {
+                        if s.thread_generation != generation {
+                            return;
+                        }
+                        let image = Image::from_rgba8(px);
+                        for i in 0..s.thread_items.row_count() {
+                            if let Some(mut r) = s.thread_items.row_data(i)
+                                && r.face_url.as_str() == url
+                                && r.face.size().width == 0
+                            {
+                                r.face = image.clone();
+                                s.thread_items.set_row_data(i, r);
+                            }
+                        }
+                    });
+                });
+            }
+        });
+    }
+}
+
+/// 折叠 / 展开树里第 `index` 行（基线 `toggleCollapseTree`）。
+fn collapse(index: i32) {
+    with_state(|s| {
+        if !s.tree_shown {
+            return None;
+        }
+        let row = usize::try_from(index).ok()?;
+        let splice = s.tree.as_mut()?.toggle(row)?;
+        for _ in 0..splice.removed {
+            s.thread_items.remove(splice.at);
+        }
+        let now = clock();
+        for (k, n) in splice.inserted.iter().enumerate() {
+            let r = tree_row(s, *n, now);
+            s.thread_items.insert(splice.at + k, r);
+        }
+        redraw(s, 1, row);
+        if !splice.inserted.is_empty() {
+            load_missing_faces(s);
+        }
+        Some(())
     });
 }
 
@@ -924,6 +1392,11 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         previews: ModelRc::new(VecModel::from(previews)),
         more: more.into(),
         expanded: false,
+        // 树里的那几项由 `tree_row` 填（#1004）。
+        indent: 0,
+        branch: false,
+        collapsed: 0,
+        reason: SharedString::new(),
     }
 }
 
@@ -1298,9 +1771,21 @@ pub(crate) fn env() -> Option<Env> {
     })
 }
 
+/// 树摆着时第 `row` 个可见行的节点（楼中楼 `list` 1 的行号就是它）。
+fn tree_node(s: &State, row: usize) -> Option<usize> {
+    if !s.tree_shown {
+        return None;
+    }
+    s.tree.as_ref()?.node_at(row)
+}
+
 pub(crate) fn entity(list: i32, index: i32) -> Option<ReplyEntity> {
     with_state(|s| match list {
         0 => s.ents.get(usize::try_from(index).ok()?).cloned(),
+        1 if s.tree_shown => {
+            let n = tree_node(s, usize::try_from(index).ok()?)?;
+            s.tree.as_ref()?.nodes.get(n).map(|n| n.ent.clone())
+        }
         1 => s.thread_ents.get(usize::try_from(index).ok()?).cloned(),
         2 => s.thread_root.clone(),
         _ => None,
@@ -1312,11 +1797,22 @@ pub(crate) fn entity(list: i32, index: i32) -> Option<ReplyEntity> {
 pub(crate) fn shown_row(list: i32, index: i32) -> Option<ReplyRow> {
     with_state(|s| match list {
         0 => s.items.row_data(usize::try_from(index).ok()?),
-        1 => s.thread_items.row_data(usize::try_from(index).ok()?),
+        1 => s
+            .thread_items
+            .row_data(usize::try_from(index).ok()?)
+            .map(card_row),
         2 => Some(s.window.upgrade()?.global::<ReplyFeed>().get_thread_root()),
         _ => None,
     })
     .flatten()
+}
+
+/// 进分享卡片的行不带树里的缩进与折叠（卡片照平铺的样子摆）。
+fn card_row(mut r: ReplyRow) -> ReplyRow {
+    r.indent = 0;
+    r.branch = false;
+    r.collapsed = 0;
+    r
 }
 
 /// 「保存评论链」（#659，基线 `getParentChain`）：楼中楼第 `index` 条往上的
@@ -1325,7 +1821,16 @@ pub(crate) fn shown_row(list: i32, index: i32) -> Option<ReplyRow> {
 pub(crate) fn thread_chain(index: i32) -> Option<Vec<(ReplyRow, ReplyEntity)>> {
     let index = usize::try_from(index).ok()?;
     with_state(|s| {
-        let ids: Vec<(i64, i64)> = s.thread_ents.iter().map(|e| (e.id, e.parent)).collect();
+        // 树摆着时按可见序找：DFS 前序里祖先一定在前面，挑法与平铺一样。
+        let ents: Vec<ReplyEntity> = match s.tree.as_ref().filter(|_| s.tree_shown) {
+            Some(tree) => tree
+                .visible()
+                .iter()
+                .map(|&n| tree.nodes[n].ent.clone())
+                .collect(),
+            None => s.thread_ents.clone(),
+        };
+        let ids: Vec<(i64, i64)> = ents.iter().map(|e| (e.id, e.parent)).collect();
         let first = s.thread_root.as_ref().map(|e| e.id);
         let root_row = s
             .window
@@ -1336,7 +1841,7 @@ pub(crate) fn thread_chain(index: i32) -> Option<Vec<(ReplyRow, ReplyEntity)>> {
         for item in chain {
             match item {
                 bili_core::save_card::ChainItem::Row(i) => {
-                    out.push((s.thread_items.row_data(i)?, s.thread_ents.get(i)?.clone()));
+                    out.push((card_row(s.thread_items.row_data(i)?), ents.get(i)?.clone()));
                 }
                 bili_core::save_card::ChainItem::FirstFloor => {
                     out.push((root_row.clone()?, s.thread_root.clone()?));
@@ -1357,6 +1862,19 @@ fn has_up_top(s: &State) -> bool {
 fn redraw(s: &mut State, list: i32, index: usize) {
     let now = clock();
     match list {
+        1 if s.tree_shown => {
+            let Some(node) = tree_node(s, index) else {
+                return;
+            };
+            let old = s.thread_items.row_data(index);
+            let mut r = tree_row(s, node, now);
+            if let Some(old) = old
+                && old.face.size().width > 0
+            {
+                r.face = old.face;
+            }
+            s.thread_items.set_row_data(index, r);
+        }
         0 | 1 => {
             let (ents, items) = if list == 0 {
                 (&s.ents, s.items.clone())
@@ -1401,6 +1919,24 @@ pub(crate) fn update(list: i32, index: i32, f: impl Fn(&mut ReplyEntity)) {
                 f(e);
                 e.id
             }),
+            1 if s.tree_shown => {
+                // 树里的节点与平铺的实体各一份：两边都改，切回平铺时不必再对。
+                let node = tree_node(s, i);
+                let tree = s.tree.as_mut();
+                let id = node
+                    .zip(tree)
+                    .and_then(|(n, t)| t.nodes.get_mut(n))
+                    .map(|n| {
+                        f(&mut n.ent);
+                        n.ent.id
+                    });
+                if let Some(id) = id
+                    && let Some(e) = s.thread_ents.iter_mut().find(|e| e.id == id)
+                {
+                    f(e);
+                }
+                id
+            }
             1 => s.thread_ents.get_mut(i).map(|e| {
                 f(e);
                 e.id
@@ -1443,9 +1979,14 @@ pub(crate) fn remove(list: i32, index: i32) {
                 s.items.remove(i);
                 Some(s.ents.remove(i).id)
             }
+            1 if s.tree_shown => {
+                remove_in_tree(s, i);
+                None
+            }
             1 if i < s.thread_ents.len() => {
                 s.thread_items.remove(i);
                 s.thread_ents.remove(i);
+                s.tree_dirty = true;
                 if let Some(root) = s.thread_root.as_mut() {
                     root.count = (root.count - 1).max(0);
                 }
@@ -1465,6 +2006,35 @@ pub(crate) fn remove(list: i32, index: i32) {
             }
         }
     });
+}
+
+/// 树里删一条（基线 `onRemoveByTreeNode`）：有后代的留「已删除」占位，叶子
+/// 整行摘掉；平铺那份实体按 id 一起删。
+fn remove_in_tree(s: &mut State, row: usize) {
+    let Some(node) = tree_node(s, row) else {
+        return;
+    };
+    let id = s
+        .tree
+        .as_ref()
+        .and_then(|t| t.nodes.get(node))
+        .map(|n| n.ent.id);
+    match s.tree.as_mut().and_then(|t| t.remove(row)) {
+        Some(Removal::Placeholder(r)) => redraw(s, 1, r),
+        Some(Removal::Gone(r)) => {
+            s.thread_items.remove(r);
+        }
+        None => return,
+    }
+    if let Some(id) = id
+        && let Some(j) = s.thread_ents.iter().position(|e| e.id == id)
+    {
+        s.thread_ents.remove(j);
+    }
+    if let Some(root) = s.thread_root.as_mut() {
+        root.count = (root.count - 1).max(0);
+    }
+    redraw(s, 2, 0);
 }
 
 /// 置顶 / 取消置顶成功之后（基线 `onToggleTop`）：置顶的那条挪到第一位、
@@ -1520,8 +2090,11 @@ pub(crate) fn insert(reply: ReplyEntity, target: Option<(i32, i32)>) {
                     load_images(s, std::iter::once(&reply));
                 }
             }
+            // 树里：挂到被回复的那一行下面（基线 `onReplyByTreeNode`）。
+            Some((list, i)) if s.tree_shown => insert_in_tree(s, reply, list, i),
             // 楼中楼里：接在楼的末尾，楼主回复数加一。
             Some(_) => {
+                s.tree_dirty = true;
                 let r = row(s, &reply, now, true);
                 s.thread_items.push(r);
                 s.thread_ents.push(reply.clone());
@@ -1540,11 +2113,56 @@ pub(crate) fn insert(reply: ReplyEntity, target: Option<(i32, i32)>) {
     });
 }
 
+fn insert_in_tree(s: &mut State, reply: ReplyEntity, list: i32, index: i32) {
+    // 回复楼主（`list` 2）挂在楼主下，否则挂在第 `index` 个可见行下。
+    let row = if list == 2 {
+        None
+    } else {
+        match usize::try_from(index) {
+            Ok(r) => Some(r),
+            Err(_) => return,
+        }
+    };
+    let target = row.and_then(|r| tree_node(s, r));
+    if row.is_some() && target.is_none() {
+        return;
+    }
+    let target_id = target
+        .and_then(|n| s.tree.as_ref()?.nodes.get(n))
+        .map(|n| n.ent.id);
+    let Some(tree) = s.tree.as_mut() else {
+        return;
+    };
+    let at = tree.append(row, reply.clone());
+    let node = tree.nodes.len() - 1;
+    // 平铺那份：基线插在被回复的那条后面；回复楼主时接在末尾。
+    let flat_at = target_id
+        .and_then(|id| s.thread_ents.iter().position(|e| e.id == id))
+        .map_or(s.thread_ents.len(), |p| p + 1);
+    s.thread_ents.insert(flat_at, reply.clone());
+    if let Some(root) = s.thread_root.as_mut() {
+        root.count += 1;
+    }
+    let now = clock();
+    if let Some(at) = at {
+        let r = tree_row(s, node, now);
+        s.thread_items.insert(at, r);
+    }
+    // 父节点从叶子变成了能折叠的，或者折叠计数加了一。
+    if let Some(r) = row {
+        redraw(s, 1, r);
+    }
+    redraw(s, 2, 0);
+    load_images(s, std::iter::once(&reply));
+    load_missing_faces(s);
+}
+
 /// 某条评论现在在第几行（请求回来时行号可能已变）。
 pub(crate) fn locate(list: i32, rpid: i64) -> Option<i32> {
     with_state(|s| {
         let pos = match list {
             0 => s.ents.iter().position(|e| e.id == rpid),
+            1 if s.tree_shown => s.tree.as_ref().and_then(|t| t.row_of(rpid)),
             1 => s.thread_ents.iter().position(|e| e.id == rpid),
             _ => s.thread_root.as_ref().filter(|e| e.id == rpid).map(|_| 0),
         };

@@ -1,0 +1,27 @@
+{
+  "issue": 991,
+  "scope": "仅直播全部标签（含编辑和常用）及分区详情的全屏选择菜单；不是 #991 全部二级页。",
+  "approval": "所有者确认图标、名称使用 B 站下发的值，仅重新设计排版。",
+  "inherited": ["design/ui/DESIGN.md", "design/ui/specs/tabs-live-808.json"],
+  "data": {
+    "directory": "LiveAreaGroup.name / areas 维持接口分组和顺序；每项用 LiveArea.name / pic",
+    "favorites": "保留 fetch_fav_tags 的原名、顺序与编辑判定。优先使用自身 pic；常用接口省略 pic 时只按既有分区身份（id 与 parent_id）匹配目录中同一分区的官方 pic；和目录使用同一图片缓存及在途 URL 去重",
+    "selector": "用既有子分区 LiveArea.name / pic；图片仍在打开菜单时加载",
+    "no-image": "地址缺失、未加载或加载失败时直接显示名称，不留图标槽，不补图、不改名、不重绘或着色官方图标",
+    "outside-scope": "详情页子分区标签条与排序条保留现有文字控件；直播卡片、进入方式、首帧切换、搜索及播放无修改"
+  },
+  "layout": {
+    "compact": "token: Design.compact；分组横滑，宫格最多两列；放不下两列时回到单列",
+    "desktop": "derived: 分组栏宽 = clamp(页面宽度 / 6, Type.tab.size × 8, Type.tab.size × 12)，目录与全屏菜单按可用宽度增加列数",
+    "grid": "derived: floor((可用宽度 + 间距) / (目标最小列宽 + 间距))，列数至少 1；间距 10 为保留的虚拟列表间距；候选最小列宽窄屏 Type.tab.size × 8，宽屏 × 12",
+    "label": "derived: 高 max(44, 2 × Type.tab.line + Design.content-gap / 2)；图标 Type.meta.line + Design.content-gap / 4；单行名称超长时从末尾截尾，读屏仍用完整标题；常用不多时换行，否则改为单行横滑以保留目录可视区域",
+    "edit": "末端加号、对勾、减号只表达原状态，整颗标签是唯一按钮与 Tab 焦点；分区选择后强调色仅用于选中底色和文字，不着色官方图标",
+    "motion": "点击标签沿用 Motion.press 背景和边框过渡；二级页沿用宿主转场；全屏菜单沿用 BottomSheet 进出、滚动交接、下拉和 Motion.settle，点击关闭使用 Motion.exit；选择与系统返回沿用原导航路径。减弱动效跟随 Motion token。",
+    "fallback": "Standard：Design.canvas / glass-surface / glass-edge，无实时模糊；原 100px 底部留空保留。"
+  },
+  "assets": {
+    "official": "只用既有响应 pic，不提交测试或替代分区图标。",
+    "local-controls": ["icons/add.svg", "icons/check.svg", "icons/remove.svg"]
+  },
+  "verification": "docs/qa/RELEASE-VALIDATION.md：SL991-A；软件渲染仅校验布局和本地事件，不代表真机或在线接口验收。"
+}

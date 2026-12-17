@@ -1,0 +1,105 @@
+// #991 标签条目只排版，分区图标保留 B 站原色，不把控件图标拿来补缺。
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+
+export global LiveLabelMetrics {
+    // 44 为最小触控高度；行高取自字号，留出同一行图标、正文和尾标周围的呼吸空间。
+    out property <length> row-height: max(44px, Type.tab.line * 2 + Design.content-gap / 2);
+    // 间距同 Rust 的 area_grid_config，让虚拟槽位与内容高度一致。
+    out property <length> grid-gap: 10px;
+    out property <length> inset: Design.compact(Design.viewport-width)
+        ? Design.content-gap : Design.content-gap * 2;
+    public pure function lanes(width: length, compact: bool) -> int {
+        // 窄窗口保留双列；更窄时降为单列。桌面一列留图标与常见双行标题的空间。
+        let min-cell = Type.tab.size * (compact ? 8 : 12);
+        let count = max(1, floor((width + self.grid-gap) / (min-cell + self.grid-gap)));
+        return compact ? min(2, count) : count;
+    }
+}
+
+// 分区宫格、常用标签、分组选择和详情的选择器共用同一个命中区。
+// indicator: 0 无；1 加入；2 已加入；3 移除。它不是第二个可点击控件。
+export component LiveLabel inherits Rectangle {
+    in property <string> name;
+    in property <image> icon;
+    in property <int> indicator;
+    in property <bool> selected;
+    in property <bool> navigation;
+    in property <bool> capsule;
+    callback clicked();
+
+    property <length> pad: Design.content-gap * 0.625;
+    property <length> gap: Design.content-gap / 2;
+    property <length> glyph: Type.meta.line + Design.content-gap / 4;
+    property <bool> has-icon: root.icon.width > 0 && root.icon.height > 0;
+    property <length> mark-size: Type.meta.line;
+    out property <length> natural-width: root.pad * 2 + label.preferred-width
+        + (root.has-icon ? root.glyph + root.gap : 0px)
+        + (root.indicator != 0 ? root.mark-size + root.gap : 0px);
+
+    border-radius: root.capsule ? self.height / 2 : Design.cover-radius;
+    border-width: 1px;
+    border-color: focus.has-focus ? Design.accent
+        : root.selected ? Design.accent.with-alpha(0.45)
+        : root.navigation ? transparent : Design.glass-edge;
+    background: press.pressed ? Design.pressed : root.selected ? Design.soft-accent
+        : press.has-hover ? Design.hover
+        : root.navigation ? transparent : Design.glass-surface;
+    animate background, border-color { duration: Motion.press; }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-item-selected: root.selected || root.indicator == 2;
+    accessible-description: root.indicator == 3 ? "从常用标签移除"
+        : root.indicator == 1 ? "加入常用标签" : root.indicator == 2 ? "已在常用标签中" : "";
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: root.pad;
+        padding-right: root.pad;
+        spacing: root.gap;
+        if root.has-icon: Image {
+            y: (parent.height - self.height) / 2;
+            width: root.glyph;
+            height: self.width;
+            source: root.icon;
+            image-fit: contain;
+        }
+
+        label := Text {
+            text: root.name;
+            font-size: Type.tab.size;
+            font-weight: root.selected ? 600 : Type.tab.weight;
+            color: root.selected ? Design.accent : Design.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+            horizontal-stretch: 1;
+        }
+
+        if root.indicator != 0: Image {
+            y: (parent.height - self.height) / 2;
+            width: root.mark-size;
+            height: self.width;
+            source: root.indicator == 3 ? @image-url("icons/remove.svg")
+                : root.indicator == 2 ? @image-url("icons/check.svg") : @image-url("icons/add.svg");
+            colorize: root.indicator == 3 ? Theme.error
+                : root.indicator == 2 ? Design.accent : Design.text-secondary;
+        }
+    }
+
+    press := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

@@ -11,6 +11,7 @@ import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { MedalBadge } from "fans_medal.slint";
 
 // 表情面板的一格。
 export struct LiveEmoteCell {
@@ -54,6 +55,14 @@ export global LiveSend {
     callback emote-arrange(SlotView, bool) -> length;
     // 底栏点赞累计的次数（基线 `likeClickTime`）；0 不显示。
     in property <int> like-count;
+    // 输入行上的粉丝勋章按钮（#1006，上游 `LiveMedalMixin.medalBtn`）：0 不显示、
+    // 1 显示勋章、2「未佩戴」。点了弹「我的粉丝勋章」。
+    in property <int> medal-kind;
+    in property <string> medal-name;
+    in property <string> medal-level;
+    in property <color> medal-bg;
+    in property <color> medal-fg;
+    callback medal-clicked();
 
     // 打开面板；参数为真时直接打开表情面板（基线 `onSendDanmaku(fromEmote)`）。
     callback open-panel(bool);
@@ -264,6 +273,43 @@ component SendSheet inherits Rectangle {
             tint: LiveSend.emote-open ? Design.accent : Design.text-secondary;
             clicked => {
                 LiveSend.emote-toggle();
+            }
+        }
+
+        // 粉丝勋章（#1006）：表情按钮之后、输入框之前（上游同）。
+        if LiveSend.medal-kind != 0: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: medal-box.width + 8px;
+            height: 36px;
+            border-radius: 8px;
+            background: medal-touch.has-hover ? Design.hover : transparent;
+            medal-box := Rectangle {
+                width: LiveSend.medal-kind == 1 ? badge.width : unworn.preferred-width + 8px;
+                height: LiveSend.medal-kind == 1 ? badge.height : 20px;
+                border-radius: 4px;
+                border-width: LiveSend.medal-kind == 1 ? 0 : 1px;
+                border-color: Design.text-secondary;
+                badge := MedalBadge {
+                    visible: LiveSend.medal-kind == 1;
+                    name: LiveSend.medal-name;
+                    level: LiveSend.medal-level;
+                    bg: LiveSend.medal-bg;
+                    fg: LiveSend.medal-fg;
+                }
+
+                unworn := Text {
+                    visible: LiveSend.medal-kind == 2;
+                    text: "未佩戴";
+                    font-size: 12px;
+                    color: Design.text-secondary;
+                }
+            }
+
+            medal-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    LiveSend.medal-clicked();
+                }
             }
         }
 

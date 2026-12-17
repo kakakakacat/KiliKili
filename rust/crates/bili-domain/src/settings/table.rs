@@ -234,6 +234,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("enableAutoExit", true),
     b("enableOnlineTotal", false),
     b("keyboardControl", true),
+    // 进直播间自动佩戴该主播的粉丝勋章（#1006，上游 `autoWearMedal`）。
+    b("autoWearMedal", false),
     b("pauseOnMinimize", false),
     i("pgcSkipType", 1).with(Index(5)),
     i("audioPlayMode", 1).with(Index(5)),

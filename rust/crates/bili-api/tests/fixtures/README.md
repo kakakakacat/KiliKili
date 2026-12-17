@@ -43,7 +43,7 @@ null——于是「番剧从来不跳片头」这个必现的线上故障，被�
 | `grpc/` | `dm_segment.frame.bin` / `.payload.pb` 是 2026-11-13 匿名请求 app 网关的真实响应，投影后重建单帧（详见该目录 README） | `metadata.baseline.json` 是人工占位值 |
 
 明确记录为**全部手工构造**的：`fav/`、`history/`、`msg/`、`pgc/`、`user/`、`profile/`、
-`login/`、`grpc_im/`。其余目录没有留下来源说明，按默认假设处理。
+`login/`、`grpc_im/`、`fans_medal/`。其余目录没有留下来源说明，按默认假设处理。
 
 ## 怎么抓一份真实样本
 

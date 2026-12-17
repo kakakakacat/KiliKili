@@ -33,6 +33,7 @@ pub mod dyn_rich;
 pub mod dyn_up;
 pub mod dynamic;
 pub mod error;
+pub mod fans_medal;
 pub mod fav;
 pub mod feedback;
 pub mod heartbeat;

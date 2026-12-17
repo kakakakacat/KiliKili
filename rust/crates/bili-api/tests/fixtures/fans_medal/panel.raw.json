@@ -1,0 +1,126 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "special_list": [
+      {
+        "medal": {
+          "uid": 800000001,
+          "target_id": 800000101,
+          "medal_id": 900001,
+          "level": 21,
+          "medal_name": "示例牌",
+          "intimacy": 1520,
+          "next_intimacy": 20000,
+          "day_limit": 1500,
+          "today_feed": 300,
+          "is_lighted": 1,
+          "wearing_status": 1
+        },
+        "anchor_info": {
+          "nick_name": "示例主播甲",
+          "avatar": "https://example.invalid/face/a.jpg",
+          "verify": 0
+        },
+        "superscript": null,
+        "room_info": {
+          "room_id": 70000001,
+          "living_status": 1,
+          "url": "https://live.bilibili.com/70000001"
+        },
+        "uinfo_medal": {
+          "name": "示例牌",
+          "level": 21,
+          "color_start": 1725515,
+          "color_end": 5414398,
+          "color_border": 1725515,
+          "color": 1725515,
+          "id": 900001,
+          "typ": 0,
+          "is_light": 1,
+          "ruid": 800000101,
+          "guard_level": 0,
+          "score": 50001520,
+          "guard_icon": "",
+          "honor_icon": "",
+          "v2_medal_color_start": "#1A544B99",
+          "v2_medal_color_end": "#1A544B99",
+          "v2_medal_color_border": "#1A544B99",
+          "v2_medal_color_text": "#FFFFFF",
+          "v2_medal_color_level": "#1A544BE6",
+          "user_receive_count": 0
+        }
+      }
+    ],
+    "list": [
+      {
+        "medal": {
+          "uid": 800000001,
+          "target_id": 800000102,
+          "medal_id": 900002,
+          "level": 5,
+          "medal_name": "样例",
+          "intimacy": "88",
+          "next_intimacy": 900,
+          "day_limit": 1500,
+          "today_feed": 0,
+          "is_lighted": 0,
+          "wearing_status": 0
+        },
+        "anchor_info": {
+          "nick_name": "示例主播乙",
+          "avatar": "https://example.invalid/face/b.jpg",
+          "verify": 1
+        },
+        "room_info": {
+          "room_id": 70000002,
+          "living_status": 0,
+          "url": "https://live.bilibili.com/70000002"
+        },
+        "uinfo_medal": {
+          "name": "样例",
+          "level": 5,
+          "id": 900002,
+          "is_light": 0,
+          "ruid": 800000102,
+          "v2_medal_color_start": "#5866C799",
+          "v2_medal_color_text": "#FFFFFF"
+        }
+      },
+      {
+        "medal": {
+          "medal_id": 900003,
+          "level": 1,
+          "intimacy": 0,
+          "next_intimacy": 201,
+          "day_limit": 1500,
+          "today_feed": 0,
+          "wearing_status": 0
+        },
+        "anchor_info": {
+          "nick_name": "示例主播丙"
+        },
+        "uinfo_medal": {
+          "name": "占位",
+          "level": 1,
+          "id": 900003,
+          "ruid": 800000103,
+          "v2_medal_color_start": "#5762A799",
+          "v2_medal_color_text": "#FFFFFF"
+        }
+      }
+    ],
+    "group_medals": null,
+    "total_number": 3,
+    "has_group": 0,
+    "page_info": {
+      "number": 3,
+      "current_page": 1,
+      "has_more": false,
+      "next_page": 2,
+      "next_light_status": 2,
+      "total_page": 1
+    }
+  }
+}

@@ -140,6 +140,10 @@ pub enum SpaceMenuItem {
     FollowTime,
     /// 举报（已登录、看别人）。
     Report,
+    /// 粉丝勋章（自己，#1006）。排在「经验记录」与「空间设置」之间（上游
+    /// `MemberPage` 同）；枚举里放在最后，是因为宿主按枚举序号取图标，插在
+    /// 中间会让后面各项的图标全错一位。
+    FansMedal,
 }
 
 /// 决定菜单有哪几项要用到的状态。
@@ -192,6 +196,7 @@ pub fn space_menu_items(input: SpaceMenuInput) -> Vec<SpaceMenuItem> {
             M::LoginLog,
             M::CoinLog,
             M::ExpLog,
+            M::FansMedal,
             M::SpaceSetting,
         ]);
     } else {
@@ -1562,6 +1567,7 @@ mod tests {
                 M::LoginLog,
                 M::CoinLog,
                 M::ExpLog,
+                M::FansMedal,
                 M::SpaceSetting
             ]
         );

@@ -153,6 +153,11 @@ export global SettingsChoice {
     in-out property <bool> open;
     in-out property <int> row: -1;
     in-out property <int> return-row: -1;
+    public function cancel(restore: bool) {
+        // 缩到单栏后桌面行已卸载，不能把回焦留到下次展开。
+        self.return-row = restore ? self.row : -1;
+        self.open = false;
+    }
     in-out property <string> title;
     in-out property <[string]> options;
     in-out property <int> selected: -1;
@@ -457,7 +462,7 @@ component ItemRow inherits VerticalLayout {
             Timer {
                 // Rust 刷新选项会重建行；下个事件循环让当前那一份取回焦点。
                 interval: 1ms;
-                running: !SettingsChoice.open && SettingsChoice.return-row == root.index && root.item.desktop-choice;
+                running: root.wide && !SettingsChoice.open && SettingsChoice.return-row == root.index && root.item.desktop-choice;
                 triggered => {
                     SettingsChoice.return-row = -1;
                     tile.restore-focus();
@@ -1452,8 +1457,7 @@ export component SettingsThemeLayer inherits Rectangle {
     }
     function dismiss() {
         if !root.shown { return; }
-        SettingsChoice.return-row = SettingsChoice.row;
-        SettingsChoice.open = false;
+        SettingsChoice.cancel(SettingsStyle.wide(root.width));
     }
     function pick(index: int) {
         if !root.shown || index < 0 || index >= root.count { return; }

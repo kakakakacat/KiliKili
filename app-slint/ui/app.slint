@@ -487,8 +487,7 @@ export component AppWindow inherits Window {
     public function back() {
         // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。登录面板（#702）同理。
         if SettingsChoice.open {
-            SettingsChoice.return-row = SettingsChoice.row;
-            SettingsChoice.open = false;
+            SettingsChoice.cancel(root.settings-wide());
         } else if Login.panel-open {
             Login.close-panel();
         } else if Cast.shown {

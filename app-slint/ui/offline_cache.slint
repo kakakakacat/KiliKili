@@ -9,12 +9,9 @@
 //
 // 「缓存路径」（基线在「其它设置」里，#624 划给本模块）：设置页那一项没合入
 // 之前挂在本页右上角「⋮」里，只在桌面显示（同基线）。
-import { Design } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
+import { MineToolsStyle, MineToolAction, MineToolHeader, MineToolConfirm } from "mine_tools_chrome.slint";
 import { Theme } from "theme.slint";
-import { CardText } from "cover_card.slint";
-import { IconButton } from "popular_page.slint";
-import { Badge, SelectBar, ConfirmLayer, TextButton } from "history_page.slint";
-import { GridMetrics, Shell } from "fav_page.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
 
@@ -36,6 +33,9 @@ export struct CacheCard {
     checked: bool,
     // 右下角带「⋮」（基线 `moreBtn`，只给已下完的条目）。
     more: bool,
+    // 来自同一个任务状态快照，只是现有整行点击的操作标签。
+    task-action: string,
+    task-tone: int,
 }
 
 // 弹出的选项框（基线长按 / 右键的 SimpleDialog，与「⋮」菜单）。`subs` 是
@@ -46,68 +46,113 @@ component OptionsLayer inherits Rectangle {
     in property <[string]> subs;
     callback picked(int);
     callback cancel();
-    background: #00000052;
-    TouchArea {
-        clicked => {
-            root.cancel();
-        }
+    property <bool> shown: items.length > 0;
+    property <bool> entered;
+    property <[string]> held-items;
+    property <[string]> held-subs;
+    property <string> held-title;
+    visible: held-items.length > 0;
+    opacity: root.shown && root.entered ? 1 : 0;
+    animate opacity {
+        duration: root.shown ? Motion.dialog-enter : Motion.dialog-exit;
+        easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+    }
+    changed shown => {
+        if root.shown { root.capture(); }
+    }
+    changed items => {
+        if root.shown { root.capture(); }
+    }
+    function capture() {
+        root.held-items = root.items;
+        root.held-subs = root.subs;
+        root.held-title = root.title;
+    }
+    Timer {
+        interval: 1ms;
+        running: root.shown && !root.entered;
+        triggered => { root.capture(); root.entered = true; cancel-button.focus-button(); }
+    }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: !root.shown && root.held-items.length > 0;
+        triggered => { root.held-items = []; root.held-subs = []; root.entered = false; }
     }
 
-    Rectangle {
-        width: min(root.width - 48px, 300px);
-        height: box.preferred-height;
-        border-radius: 24px;
-        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-        background: Design.glass-dialog;
-        border-width: 1px;
-        border-color: Design.glass-edge;
-        drop-shadow-blur: 32px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: #20132240;
-        clip: true;
-        TouchArea { }
-        box := VerticalLayout {
-            padding-top: 12px;
-            padding-bottom: 12px;
-            if root.title != "": Text {
-                text: root.title;
-                font-size: 13px;
-                color: Theme.outline;
-                wrap: word-wrap;
-                horizontal-alignment: left;
-                x: 24px;
-                width: parent.width - 48px;
+    background: Design.modal-scrim;
+    FocusScope {
+        key-pressed(e) => {
+            if root.shown && (e.text == Key.Escape || e.text == Key.Back) {
+                root.cancel();
+                return accept;
             }
-            for t[i] in root.items: Rectangle {
-                property <string> sub: root.subs[i];
-                height: sub == "" ? 44px : 56px;
-                background: touch.has-hover ? Theme.hover-fill : transparent;
-                Text {
-                    x: 24px;
-                    y: sub == "" ? 0px : 6px;
-                    width: parent.width - 48px;
-                    height: sub == "" ? parent.height : 24px;
-                    text: t;
-                    font-size: 15px;
-                    color: Theme.on-surface;
-                    vertical-alignment: center;
-                    overflow: elide;
+            return reject;
+        }
+        TouchArea {
+            clicked => { if root.shown { root.cancel(); } }
+        }
+        Rectangle {
+            width: min(430px, max(0px, root.width - 24px));
+            height: min(box.preferred-height, max(0px, root.height - 24px));
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Design.glass-radius;
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            clip: true;
+            TouchArea { }
+            box := VerticalLayout {
+                padding: Design.content-gap / 2;
+                spacing: Design.content-gap / 4;
+                HorizontalLayout {
+                    height: MineToolsStyle.target;
+                    Text {
+                        text: root.held-title != "" ? root.held-title : "缓存操作";
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        color: Design.text-primary;
+                        font-size: Type.group.size;
+                        font-weight: Type.group.weight;
+                    }
+                    cancel-button := MineToolAction {
+                        label: "关闭";
+                        icon-only: true;
+                        icon: @image-url("icons/close.svg");
+                        active: root.shown;
+                        clicked => { root.cancel(); }
+                    }
                 }
-
-                if sub != "": Text {
-                    x: 24px;
-                    y: 30px;
-                    width: parent.width - 48px;
-                    text: sub;
-                    font-size: 13px;
-                    color: Theme.outline;
-                    overflow: elide;
-                }
-
-                touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.picked(i);
+                Flickable {
+                    min-height: 0px;
+                    vertical-stretch: 1;
+                    preferred-height: min(options.preferred-height, max(0px, root.height - MineToolsStyle.target - 44px));
+                    content-height: options.preferred-height;
+                    options := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        // 长路径完整显示在滚动正文，并不撑开固定关闭按钮。
+                        if root.held-title != "": Text {
+                            text: root.held-title;
+                            color: Design.text-secondary;
+                            font-size: Type.meta.size;
+                            wrap: word-wrap;
+                        }
+                        for option[i] in root.held-items: VerticalLayout {
+                            if i < root.held-subs.length && root.held-subs[i] != "": Text {
+                                text: root.held-subs[i];
+                                font-size: Type.meta.size;
+                                color: Design.text-secondary;
+                                wrap: word-wrap;
+                            }
+                            MineToolAction {
+                                label: option;
+                                destructive: option == "删除";
+                                active: root.shown;
+                                clicked => { root.picked(i); }
+                            }
+                        }
                     }
                 }
             }
@@ -123,53 +168,152 @@ export global OfflineUpdate {
 }
 
 component LoadingLayer inherits Rectangle {
-    background: #00000052;
-    TouchArea { }
-
-    Rectangle {
-        width: 168px;
-        height: box.preferred-height;
-        border-radius: 16px;
-        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-        background: Design.glass-dialog;
-        border-width: 1px;
-        border-color: Design.glass-edge;
-        drop-shadow-blur: 32px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: #20132240;
-        box := VerticalLayout {
-            padding: 16px;
-            spacing: 10px;
-            Text {
-                text: "加载中…";
-                color: Theme.on-surface;
-                horizontal-alignment: center;
+    property <bool> shown: OfflineUpdate.busy;
+    property <bool> retained;
+    visible: root.retained;
+    opacity: root.shown && root.retained ? 1 : 0;
+    animate opacity {
+        duration: root.shown ? Motion.dialog-enter : Motion.dialog-exit;
+        easing: root.shown ? Motion.enter-ease : Motion.exit-ease;
+    }
+    Timer {
+        interval: 1ms;
+        running: root.shown && !root.retained;
+        triggered => { root.retained = true; stop.focus-button(); }
+    }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: !root.shown && root.retained;
+        triggered => { root.retained = false; }
+    }
+    background: Design.modal-scrim;
+    FocusScope {
+        key-pressed(e) => {
+            if root.shown && (e.text == Key.Escape || e.text == Key.Back) {
+                OfflineUpdate.cancel();
+                return accept;
             }
-
-            HorizontalLayout {
-                alignment: center;
-                TextButton {
-                    text: "取消";
-                    clicked => {
-                        OfflineUpdate.cancel();
-                    }
+            return reject;
+        }
+        TouchArea { }
+        Rectangle {
+            width: min(300px, max(0px, root.width - 24px));
+            height: min(layout.preferred-height, root.height);
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            border-radius: Design.glass-radius;
+            layout := VerticalLayout {
+                padding: Design.content-gap;
+                spacing: Design.content-gap / 2;
+                Text {
+                    text: "加载中…";
+                    color: Design.text-primary;
+                    font-size: Type.group.size;
+                    horizontal-alignment: center;
+                }
+                stop := MineToolAction {
+                    label: "取消";
+                    pill: true;
+                    active: root.shown;
+                    clicked => { OfflineUpdate.cancel(); }
                 }
             }
         }
     }
 }
 
-component CacheTile inherits Shell {
+// 宽窗下给离线库和任务队列相同的阅读宽度与列起点；横屏手机不挤出额外侧栏。
+global CacheLayout {
+    out property <length> gap: Design.content-gap;
+    public pure function media-column(width: length) -> length {
+        return MineToolsStyle.column(width, MineToolsStyle.max-width);
+    }
+}
+
+component CacheAction inherits MineToolAction {
+    icon-only: true;
+    pill: true;
+}
+
+component CacheSelection inherits Rectangle {
+    in property <int> count;
+    in property <bool> can-update;
+    callback cancel();
+    callback all();
+    callback update();
+    callback remove();
+    height: MineToolsStyle.header-height;
+    background: Design.glass-surface;
+
+    Rectangle {
+        y: 0px;
+        height: 1px;
+        background: Design.border-subtle;
+    }
+    HorizontalLayout {
+        width: CacheLayout.media-column(root.width);
+        x: (parent.width - self.width) / 2;
+        spacing: CacheLayout.gap / 4;
+        Text {
+            text: "已选 " + root.count + " 项";
+            font-size: Type.tab.size;
+            color: Theme.primary;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        MineToolAction {
+            y: (parent.height - self.height) / 2;
+            width: MineToolsStyle.target;
+            label: "取消";
+            clicked => { root.cancel(); }
+        }
+        MineToolAction {
+            y: (parent.height - self.height) / 2;
+            width: MineToolsStyle.target;
+            label: "全选";
+            clicked => { root.all(); }
+        }
+        if root.can-update: MineToolAction {
+            y: (parent.height - self.height) / 2;
+            width: MineToolsStyle.target;
+            label: "更新";
+            primary: true;
+            // 保留 Rust 原有无选中时的提示行为。
+            clicked => { root.update(); }
+        }
+        MineToolAction {
+            y: (parent.height - self.height) / 2;
+            width: MineToolsStyle.target;
+            label: "删除";
+            destructive: true;
+            active: root.count > 0;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+component CacheTile inherits Rectangle {
     in property <CacheCard> item;
+    in property <length> cover-w;
+    in property <length> status-w;
+    in property <bool> selecting;
+    in property <bool> queue;
     callback clicked();
     callback long-pressed();
     callback more();
-    property <length> inset: root.flat ? 0px : 8px;
-    // 长按：按下后 500ms 还没松开就算；右键直接算（基线 onSecondaryTap）。
     property <bool> armed;
     property <bool> swallow-click;
-    hover: touch.has-hover;
+    property <length> action-w: !queue && (root.status-w > 0px || (item.more && !selecting))
+        ? MineToolsStyle.target + 4px : 0px;
 
+    background: root.selecting && item.checked ? Design.soft-accent : touch.has-hover ? Design.hover : transparent;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Design.border-subtle;
+    }
     touch := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
@@ -200,253 +344,346 @@ component CacheTile inherits Shell {
         }
     }
 
-    cover-area := Rectangle {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height - Theme.card-text-extent;
-        background: Theme.surface-container-highest;
-        border-radius: root.flat ? Theme.card-radius : 0px;
-        clip: true;
 
+    cover-area := Rectangle {
+        x: (root.selecting ? 28px : 0px) + CacheLayout.gap / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.cover-w;
+        height: self.width * Design.cover-aspect;
+        border-radius: Design.cover-radius * 0.8;
+        background: Design.pressed;
+        clip: true;
         Image {
-            width: parent.width;
-            height: parent.height;
             source: item.cover;
             image-fit: cover;
+            width: parent.width;
+            height: parent.height;
         }
-
-        // 顶部信息条：右侧时长（基线 topDuration）。
         if item.duration != "": Rectangle {
-            y: 0;
-            height: 48px;
-            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
-            Text {
-                x: parent.width - self.width - 8px;
-                y: 5px;
+            x: parent.width - self.width - 3px;
+            y: parent.height - self.height - 3px;
+            width: min(parent.width - 6px, time.preferred-width + 6px);
+            height: time.preferred-height + 2px;
+            border-radius: 4px;
+            background: Design.scrim;
+            time := Text {
+                x: 3px;
+                width: parent.width - 6px;
                 text: item.duration;
-                color: white;
-                font-size: 12px;
-            }
-        }
-    }
-
-    if item.count != "": Badge {
-        x: 6px;
-        y: 6px;
-        text: item.count;
-        muted: true;
-    }
-
-    if item.badge != "": Badge {
-        x: root.width - self.width - 6px;
-        y: item.duration != "" ? 54px : 6px;
-        text: item.badge;
-        muted: item.badge-muted;
-    }
-
-    text-area := Rectangle {
-        x: 0;
-        y: cover-area.height;
-        width: parent.width;
-        height: Theme.card-text-extent;
-        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
-
-        more-btn := Rectangle {
-            x: parent.width - self.width - 2px;
-            y: parent.line-mid - self.height / 2;
-            width: item.more ? 29px : 0px;
-            height: 29px;
-            border-radius: 14.5px;
-            visible: item.more;
-            background: more-touch.has-hover ? Theme.hover-fill : transparent;
-            Image {
-                source: @image-url("icons/more_vert.svg");
-                width: 18px;
-                height: 18px;
-                colorize: Theme.outline;
-            }
-
-            more-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    root.more();
-                }
-            }
-        }
-
-        meta-label := Text {
-            x: more-btn.x - self.width - 4px;
-            y: parent.line-mid - self.height / 2;
-            text: item.meta;
-            font-size: 11px;
-            color: Theme.outline;
-        }
-
-        pill := Rectangle {
-            x: inset;
-            y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
-            visible: item.up-name != "";
-            width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
-            height: pill-text.preferred-height + 2px;
-            border-radius: self.height / 2;
-            background: Theme.primary;
-            pill-text := Text {
-                text: item.up-name;
-                font-size: 11px;
-                font-weight: 500;
-                color: Theme.on-primary;
+                color: Design.on-image;
+                font-size: 10px;
                 overflow: elide;
-                width: min(self.preferred-width, text-area.width * 0.5);
             }
         }
+    }
 
+    if root.selecting: Rectangle {
+        x: CacheLayout.gap / 2;
+        width: 22px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: item.checked ? Theme.primary : Design.border-subtle;
+        background: Design.glass-surface;
+        if item.checked: Image {
+            width: 15px;
+            height: 15px;
+            source: @image-url("icons/check.svg");
+            colorize: Theme.primary;
+        }
+    }
+
+    property <string> tags: item.badge + (item.badge != "" && item.count != "" ? " · " : "") + item.count;
+    property <string> info: item.up-name + (item.up-name != "" && !root.queue && item.meta != "" ? " · " : "")
+        + (!root.queue ? item.meta : "");
+    property <color> status-color: queue && item.task-tone == 2 ? Theme.error
+        : queue && item.task-tone == 1 ? Theme.primary : Design.text-secondary;
+
+    VerticalLayout {
+        x: cover-area.x + cover-area.width + CacheLayout.gap / 2;
+        y: 0px;
+        width: max(0px, root.width - self.x - root.status-w - root.action-w - CacheLayout.gap / 2);
+        height: root.height;
+        spacing: 2px;
+        alignment: center;
         Text {
-            x: inset;
-            y: 6px;
-            width: meta-label.x - 6px - inset;
-            height: Theme.title-font-size * Theme.title-line-height * 2;
-            text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
-            font-size: Theme.title-font-size;
-            color: Theme.on-surface;
+            text: item.title;
+            color: Design.text-primary;
+            font-size: Type.body.size;
+            font-weight: 650;
+            height: Type.body.size * 2.6;
+            vertical-alignment: center;
             wrap: word-wrap;
             overflow: elide;
-            vertical-alignment: top;
+        }
+        if root.info != "": Text {
+            text: root.info;
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
+            overflow: elide;
+        }
+        if root.status-w == 0px && (root.queue ? item.meta != "" : root.tags != ""): Text {
+            text: root.queue ? item.meta + (!root.selecting && item.task-action != "" ? " · " + item.task-action : "") : root.tags;
+            font-size: Type.meta.size;
+            color: root.status-color;
+            overflow: elide;
         }
     }
 
-    // 多选遮罩（基线 selectMask）。
-    if item.checked: Rectangle {
-        border-radius: root.border-radius;
-        background: #00000080;
-        Rectangle {
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: Theme.primary;
-            Image {
-                source: @image-url("icons/check.svg");
-                width: 26px;
-                height: 26px;
-                colorize: Theme.on-primary;
-            }
+    if root.status-w > 0px: VerticalLayout {
+        x: root.width - root.status-w - root.action-w - CacheLayout.gap / 2;
+        y: 0px;
+        width: root.status-w;
+        height: root.height;
+        padding-left: CacheLayout.gap / 2;
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: root.queue ? item.meta : root.tags;
+            font-size: Type.meta.size;
+            color: root.status-color;
+            overflow: elide;
         }
+        if root.queue && !root.selecting && item.task-action != "": Text {
+            text: item.task-action;
+            font-size: Type.meta.size;
+            color: Theme.primary;
+            overflow: elide;
+        }
+    }
+
+    if item.more && !root.queue && !root.selecting: CacheAction {
+        x: root.width - self.width - 4px;
+        y: (parent.height - self.height) / 2;
+        label: "更多";
+        icon: @image-url("icons/more_vert.svg");
+        clicked => { root.more(); }
     }
 }
 
-// 网格。`head-h` 是网格上面另摆的内容高度（离线缓存页的「正在缓存」一格与
-// 小标题），由 `head` 插槽外面的页面画；这里只让出位置。
-// 卡片只摆可见区附近的几张（#938）：`items` 只用来数条数，摆的是 `slots`，
-// 回调报的是 `spot.index`（第几条），不是槽位号。
+// 行尺寸固定，Rust 仍只铺可见区附近的槽位；行响应永远按 spot.index。
 component CacheGrid inherits Rectangle {
     in property <[CacheCard]> items;
     in property <[CacheCard]> slots;
     in property <[SlotSpot]> spots;
     in property <SlotExtent> extent;
-    // 所在页面露着。
     in property <bool> shown: true;
-    callback arrange(SlotView, bool) -> length;
-    // 网格上方的小标题（「已缓存视频」）；空串不画。
+    in property <bool> selecting;
+    in property <bool> queue;
     in property <string> label;
-    // 网格上方先空出这么高（离线缓存页的「正在缓存」一格）。
-    in property <length> head-h;
-    // 头部那一格（`head-h > 0` 时画）。
     in property <CacheCard> head;
     in property <string> head-label;
-    in property <string> empty-text: "没有数据";
+    in property <string> empty-text: "没有已缓存视频";
+    in property <string> empty-note;
+    in property <bool> loading;
+    in property <bool> show-storage;
+    callback arrange(SlotView, bool) -> length;
     callback clicked(int);
     callback long-pressed(int);
     callback more(int);
     callback head-clicked();
 
-    m := GridMetrics {
-        w: root.width;
-    }
-
-    property <int> rows: ceil(items.length / m.cols);
-    property <length> label-h: label != "" && items.length > 0 ? 30px : 0px;
-
-    if items.length == 0 && head-h == 0: Text {
-        text: root.empty-text;
-        color: Theme.outline;
-    }
+    property <length> thumb: clamp(root.width * 0.13, 60px, 99px);
+    property <length> status: root.width >= 510px ? clamp(root.width * 0.24, 112px, 210px) : 0px;
+    property <length> row-h: max(thumb * Design.cover-aspect, Type.body.size * 4.9) + CacheLayout.gap;
+    property <length> head-h: root.head-label != "" && !root.selecting && !root.loading ? 76px : 0px;
+    property <length> label-h: root.label != "" ? 40px : 0px;
+    property <length> table-y: head-h + label-h;
+    property <length> storage-h: root.show-storage && !root.loading ? 46px : 0px;
+    property <length> rows-h: root.loading || root.items.length == 0 ? 124px : root.items.length * row-h;
+    property <length> columns-h: root.status > 0px && root.items.length > 0 && !root.loading ? 32px : 0px;
 
     list := Flickable {
-        content-height: head-h + label-h + rows * (m.cell-h + m.gap-y) + 64px;
         content-width: self.width;
-
-        if head-h > 0: Rectangle {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: head-h;
-            Text {
-                x: 12px;
-                y: 0;
-                height: 30px;
-                text: root.head-label;
-                color: Theme.on-surface;
-                vertical-alignment: center;
-            }
-
-            CacheTile {
-                x: (parent.width - self.width) / 2;
-                y: 30px;
-                width: min(256px, parent.width - 24px);
-                height: 200px - 2 * m.margin;
-                flat: m.flat;
-                item: root.head;
-                clicked => {
-                    root.head-clicked();
+        content-height: max(self.height, root.table-y + root.columns-h + root.rows-h + root.storage-h + CacheLayout.gap);
+        if root.head-h > 0px: Rectangle {
+            x: 0px; y: 0px;
+            width: list.width;
+            height: root.head-h - CacheLayout.gap / 2;
+            border-radius: Design.glass-radius;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            HorizontalLayout {
+                padding: CacheLayout.gap / 2;
+                spacing: CacheLayout.gap / 2;
+                Image {
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/download.svg");
+                    colorize: Theme.primary;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.head-label;
+                        color: Design.text-primary;
+                        font-size: Type.body.size;
+                        font-weight: 650;
+                        overflow: elide;
+                    }
+                    if root.head.title != "": Text {
+                        text: root.head.title + (root.head.meta == "" ? "" : " · " + root.head.meta);
+                        color: Design.text-secondary;
+                        font-size: Type.meta.size;
+                        overflow: elide;
+                    }
+                }
+                MineToolAction {
+                    y: (parent.height - self.height) / 2;
+                    label: "查看队列";
+                    primary: true;
+                    clicked => { root.head-clicked(); }
                 }
             }
         }
 
-        if label-h > 0: Text {
-            x: 12px;
-            y: head-h;
-            height: 30px;
+        if root.label-h > 0px: Text {
+            x: 0px; y: root.head-h;
+            height: root.label-h;
             text: root.label;
-            color: Theme.on-surface;
+            color: Design.text-primary;
+            font-size: Type.group.size;
+            font-weight: 650;
             vertical-alignment: center;
         }
 
-        // 列距、行距随档位变，Rust 那边间距为 0：每格都含右边、下边的缝，所以占位
-        // 比可用宽度多一个列距。
-        SlotArea {
-            x: m.pad;
-            y: head-h + label-h + m.top;
-            width: m.avail + m.gap-x;
-            viewport: MediaAnimation.clip-area(root.shown, list.absolute-position.x, list.absolute-position.y, list.width, list.height);
-            extent: root.extent;
-            lanes: m.cols;
-            fixed-size: m.cell-h + m.gap-y;
-            arrange(view, fresh) => {
-                return root.arrange(view, fresh);
+        Rectangle {
+            x: 0px; y: root.table-y;
+            width: list.width;
+            height: root.columns-h + root.rows-h;
+            background: Design.glass-surface;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            border-radius: Design.glass-radius;
+        }
+
+        if root.columns-h > 0px: Rectangle {
+            x: 0px; y: root.table-y;
+            width: list.width;
+            height: root.columns-h;
+            Text {
+                x: CacheLayout.gap / 2;
+                text: root.queue ? "视频任务" : "标题";
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
             }
-            moved(distance) => {
-                list.content-y -= distance;
-            }
-            for card[i] in root.slots: CacheTile {
-                property <SlotSpot> spot: root.spots[i];
-                x: spot.cross + m.margin;
-                y: spot.main;
-                width: m.cell-w - 2 * m.margin;
-                height: m.cell-h - 2 * m.margin;
-                visible: spot.index >= 0;
-                flat: m.flat;
-                item: card;
-                clicked => {
-                    root.clicked(spot.index);
-                }
-                long-pressed => {
-                    root.long-pressed(spot.index);
-                }
-                more => {
-                    root.more(spot.index);
-                }
+            Text {
+                x: parent.width - root.status - (root.queue ? 0px : MineToolsStyle.target + 4px);
+                text: root.queue ? "当前阶段" : "画质 / 内容";
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
             }
         }
+
+        if root.loading || root.items.length == 0: VerticalLayout {
+            x: 0px; y: root.table-y;
+            width: list.width;
+            height: root.rows-h;
+            padding: CacheLayout.gap;
+            spacing: CacheLayout.gap / 2;
+            alignment: center;
+            Text {
+                text: root.loading ? "加载中…" : root.empty-text;
+                color: Design.text-primary;
+                font-size: Type.body.size;
+                font-weight: 650;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            if !root.loading && root.empty-note != "": Text {
+                text: root.empty-note;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        area := SlotArea {
+            x: 0px;
+            y: root.table-y + root.columns-h;
+            width: list.width;
+            viewport: MediaAnimation.clip-area(root.shown && !root.loading, list.absolute-position.x, list.absolute-position.y, list.width, list.height);
+            extent: root.extent;
+            lanes: 1;
+            fixed-size: root.row-h;
+            arrange(view, fresh) => { return root.arrange(view, fresh); }
+            moved(distance) => { list.content-y -= distance; }
+            for card[i] in root.slots: CacheTile {
+                property <SlotSpot> spot: root.spots[i];
+                x: 0px;
+                y: spot.main;
+                width: area.width;
+                height: root.row-h;
+                visible: spot.index >= 0;
+                cover-w: root.thumb;
+                status-w: root.status;
+                queue: root.queue;
+                selecting: root.selecting;
+                item: card;
+                clicked => { root.clicked(spot.index); }
+                long-pressed => { root.long-pressed(spot.index); }
+                more => { root.more(spot.index); }
+            }
+        }
+        if root.storage-h > 0px: Text {
+            x: CacheLayout.gap / 2;
+            y: root.table-y + root.columns-h + root.rows-h + CacheLayout.gap;
+            width: list.width - CacheLayout.gap;
+            text: "当前版本未提供设备可用空间";
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
+            overflow: elide;
+        }
+    }
+}
+
+component CacheBody inherits Rectangle {
+    in property <bool> rail;
+    in property <bool> queue;
+    in property <bool> has-queue;
+    in property <string> detail-title;
+    callback library-clicked();
+    callback queue-clicked();
+    property <length> column: CacheLayout.media-column(self.width);
+    property <length> rail-w: rail && column >= 660px ? clamp(column * 0.17, 158px, 220px) : 0px;
+
+    HorizontalLayout {
+        x: (parent.width - self.width) / 2;
+        width: root.column;
+        padding-top: CacheLayout.gap / 2;
+        spacing: root.rail-w > 0px ? CacheLayout.gap : 0px;
+        if root.rail-w > 0px: VerticalLayout {
+            width: root.rail-w;
+            padding: CacheLayout.gap / 2;
+            spacing: CacheLayout.gap / 4;
+            alignment: start;
+            Text {
+                text: root.detail-title == "" ? "本机媒体" : "本地缓存 / 合集";
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
+            }
+            if root.detail-title != "": Text {
+                text: root.detail-title;
+                font-size: Type.group.size;
+                color: Design.text-primary;
+                wrap: word-wrap;
+            }
+            if root.detail-title == "": MineToolAction {
+                label: "离线缓存";
+                primary: !root.queue;
+                clicked => { if root.queue { root.library-clicked(); } }
+            }
+            if root.detail-title == "" && (root.has-queue || root.queue): MineToolAction {
+                label: "正在缓存";
+                primary: root.queue;
+                clicked => { if !root.queue { root.queue-clicked(); } }
+            }
+        }
+        @children
     }
 }
 
@@ -609,92 +846,54 @@ export global OfflineEntries {
     callback options-cancel();
 }
 
-component TitleBar inherits HorizontalLayout {
-    in property <string> title;
-    callback back();
-    height: 52px;
-    padding-left: 6px;
-    padding-right: 6px;
-    spacing: 4px;
-    IconButton {
-        y: (parent.height - self.height) / 2;
-        icon: @image-url("icons/back.svg");
-        clicked => {
-            root.back();
-        }
-    }
-
-    Text {
-        text: root.title;
-        font-size: 18px;
-        color: Theme.on-surface;
-        vertical-alignment: center;
-        horizontal-stretch: 1;
-    }
-
-    @children
-}
-
 export component OfflineCachePage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
-        if !OfflineCache.selecting: TitleBar {
+        MineToolHeader {
             title: "离线缓存";
             back => {
                 root.back();
             }
-            IconButton {
+            if !OfflineCache.selecting: CacheAction {
                 y: (parent.height - self.height) / 2;
+                label: "搜索";
                 icon: @image-url("icons/search.svg");
                 clicked => {
                     OfflineCache.search();
                 }
             }
 
-            IconButton {
+            if !OfflineCache.selecting: CacheAction {
                 y: (parent.height - self.height) / 2;
+                label: "多选";
                 icon: @image-url("icons/edit.svg");
                 clicked => {
                     OfflineCache.toggle-select();
                 }
             }
 
-            if OfflineCache.desktop: IconButton {
+            if OfflineCache.desktop && !OfflineCache.selecting: CacheAction {
                 y: (parent.height - self.height) / 2;
+                label: "缓存路径";
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
                     OfflineCache.cache-path();
                 }
             }
         }
-        if OfflineCache.selecting: SelectBar {
-            count: OfflineCache.checked-count;
-            remove-text: "删除";
-            extra-text: "更新";
-            extra => {
-                OfflineCache.update();
-            }
-            cancel => {
-                OfflineCache.cancel-select();
-            }
-            select-all => {
-                OfflineCache.select-all();
-            }
-            remove => {
-                OfflineCache.remove-selected();
-            }
-        }
 
-        Rectangle {
-            if OfflineCache.loading: Text {
-                text: "加载中…";
-                color: Theme.outline;
-            }
-            if !OfflineCache.loading: CacheGrid {
-                width: parent.width;
-                height: parent.height;
+
+        CacheBody {
+            rail: OfflineCache.desktop;
+            has-queue: OfflineCache.queue-count > 0;
+            queue-clicked => { OfflineCache.head-clicked(); }
+            CacheGrid {
+                loading: OfflineCache.loading;
+                selecting: OfflineCache.selecting;
+                show-storage: !OfflineCache.selecting;
+                empty-note: "完成的下载会出现在这里。";
                 items: OfflineCache.items;
                 slots: OfflineCache.slots;
                 spots: OfflineCache.spots;
@@ -704,9 +903,8 @@ export component OfflineCachePage inherits Rectangle {
                     return OfflineCache.arrange(view, fresh);
                 }
                 label: "已缓存视频";
-                head-h: OfflineCache.queue-count > 0 ? 237px : 0px;
                 head: OfflineCache.head;
-                head-label: "正在缓存 (\{OfflineCache.queue-count})";
+                head-label: OfflineCache.queue-count > 0 ? "正在缓存（" + OfflineCache.queue-count + "）" : "";
                 clicked(i) => {
                     OfflineCache.clicked(i);
                 }
@@ -721,9 +919,17 @@ export component OfflineCachePage inherits Rectangle {
                 }
             }
         }
+        if OfflineCache.selecting: CacheSelection {
+            count: OfflineCache.checked-count;
+            can-update: true;
+            update => { OfflineCache.update(); }
+            cancel => { OfflineCache.cancel-select(); }
+            all => { OfflineCache.select-all(); }
+            remove => { OfflineCache.remove-selected(); }
+        }
     }
 
-    if OfflineCache.options.length > 0: OptionsLayer {
+    OptionsLayer {
         title: OfflineCache.options-title;
         items: OfflineCache.options;
         subs: OfflineCache.options-subs;
@@ -735,9 +941,11 @@ export component OfflineCachePage inherits Rectangle {
         }
     }
 
-    if OfflineCache.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: OfflineCache.confirm-text != "";
+        title: "删除缓存";
         text: OfflineCache.confirm-text;
-        ok: "确认";
+        confirm: "确认";
         accept => {
             OfflineCache.confirm-accept();
         }
@@ -746,60 +954,66 @@ export component OfflineCachePage inherits Rectangle {
         }
     }
 
-    if OfflineUpdate.busy: LoadingLayer { }
+    LoadingLayer { }
 }
 
 export component DownloadingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
-        if !Downloading.selecting: TitleBar {
+        MineToolHeader {
             title: "正在缓存";
             back => {
                 root.back();
             }
-            IconButton {
+            if !Downloading.selecting: CacheAction {
                 y: (parent.height - self.height) / 2;
+                label: "多选";
                 icon: @image-url("icons/edit.svg");
                 clicked => {
                     Downloading.toggle-select();
                 }
             }
         }
-        if Downloading.selecting: SelectBar {
-            count: Downloading.checked-count;
-            remove-text: "删除";
-            cancel => {
-                Downloading.cancel-select();
-            }
-            select-all => {
-                Downloading.select-all();
-            }
-            remove => {
-                Downloading.remove-selected();
+
+
+        CacheBody {
+            rail: OfflineCache.desktop;
+            queue: true;
+            library-clicked => { root.back(); }
+            CacheGrid {
+                selecting: Downloading.selecting;
+                label: "下载任务";
+                queue: true;
+                empty-text: "没有缓存任务";
+                empty-note: "已有完成内容可在离线缓存中查看。";
+
+                items: Downloading.items;
+                slots: Downloading.slots;
+                spots: Downloading.spots;
+                extent: Downloading.extent;
+                shown: root.visible;
+                arrange(view, fresh) => {
+                    return Downloading.arrange(view, fresh);
+                }
+                clicked(i) => {
+                    Downloading.clicked(i);
+                }
+                long-pressed(i) => {
+                    Downloading.long-pressed(i);
+                }
             }
         }
-
-        CacheGrid {
-            items: Downloading.items;
-            slots: Downloading.slots;
-            spots: Downloading.spots;
-            extent: Downloading.extent;
-            shown: root.visible;
-            arrange(view, fresh) => {
-                return Downloading.arrange(view, fresh);
-            }
-            clicked(i) => {
-                Downloading.clicked(i);
-            }
-            long-pressed(i) => {
-                Downloading.long-pressed(i);
-            }
+        if Downloading.selecting: CacheSelection {
+            count: Downloading.checked-count;
+            cancel => { Downloading.cancel-select(); }
+            all => { Downloading.select-all(); }
+            remove => { Downloading.remove-selected(); }
         }
     }
 
-    if Downloading.options.length > 0: OptionsLayer {
+    OptionsLayer {
         items: Downloading.options;
         picked(i) => {
             Downloading.option-picked(i);
@@ -809,9 +1023,11 @@ export component DownloadingPage inherits Rectangle {
         }
     }
 
-    if Downloading.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: Downloading.confirm-text != "";
+        title: "删除缓存";
         text: Downloading.confirm-text;
-        ok: "确认";
+        confirm: "确认";
         accept => {
             Downloading.confirm-accept();
         }
@@ -823,7 +1039,7 @@ export component DownloadingPage inherits Rectangle {
 
 export component OfflineSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     public function focus-input() {
         input.focus();
@@ -831,14 +1047,15 @@ export component OfflineSearchPage inherits Rectangle {
 
     VerticalLayout {
         Rectangle {
-            height: 56px;
+            height: MineToolsStyle.header-height;
             HorizontalLayout {
                 visible: !OfflineSearch.selecting;
-                padding-left: 6px;
-                padding-right: 10px;
+                x: (parent.width - self.width) / 2;
+                width: CacheLayout.media-column(root.width);
                 spacing: 6px;
-                IconButton {
+                CacheAction {
                     y: (parent.height - self.height) / 2;
+                    label: "返回";
                     icon: @image-url("icons/back.svg");
                     clicked => {
                         root.back();
@@ -847,9 +1064,11 @@ export component OfflineSearchPage inherits Rectangle {
 
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    height: MineToolsStyle.target;
+                    border-radius: self.height / 2;
+                    background: Design.glass-surface;
+                    border-width: 1px;
+                    border-color: Design.glass-edge;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 4px;
@@ -859,7 +1078,8 @@ export component OfflineSearchPage inherits Rectangle {
                                 x: 0;
                                 width: parent.width;
                                 visible: input.text == "";
-                                text: "搜索";
+                                text: "搜索离线缓存";
+                                overflow: elide;
                                 color: Theme.outline;
                                 vertical-alignment: center;
                             }
@@ -903,48 +1123,36 @@ export component OfflineSearchPage inherits Rectangle {
                     }
                 }
 
-                IconButton {
+                CacheAction {
                     y: (parent.height - self.height) / 2;
+                    label: "搜索";
                     icon: @image-url("icons/search.svg");
                     clicked => {
                         OfflineSearch.submit();
                     }
                 }
 
-                IconButton {
+                CacheAction {
                     y: (parent.height - self.height) / 2;
+                    label: "多选";
                     icon: @image-url("icons/edit.svg");
                     clicked => {
                         OfflineSearch.toggle-select();
                     }
                 }
             }
-            if OfflineSearch.selecting: Rectangle {
-                background: Theme.surface;
-                SelectBar {
-                    count: OfflineSearch.checked-count;
-                    remove-text: "删除";
-                    extra-text: "更新";
-                    extra => {
-                        OfflineSearch.update();
-                    }
-                    cancel => {
-                        OfflineSearch.cancel-select();
-                    }
-                    select-all => {
-                        OfflineSearch.select-all();
-                    }
-                    remove => {
-                        OfflineSearch.remove-selected();
-                    }
-                }
+            if OfflineSearch.selecting: MineToolHeader {
+                title: "搜索离线缓存";
+                back => { OfflineSearch.cancel-select(); }
             }
         }
 
-        Rectangle {
+        CacheBody {
             if OfflineSearch.searched: CacheGrid {
-                width: parent.width;
-                height: parent.height;
+                label: "本地结果";
+                selecting: OfflineSearch.selecting;
+                empty-text: "没有搜索结果";
+                empty-note: "只查本机已完成的缓存。可以尝试更短的关键词。";
                 items: OfflineSearch.items;
                 slots: OfflineSearch.slots;
                 spots: OfflineSearch.spots;
@@ -964,9 +1172,17 @@ export component OfflineSearchPage inherits Rectangle {
                 }
             }
         }
+        if OfflineSearch.selecting: CacheSelection {
+            count: OfflineSearch.checked-count;
+            can-update: true;
+            update => { OfflineSearch.update(); }
+            cancel => { OfflineSearch.cancel-select(); }
+            all => { OfflineSearch.select-all(); }
+            remove => { OfflineSearch.remove-selected(); }
+        }
     }
 
-    if OfflineSearch.options.length > 0: OptionsLayer {
+    OptionsLayer {
         title: OfflineSearch.options-title;
         items: OfflineSearch.options;
         subs: OfflineSearch.options-subs;
@@ -978,9 +1194,11 @@ export component OfflineSearchPage inherits Rectangle {
         }
     }
 
-    if OfflineSearch.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: OfflineSearch.confirm-text != "";
+        title: "删除缓存";
         text: OfflineSearch.confirm-text;
-        ok: "确认";
+        confirm: "确认";
         accept => {
             OfflineSearch.confirm-accept();
         }
@@ -989,7 +1207,7 @@ export component OfflineSearchPage inherits Rectangle {
         }
     }
 
-    if OfflineUpdate.busy: LoadingLayer { }
+    LoadingLayer { }
 }
 
 // 合集分 P 页与条目页的页面本体（标题栏「多选」、多选顶栏的「更新」、网格、
@@ -1019,62 +1237,62 @@ component PartsPage inherits Rectangle {
     callback confirm-cancel();
     callback option-picked(int);
     callback options-cancel();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
-        if !root.selecting: TitleBar {
+        MineToolHeader {
             title: root.title;
             back => {
                 root.back();
             }
-            IconButton {
+            if !root.selecting: CacheAction {
                 y: (parent.height - self.height) / 2;
+                label: "多选";
                 icon: @image-url("icons/edit.svg");
                 clicked => {
                     root.toggle-select();
                 }
             }
         }
-        if root.selecting: SelectBar {
-            count: root.checked-count;
-            remove-text: "删除";
-            extra-text: "更新";
-            extra => {
-                root.update();
-            }
-            cancel => {
-                root.cancel-select();
-            }
-            select-all => {
-                root.select-all();
-            }
-            remove => {
-                root.remove-selected();
+
+
+        CacheBody {
+            rail: OfflineCache.desktop;
+            detail-title: root.title;
+            CacheGrid {
+                selecting: root.selecting;
+                label: "本地条目";
+
+                items: root.items;
+                slots: root.slots;
+                spots: root.spots;
+                extent: root.extent;
+                shown: root.visible;
+                arrange(view, fresh) => {
+                    return root.arrange(view, fresh);
+                }
+                clicked(i) => {
+                    root.clicked(i);
+                }
+                long-pressed(i) => {
+                    root.long-pressed(i);
+                }
+                more(i) => {
+                    root.more(i);
+                }
             }
         }
-
-        CacheGrid {
-            items: root.items;
-            slots: root.slots;
-            spots: root.spots;
-            extent: root.extent;
-            shown: root.visible;
-            arrange(view, fresh) => {
-                return root.arrange(view, fresh);
-            }
-            clicked(i) => {
-                root.clicked(i);
-            }
-            long-pressed(i) => {
-                root.long-pressed(i);
-            }
-            more(i) => {
-                root.more(i);
-            }
+        if root.selecting: CacheSelection {
+            count: root.checked-count;
+            can-update: true;
+            update => { root.update(); }
+            cancel => { root.cancel-select(); }
+            all => { root.select-all(); }
+            remove => { root.remove-selected(); }
         }
     }
 
-    if root.options.length > 0: OptionsLayer {
+    OptionsLayer {
         items: root.options;
         subs: root.options-subs;
         picked(i) => {
@@ -1085,9 +1303,11 @@ component PartsPage inherits Rectangle {
         }
     }
 
-    if root.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: root.confirm-text != "";
+        title: "删除缓存";
         text: root.confirm-text;
-        ok: "确认";
+        confirm: "确认";
         accept => {
             root.confirm-accept();
         }
@@ -1096,7 +1316,7 @@ component PartsPage inherits Rectangle {
         }
     }
 
-    if OfflineUpdate.busy: LoadingLayer { }
+    LoadingLayer { }
 }
 
 export component OfflineSeasonPage inherits PartsPage {

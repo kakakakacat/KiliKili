@@ -531,6 +531,7 @@ fn entry_card(e: &LocalEntry, meta: String, more: bool) -> (CacheCard, Option<Co
         cover: Image::default(),
         checked: false,
         more,
+        ..CacheCard::default()
     };
     // 基线：条目目录里有 `cover.jpg` 就用本地封面。
     let local = e.entry_dir.join(rules::COVER_NAME);
@@ -606,7 +607,21 @@ fn page_card(completed: &[LocalEntry], page: &PageGroup) -> (CacheCard, Option<C
 fn task_card(t: &TaskView, checked: bool) -> (CacheCard, Option<CoverSrc>) {
     let (mut card, src) = entry_card(&t.entry, t.status.message().to_owned(), false);
     card.checked = checked;
+    apply_task_status(&mut card, t);
     (card, src)
+}
+
+fn apply_task_status(card: &mut CacheCard, task: &TaskView) {
+    use bili_domain::download_task::DownloadStatus as Status;
+    card.meta = task.status.message().into();
+    let (action, tone) = match task.status {
+        status if task.is_current && status.is_downloading() => ("暂停", 1),
+        Status::Pause => ("继续", 0),
+        status if status.is_failed() => ("重试", 2),
+        _ => ("开始", 0),
+    };
+    card.task_action = action.into();
+    card.task_tone = tone;
 }
 
 /// 封面：缓存命中立即贴，否则后台读，回来时按 `generation` 认领。
@@ -739,7 +754,7 @@ fn publish_head(head: Option<&TaskView>) {
         if s.head_cid == Some(t.cid) {
             // 同一条：只换状态字，封面留着。
             let mut old = ui.get_head();
-            old.meta = card.meta;
+            apply_task_status(&mut old, t);
             ui.set_head(old);
             return;
         }
@@ -777,7 +792,7 @@ fn publish_tasks(rebuild: bool) {
         } else {
             for (i, t) in s.tasks.iter().enumerate() {
                 if let Some(mut card) = s.task_cards.row_data(i) {
-                    card.meta = t.status.message().into();
+                    apply_task_status(&mut card, t);
                     card.checked = s.task_selected.contains(&t.cid);
                     s.task_cards.set_row_data(i, card);
                 }

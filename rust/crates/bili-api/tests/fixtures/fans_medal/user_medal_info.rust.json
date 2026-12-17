@@ -1,0 +1,27 @@
+{
+  "curr_show": {
+    "color_start": "#1A544B99",
+    "color_text": "#FFFFFF",
+    "id": 900001,
+    "level": 21,
+    "name": "示例牌",
+    "ruid": 800000101
+  },
+  "curr_weared": {
+    "color_start": "#1A544B99",
+    "color_text": "#FFFFFF",
+    "id": 900001,
+    "level": 21,
+    "name": "示例牌",
+    "ruid": 800000101
+  },
+  "has_medal": true,
+  "lookup": {
+    "color_start": "#5866C799",
+    "color_text": "#FFFFFF",
+    "id": 900002,
+    "level": 5,
+    "name": "样例",
+    "ruid": 800000102
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "has_fans_medal": true,
+    "curr_show": {
+      "name": "示例牌",
+      "level": 21,
+      "id": 900001,
+      "is_light": 1,
+      "ruid": 800000101,
+      "v2_medal_color_start": "#1A544B99",
+      "v2_medal_color_text": "#FFFFFF"
+    },
+    "curr_weared_v2": {
+      "name": "示例牌",
+      "level": 21,
+      "id": 900001,
+      "is_light": 1,
+      "ruid": 800000101,
+      "v2_medal_color_start": "#1A544B99",
+      "v2_medal_color_text": "#FFFFFF"
+    },
+    "lookup_v2": {
+      "name": "样例",
+      "level": 5,
+      "id": 900002,
+      "is_light": 0,
+      "ruid": 800000102,
+      "v2_medal_color_start": "#5866C799",
+      "v2_medal_color_text": "#FFFFFF"
+    },
+    "up_medal": {
+      "uid": 800000102,
+      "medal_name": "样例",
+      "medal_color": 6067854,
+      "level": 1
+    }
+  }
+}

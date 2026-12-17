@@ -74,6 +74,8 @@ pub mod keys {
     pub const MAX_CACHE_SIZE: &str = "maxCacheSize";
     pub const AUTO_UPDATE: &str = "autoUpdate";
     pub const CDN_SPEED_TEST: &str = "cdnSpeedTest";
+    /// 进直播间自动佩戴粉丝勋章（#1006）。
+    pub const AUTO_WEAR_MEDAL: &str = "autoWearMedal";
 }
 
 /// 设置存在基线本地存储的哪个箱里。导出 JSON 按箱分组（与基线

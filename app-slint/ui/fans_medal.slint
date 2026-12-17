@@ -1,0 +1,753 @@
+// 粉丝勋章（#1006）：管理页、删除须知、展示设置与直播间里的「我的粉丝勋章」选择框。
+// 对应上游 PiliPlus `6a1090102` 的 `FansMedalPage`、`MedalSettingMixin` 与
+// `LiveMedalMixin.showMedalDialog`。
+//
+// 取数、到底判定、佩戴状态、自动佩戴、开关约束都在 Rust（src/fans_medal.rs →
+// bili_api::fans_medal、bili_domain::fans_medal），这里只摆放、把点击交回去。
+//
+// 与上游的版式差别：上游是五列表格（勋章 / 主播昵称 / 累计 / 获得 / 操作），窄屏上
+// 每列都很挤；这里一行两层——上层勋章 + 主播昵称，下层「亲密度」「今日」两个数——
+// 操作按钮靠右，列宽随窗口宽度走，不写死列宽。
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+import { FeedPhase, FooterPhase } from "feed_grid.slint";
+import { TextButton } from "history_page.slint";
+import { UserGrid, TopBar } from "follow_page.slint";
+import { IconButton } from "popular_page.slint";
+import { FadeIn } from "pop_in.slint";
+import { MediaAnimation } from "media_image.slint";
+import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { Switch } from "std-widgets.slint";
+
+// 勋章列表的一行。
+export struct FansMedalRow {
+    medal-name: string,
+    medal-level: string,
+    medal-bg: color,
+    medal-fg: color,
+    anchor: string,
+    // 「1520/2万」「300/1500」：Rust 拼好。
+    intimacy: string,
+    today: string,
+    wearing: bool,
+    // 这一行的写请求在飞（按钮置灰）。
+    busy: bool,
+}
+
+export global FansMedal {
+    // 「粉丝勋章(n)」。
+    in property <string> title: "粉丝勋章";
+    // 全部行，只用来看有几行；摆出来的是槽位（#938，见 ui/virtual_list.slint）。
+    in property <[FansMedalRow]> items;
+    in property <[FansMedalRow]> slots;
+    in property <[SlotSpot]> spots;
+    in property <SlotExtent> slot-extent;
+    in property <FeedPhase> phase: FeedPhase.loading;
+    // 首屏请求在飞（含保留旧数据的刷新），下拉指示器据此收起。
+    in property <bool> refreshing;
+    in property <string> error;
+    in property <FooterPhase> footer;
+    in property <string> footer-error;
+    in property <int> scroll-token;
+    callback refresh();
+    callback load-more();
+    callback retry();
+    callback arrange(SlotView, bool) -> length;
+    // 点主播昵称进空间。
+    callback anchor(int);
+    callback wear(int);
+    callback take-off(int);
+    callback remove(int);
+
+    // 删除须知（上游 `_onDel`）：勾选「已知晓」才能确认。
+    in property <bool> del-shown;
+    in property <FansMedalRow> del-row;
+    in-out property <bool> del-checked;
+    callback del-accept();
+    callback del-cancel();
+
+    // 展示设置（上游 `showMedalSettingDialog`）。
+    in property <bool> setting-shown;
+    // 还在取当前设置。
+    in property <bool> setting-loading;
+    in property <bool> space-public;
+    in property <bool> wall-public;
+    // 有一个开关的写请求在飞。
+    in property <bool> setting-busy;
+    callback open-setting();
+    // 0「个人空间公开显示佩戴的粉丝勋章」、1「勋章墙公开显示所有的粉丝勋章」。
+    callback setting-toggle(int);
+    callback setting-close();
+
+    // 直播间「我的粉丝勋章」选择框（上游 `showMedalDialog`），与管理页同一份列表，
+    // 槽位另算（两处可见区不同）。
+    in property <bool> picker-shown;
+    in property <[FansMedalRow]> pick-slots;
+    in property <[SlotSpot]> pick-spots;
+    in property <SlotExtent> pick-extent;
+    callback pick-arrange(SlotView, bool) -> length;
+    // 点一行：佩戴中的取下，否则佩戴。
+    callback pick(int);
+    callback picker-close();
+    // 选择框底部的「展示设置」「勋章管理」。
+    callback picker-setting();
+    callback picker-manage();
+}
+
+// 一枚勋章：底色、名字、等级（上游 `MedalWidget`）。
+export component MedalBadge inherits Rectangle {
+    in property <string> name;
+    in property <string> level;
+    in property <color> bg;
+    in property <color> fg;
+    in property <length> font-size: Type.meta.size;
+    width: row.preferred-width + self.font-size;
+    height: self.font-size * 1.6;
+    border-radius: self.height / 4;
+    background: root.bg;
+    row := HorizontalLayout {
+        x: root.font-size / 2;
+        width: self.preferred-width;
+        Text {
+            text: root.name;
+            font-size: root.font-size;
+            color: root.fg;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: " " + root.level;
+            font-size: root.font-size;
+            font-weight: 700;
+            color: root.fg;
+            vertical-alignment: center;
+        }
+    }
+}
+
+
+// 行尾的小按钮（上游带色描边的「佩戴」「删除」「取消佩戴」）。
+component PillButton inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Design.accent;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: label.preferred-width + Type.meta.size * 1.5;
+    height: Type.meta.line + Type.meta.size * 0.75;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: root.tint.with-alpha(root.enabled ? 0.6 : 0.25);
+    background: touch.has-hover && root.enabled ? root.tint.with-alpha(0.08) : transparent;
+    label := Text {
+        text: root.text;
+        font-size: Type.meta.size;
+        color: root.tint.with-alpha(root.enabled ? 1 : 0.4);
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 管理页的一行。
+component MedalTile inherits Rectangle {
+    in property <FansMedalRow> item;
+    in property <bool> odd;
+    callback anchor();
+    callback wear();
+    callback take-off();
+    callback remove();
+    // 隔行浅底（上游 `index.isOdd` 的 surfaceContainer）。
+    background: odd ? Theme.surface-container-low : transparent;
+    HorizontalLayout {
+        padding-left: Design.content-gap;
+        padding-right: Design.content-gap;
+        spacing: Design.content-gap / 2;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Type.meta.size / 3;
+            HorizontalLayout {
+                alignment: start;
+                spacing: Type.meta.size / 2;
+                MedalBadge {
+                    y: (parent.height - self.height) / 2;
+                    name: item.medal-name;
+                    level: item.medal-level;
+                    bg: item.medal-bg;
+                    fg: item.medal-fg;
+                }
+
+                // 点昵称进主播空间（上游同）；点区只盖住字，不盖整行。
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-width: 0;
+                    anchor-text := Text {
+                        x: 0;
+                        width: min(self.preferred-width, parent.width);
+                        height: parent.height;
+                        text: item.anchor;
+                        font-size: Type.body.size;
+                        color: anchor-touch.has-hover ? Design.accent : Theme.on-surface;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    anchor-touch := TouchArea {
+                        x: 0;
+                        width: anchor-text.width;
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.anchor();
+                        }
+                    }
+                }
+            }
+
+            Text {
+                text: "亲密度 " + item.intimacy + "    今日 " + item.today;
+                font-size: Type.meta.size;
+                color: Theme.outline;
+                overflow: elide;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Type.meta.size / 2;
+            if item.wearing: PillButton {
+                y: (parent.height - self.height) / 2;
+                text: "取消佩戴";
+                tint: Theme.primary;
+                enabled: !item.busy;
+                clicked => {
+                    root.take-off();
+                }
+            }
+            if !item.wearing: PillButton {
+                y: (parent.height - self.height) / 2;
+                text: "佩戴";
+                enabled: !item.busy;
+                clicked => {
+                    root.wear();
+                }
+            }
+            if !item.wearing: PillButton {
+                y: (parent.height - self.height) / 2;
+                text: "删除";
+                tint: Theme.error;
+                enabled: !item.busy;
+                clicked => {
+                    root.remove();
+                }
+            }
+        }
+    }
+}
+
+// 粉丝勋章管理页（上游 `FansMedalPage`）。
+export component FansMedalPage inherits Rectangle {
+    callback back();
+    background: Theme.surface;
+
+    VerticalLayout {
+        TopBar {
+            title: FansMedal.title;
+            back => {
+                root.back();
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: @image-url("icons/settings.svg");
+                clicked => {
+                    FansMedal.open-setting();
+                }
+            }
+        }
+
+        grid := UserGrid {
+            active: root.visible;
+            available: true;
+            refreshing: FansMedal.refreshing;
+            refresh => {
+                FansMedal.refresh();
+            }
+            count: FansMedal.items.length;
+            phase: FansMedal.phase;
+            error: FansMedal.error;
+            footer: FansMedal.footer;
+            footer-error: FansMedal.footer-error;
+            scroll-token: FansMedal.scroll-token;
+            load-more => {
+                FansMedal.load-more();
+            }
+            retry => {
+                FansMedal.retry();
+            }
+            // 虚拟化（#938），一列，格高用 `UserGrid` 的行高。
+            SlotArea {
+                x: 0;
+                y: grid.cell-y(0);
+                width: grid.width;
+                lanes: 1;
+                fixed-size: grid.cell-h;
+                viewport: grid.viewport;
+                extent: FansMedal.slot-extent;
+                arrange(view, fresh) => {
+                    return FansMedal.arrange(view, fresh);
+                }
+                moved(distance) => {
+                    grid.shift(distance);
+                }
+                for item[i] in FansMedal.slots: MedalTile {
+                    property <SlotSpot> spot: FansMedal.spots[i];
+                    x: spot.cross;
+                    y: spot.main;
+                    width: spot.cross-size;
+                    height: grid.cell-h;
+                    visible: spot.index >= 0;
+                    item: item;
+                    odd: mod(spot.index, 2) == 1;
+                    anchor => {
+                        FansMedal.anchor(spot.index);
+                    }
+                    wear => {
+                        FansMedal.wear(spot.index);
+                    }
+                    take-off => {
+                        FansMedal.take-off(spot.index);
+                    }
+                    remove => {
+                        FansMedal.remove(spot.index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 玻璃对话框的外壳：遮罩 + 居中的卡片，进场淡入（`FadeIn`，#757；减少动态效果时
+// 直接到位）。各对话框把内容作为子元素放进来，摆在卡片里。
+component DialogShell inherits FadeIn {
+    in property <length> card-width: 380px;
+    in property <length> content-height;
+    callback dismiss();
+    background: Design.modal-scrim;
+    TouchArea {
+        clicked => {
+            root.dismiss();
+        }
+    }
+
+    Rectangle {
+        width: min(root.width - Design.content-gap * 3, root.card-width);
+        height: min(root.height - Design.content-gap * 3, root.content-height);
+        border-radius: Design.glass-radius;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Design.glass-shadow;
+        clip: true;
+        TouchArea { }
+        @children
+    }
+}
+
+// 删除须知（上游 `_onDel`）。
+export component FansMedalDelLayer inherits Rectangle {
+    DialogShell {
+    width: root.width;
+    height: root.height;
+    card-width: 400px;
+    content-height: box.preferred-height;
+    dismiss => {
+        FansMedal.del-cancel();
+    }
+    box := VerticalLayout {
+        padding: Design.content-gap * 1.5;
+        padding-bottom: Design.content-gap;
+        spacing: Design.content-gap;
+        Text {
+            text: "删除粉丝勋章须知";
+            font-size: Type.group.size;
+            font-weight: Type.group.weight;
+            color: Theme.on-surface;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            spacing: Type.meta.size / 2;
+            Text {
+                text: "粉丝勋章：";
+                font-size: Type.meta.size;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+
+            MedalBadge {
+                y: (parent.height - self.height) / 2;
+                name: FansMedal.del-row.medal-name;
+                level: FansMedal.del-row.medal-level;
+                bg: FansMedal.del-row.medal-bg;
+                fg: FansMedal.del-row.medal-fg;
+            }
+
+            Text {
+                text: "  主播：";
+                font-size: Type.meta.size;
+                color: Theme.on-surface-variant;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: FansMedal.del-row.anchor;
+                font-size: Type.body.size;
+                font-weight: 700;
+                color: Theme.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0;
+            }
+        }
+
+        Text {
+            text: "确认删除后，该粉丝勋章将从「我的勋章」中删除，该粉丝勋章的所有升级进度将会清零，同时将失去该粉丝勋章目前相关的所有权益，包括特权礼物、榜单排行等，删除后不可恢复。请勾选须知，阅读10秒，谨慎操作。";
+            font-size: Type.meta.size;
+            color: Theme.on-surface-variant;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: check-row.preferred-width + Type.meta.size;
+                height: Type.body.line + Type.meta.size;
+                border-radius: self.height / 2;
+                background: check-touch.has-hover ? Design.hover : transparent;
+                check-row := HorizontalLayout {
+                    x: Type.meta.size / 2;
+                    spacing: Type.meta.size / 3;
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: Type.body.size * 1.4;
+                        height: self.width;
+                        source: FansMedal.del-checked ? @image-url("icons/check.svg") : @image-url("icons/circle_medium.svg");
+                        colorize: FansMedal.del-checked ? Theme.primary : Theme.outline;
+                    }
+
+                    Text {
+                        text: "已知晓";
+                        font-size: Type.body.size;
+                        color: FansMedal.del-checked ? Theme.primary : Theme.outline;
+                        vertical-alignment: center;
+                    }
+                }
+
+                check-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        FansMedal.del-checked = !FansMedal.del-checked;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Type.meta.size / 3;
+            TextButton {
+                text: "取消";
+                tint: Theme.outline;
+                clicked => {
+                    FansMedal.del-cancel();
+                }
+            }
+
+            TextButton {
+                text: "确认删除";
+                tint: FansMedal.del-checked ? Theme.error : Theme.outline.with-alpha(0.5);
+                clicked => {
+                    if FansMedal.del-checked {
+                        FansMedal.del-accept();
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+// 展示设置的一行开关：开关只显示，点整行（同空间设置页，免得 Switch 自己翻转后
+// 断开与属性的绑定）。
+component SettingSwitch inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback toggled();
+    height: max(Type.body.line * 2.5, lines.preferred-height + Type.meta.size * 1.5);
+    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: Design.content-gap * 1.5;
+        padding-right: Design.content-gap * 1.5;
+        spacing: Design.content-gap;
+        lines := VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Type.body.size;
+                color: Theme.on-surface;
+                wrap: word-wrap;
+            }
+
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: Type.meta.size;
+                color: Theme.outline;
+                wrap: word-wrap;
+            }
+        }
+
+        Switch {
+            checked: root.on;
+            enabled: root.enabled;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled();
+        }
+    }
+}
+
+// 展示设置（上游 `MedalSettingMixin.showMedalSettingDialog`）。
+export component FansMedalSettingLayer inherits Rectangle {
+    DialogShell {
+    width: root.width;
+    height: root.height;
+    card-width: 400px;
+    content-height: box.preferred-height;
+    dismiss => {
+        FansMedal.setting-close();
+    }
+    box := VerticalLayout {
+        padding-top: Design.content-gap * 1.5;
+        padding-bottom: Design.content-gap;
+        spacing: Design.content-gap / 2;
+        HorizontalLayout {
+            padding-left: Design.content-gap * 1.5;
+            Text {
+                text: "展示设置";
+                font-size: Type.group.size;
+                font-weight: Type.group.weight;
+                color: Theme.on-surface;
+            }
+        }
+
+        if FansMedal.setting-loading: Text {
+            height: Type.body.line * 3;
+            text: "加载中…";
+            font-size: Type.body.size;
+            color: Theme.outline;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if !FansMedal.setting-loading: SettingSwitch {
+            title: "个人空间公开显示佩戴的粉丝勋章";
+            on: FansMedal.space-public;
+            enabled: !FansMedal.setting-busy;
+            toggled => {
+                FansMedal.setting-toggle(0);
+            }
+        }
+        if !FansMedal.setting-loading: SettingSwitch {
+            title: "勋章墙公开显示所有的粉丝勋章";
+            subtitle: "关闭后，勋章墙仅显示佩戴中的勋章";
+            on: FansMedal.wall-public;
+            enabled: !FansMedal.setting-busy;
+            toggled => {
+                FansMedal.setting-toggle(1);
+            }
+        }
+    }
+    }
+}
+
+// 选择框的一行（上游 ListTile：单选圈、勋章、主播昵称）。
+component PickTile inherits Rectangle {
+    in property <FansMedalRow> item;
+    callback clicked();
+    background: touch.has-hover && !item.busy ? Theme.hover-fill : transparent;
+    HorizontalLayout {
+        padding-left: Design.content-gap * 1.5;
+        padding-right: Design.content-gap * 1.5;
+        spacing: Design.content-gap * 0.75;
+        // 单选圈：佩戴中为实心。
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: Type.body.size * 1.25;
+            height: self.width;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: item.wearing ? Theme.primary : Theme.outline;
+            Rectangle {
+                width: parent.width / 2;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.primary;
+                opacity: item.wearing ? 1 : 0;
+                animate opacity {
+                    duration: Motion.press;
+                    easing: Motion.enter-ease;
+                }
+            }
+        }
+
+        MedalBadge {
+            y: (parent.height - self.height) / 2;
+            name: item.medal-name;
+            level: item.medal-level;
+            bg: item.medal-bg;
+            fg: item.medal-fg;
+        }
+
+        Text {
+            text: item.anchor;
+            font-size: Type.body.size;
+            color: Theme.on-surface;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: !item.busy;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// 直播间「我的粉丝勋章」（上游 `showMedalDialog`：宽 380、最高 420，列表 + 底部两个
+// 文字按钮）。叠在所有页面上面（app.slint）。
+export component FansMedalPickerLayer inherits Rectangle {
+    property <length> row-h: Type.body.line * 2;
+    property <length> head-h: Design.content-gap * 1.5 + Type.group.line + Design.content-gap / 2;
+    property <length> foot-h: Type.body.line + Design.content-gap * 1.5;
+    DialogShell {
+        width: root.width;
+        height: root.height;
+        content-height: min(420px, root.head-h + max(root.row-h * 2, FansMedal.items.length * root.row-h) + root.foot-h);
+        dismiss => {
+            FansMedal.picker-close();
+        }
+
+        Text {
+            x: Design.content-gap * 1.5;
+            y: Design.content-gap * 1.5;
+            text: "我的粉丝勋章";
+            font-size: Type.group.size;
+            font-weight: Type.group.weight;
+            color: Theme.on-surface;
+        }
+
+        if FansMedal.phase != FeedPhase.ready: Text {
+            x: Design.content-gap;
+            y: root.head-h;
+            width: parent.width - Design.content-gap * 2;
+            height: parent.height - root.head-h - root.foot-h;
+            text: FansMedal.phase == FeedPhase.error ? FansMedal.error : "加载中…";
+            font-size: Type.body.size;
+            color: Theme.outline;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        list := Flickable {
+            visible: FansMedal.phase == FeedPhase.ready;
+            x: 0;
+            y: root.head-h;
+            width: parent.width;
+            height: parent.height - root.head-h - root.foot-h;
+            content-height: max(self.height, FansMedal.items.length * root.row-h);
+            // 快到底时取下一页（上游在最后一行露面时 `onLoadMore`）。Rust 侧在途 /
+            // 到底时什么也不做，滚动中反复调无妨。
+            changed content-y => {
+                if -self.content-y + self.height + root.row-h * 2 >= self.content-height {
+                    FansMedal.load-more();
+                }
+            }
+            SlotArea {
+                x: 0;
+                y: 0;
+                width: list.width;
+                lanes: 1;
+                fixed-size: root.row-h;
+                viewport: MediaAnimation.clip-area(list.visible, list.absolute-position.x, list.absolute-position.y, list.width, list.height);
+                extent: FansMedal.pick-extent;
+                arrange(view, fresh) => {
+                    return FansMedal.pick-arrange(view, fresh);
+                }
+                moved(distance) => {
+                    list.content-y -= distance;
+                }
+                for item[i] in FansMedal.pick-slots: PickTile {
+                    property <SlotSpot> spot: FansMedal.pick-spots[i];
+                    x: spot.cross;
+                    y: spot.main;
+                    width: spot.cross-size;
+                    height: root.row-h;
+                    visible: spot.index >= 0;
+                    item: item;
+                    clicked => {
+                        FansMedal.pick(spot.index);
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            x: 0;
+            y: parent.height - root.foot-h;
+            height: root.foot-h;
+            width: parent.width;
+            padding-left: Design.content-gap;
+            padding-right: Design.content-gap;
+            TextButton {
+                y: (parent.height - self.height) / 2;
+                text: "展示设置";
+                clicked => {
+                    FansMedal.picker-setting();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            TextButton {
+                y: (parent.height - self.height) / 2;
+                text: "勋章管理";
+                clicked => {
+                    FansMedal.picker-manage();
+                }
+            }
+        }
+    }
+}

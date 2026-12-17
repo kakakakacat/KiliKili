@@ -1120,7 +1120,7 @@ pub fn parse_room_play_info(body: &str) -> Result<LiveRoomPlayInfo, DomainError>
 
 /// 勋章 DTO。贡献榜在 `uinfo.medal`，勋章墙在 `uinfo_medal`，字段相同。
 #[derive(Deserialize)]
-struct MedalDto {
+pub(crate) struct MedalDto {
     name: Option<String>,
     level: Option<i64>,
     id: Option<i64>,
@@ -1130,7 +1130,7 @@ struct MedalDto {
 }
 
 impl MedalDto {
-    fn into_domain(self) -> LiveMedal {
+    pub(crate) fn into_domain(self) -> LiveMedal {
         LiveMedal {
             name: self.name,
             level: self.level,
@@ -1440,7 +1440,7 @@ pub fn parse_medal_name(body: &str) -> Result<Option<String>, DomainError> {
 
 // ------------------------------------------------------------------ 取数
 
-async fn send<T: HttpTransport>(
+pub(crate) async fn send<T: HttpTransport>(
     transport: &T,
     ctx: &RequestContext,
     prepared: &PreparedRequest,

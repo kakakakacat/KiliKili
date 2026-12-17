@@ -213,6 +213,8 @@ pub(super) fn open(from_emote: bool) {
     g.set_emote_open(from_emote);
     g.set_open(true);
     refresh_draft_ui();
+    // 上游 `onSendDanmaku` 每次打开面板都 `getUserMedal()`：别处换过佩戴也能对上。
+    super::medal::refresh(None);
     if from_emote {
         ensure_emotes();
     }

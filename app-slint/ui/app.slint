@@ -91,6 +91,8 @@ import { ProfileEditPage, SpaceSettingPage, ProfileEdit, SpaceSetting } from "pr
 export { ProfileEdit, SpaceSetting, PrivacyRow } from "profile_edit.slint";
 import { UpowerRankPage, GuardPage, MedalWallLayer, SpaceUpower, SpaceGuard, SpaceMedalWall } from "space_rank.slint";
 export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWallRow } from "space_rank.slint";
+import { FansMedalPage, FansMedalDelLayer, FansMedalSettingLayer, FansMedalPickerLayer, FansMedal } from "fans_medal.slint";
+export { FansMedal, FansMedalRow } from "fans_medal.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 import { FollowTypePage, FollowType } from "follow_type.slint";
 import { DynPage, DynFeed } from "dyn_page.slint";
@@ -939,6 +941,8 @@ export component AppWindow inherits Window {
             PgcIndex.refresh(PgcIndex.current);
         } else if page == 116 {
             PgcReview.refresh();
+        } else if page == 132 {
+            FansMedal.refresh();
         } else if page == 45 {
             SpaceDyn.refresh(1);
         } else if page == 50 {
@@ -1528,6 +1532,14 @@ export component AppWindow inherits Window {
                 }
             }
 
+            // 粉丝勋章管理（#1006）：自己空间页右上菜单、直播间勋章选择框的「勋章管理」进来。
+            FansMedalPage {
+                visible: page == 132;
+                back => {
+                    root.back();
+                }
+            }
+
             // 我的评论（#432）。
             MyReplyPage {
                 visible: page == 28;
@@ -2035,6 +2047,21 @@ export component AppWindow inherits Window {
 
         // 空间页头部勋章点开的粉丝勋章墙（src/medal_wall.rs，#467）。
         if SpaceMedalWall.shown: MedalWallLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 粉丝勋章（src/fans_medal.rs，#1006）：直播间的勋章选择框、删除须知、展示
+        // 设置。展示设置可以从选择框里打开，所以叠在它上面。
+        if FansMedal.picker-shown: FansMedalPickerLayer {
+            width: 100%;
+            height: 100%;
+        }
+        if FansMedal.del-shown: FansMedalDelLayer {
+            width: 100%;
+            height: 100%;
+        }
+        if FansMedal.setting-shown: FansMedalSettingLayer {
             width: 100%;
             height: 100%;
         }

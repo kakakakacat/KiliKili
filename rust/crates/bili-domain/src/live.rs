@@ -251,7 +251,7 @@ pub struct LiveRoomPlayInfo {
 /// issue #62）。
 ///
 /// 字段名去掉了协议里的 `v2_` 前缀：那是上游的字段版本号，不是语义。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct LiveMedal {
     pub name: Option<String>,
     pub level: Option<i64>,

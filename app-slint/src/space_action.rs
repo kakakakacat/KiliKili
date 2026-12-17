@@ -19,8 +19,8 @@
 //!   「本地屏蔽 / 取消 / 确认」。拉黑 / 解除失败时同基线不提示（只打日志）。
 //! - **菜单**：分享在桌面是复制链接（基线 `ShareUtils.shareText` 桌面同）；
 //!   「添加至桌面」是 Android 平台胶水，随 #448；网页投稿见 [`crate::space_web`]；空间设置
-//!   见 [`crate::profile_edit`]（#469）。登录设备与三种日志（#412）
-//!   从顶栏头像的右键菜单挪到这里（与基线一致）。
+//!   见 [`crate::profile_edit`]（#469）；粉丝勋章见 [`crate::fans_medal`]（#1006）。
+//!   登录设备与三种日志（#412）从顶栏头像的右键菜单挪到这里（与基线一致）。
 //! - **举报**：「网页举报」与抽奖链接基线是应用内网页，这里用系统浏览器打开。
 //! - **预约**：基线不判登录，未登录时由服务端回错误，照搬。
 //!
@@ -446,6 +446,7 @@ fn menu_row(item: SpaceMenuItem, owner: bool, relation: i64) -> SpaceMenuRow {
         SpaceMenuItem::SpaceSetting => "空间设置",
         SpaceMenuItem::FollowTime => "关注时间",
         SpaceMenuItem::Report => "举报",
+        SpaceMenuItem::FansMedal => "粉丝勋章",
     };
     let report = item == SpaceMenuItem::Report;
     SpaceMenuRow {
@@ -522,6 +523,7 @@ fn menu_choose(i: i32) {
         SpaceMenuItem::SpaceSetting => crate::profile_edit::open_privacy(),
         SpaceMenuItem::FollowTime => follow_time(mid, snap.name.unwrap_or_default()),
         SpaceMenuItem::Report => open_report(mid, snap.name.unwrap_or_default()),
+        SpaceMenuItem::FansMedal => crate::fans_medal::open(),
     }
 }
 

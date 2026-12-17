@@ -27,14 +27,14 @@ fn main() {
             .to_command()
             .arg("-print-resource-dir")
             .output()
-            .expect("无法查询 macOS Clang 运行库目录");
+            .unwrap_or_else(|err| panic!("无法查询 macOS Clang 运行库目录：{err}"));
         assert!(
             resource_dir.status.success(),
             "查询 macOS Clang 运行库目录失败：{}",
             String::from_utf8_lossy(&resource_dir.stderr)
         );
-        let resource_dir =
-            std::str::from_utf8(&resource_dir.stdout).expect("Clang 运行库目录不是有效 UTF-8");
+        let resource_dir = std::str::from_utf8(&resource_dir.stdout)
+            .unwrap_or_else(|err| panic!("Clang 运行库目录不是有效 UTF-8：{err}"));
         let runtime = std::path::Path::new(resource_dir.trim()).join("lib/darwin");
         assert!(
             runtime.join("libclang_rt.osx.a").is_file(),

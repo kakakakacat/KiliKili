@@ -16,6 +16,7 @@
 //! `rust/crates/`）；这里只按「起点 − (时钟 − 出现时刻) × 速度」平移，这条公式
 //! 原来写在 `danmaku.slint` 里，属于宿主的画法，所以留在 `app-slint`。
 
+pub mod mask;
 pub mod raster;
 
 use std::collections::HashMap;
@@ -101,6 +102,7 @@ impl Clock {
 /// 画一帧要的全部输入（宿主每帧给一份；`items` 是共享的，克隆不复制条目）。
 #[derive(Debug, Clone)]
 pub struct Scene {
+    pub mask: Option<Arc<mask::Source>>,
     pub items: Arc<Vec<Item>>,
     pub style: Style,
     /// 画的这一刻的视频进度（毫秒）。
@@ -116,6 +118,7 @@ pub struct Scene {
 /// 按自己的时刻算出 [`Scene`]——时钟外推在渲染线程上做，不靠 UI 线程推。
 #[derive(Debug, Clone)]
 pub struct Feed {
+    pub mask: Option<Arc<mask::Source>>,
     pub items: Arc<Vec<Item>>,
     pub style: Style,
     pub clock: Clock,
@@ -130,6 +133,7 @@ impl Feed {
     #[must_use]
     pub fn scene(&self, now: Instant) -> Scene {
         Scene {
+            mask: self.mask.clone(),
             items: Arc::clone(&self.items),
             style: self.style,
             now_ms: self.clock.at(now),
@@ -515,6 +519,7 @@ mod tests {
     #[test]
     fn only_a_running_clock_with_live_items_animates() {
         let mut scene = Scene {
+            mask: None,
             items: Arc::new(vec![item(100.0, 0.1, 0, 1000)]),
             style: Style::default(),
             now_ms: 500.0,

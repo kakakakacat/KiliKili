@@ -1,0 +1,11 @@
+{
+  "issue": 971,
+  "scope": "弹幕设置增加一行开关；播放器只增加轮廓遮罩，不改变布局",
+  "direction": "inherited: design/ui/DESIGN.md",
+  "components": [{"type": "inherited", "source": "settings_page.slint / Kind::Switch", "title": "智能防挡弹幕", "subtitle": "有服务端人像数据时遮蔽人物区域，立即生效"}],
+  "layout": {"type": "inherited", "placement": "弹幕行高之后", "viewports": ["手机竖屏", "手机横屏", "桌面"], "themes": ["浅色", "深色"], "spacing": "沿用设置行、主题和触摸尺寸"},
+  "assets": [],
+  "motion": {"type": "inherited", "trigger": "切换开关", "from_to": "复用现有开关启用/禁用状态", "duration_easing": "现有组件与共享 motion token", "interruption": "以最后一次开关状态为准，旧请求取消", "reduced_motion": "继承组件", "mask": "媒体时间上的逐帧 alpha，无额外轮廓过渡以避免时间错位"},
+  "limitations": ["片源旋转或比例不匹配时普通弹幕", "裁剪坐标变换未实现", "五端实机合成待验证"],
+  "verification": "结果以 PR 记录为准；没有确定性参考图，不声称像素级比对通过"
+}

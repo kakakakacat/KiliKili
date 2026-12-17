@@ -1,12 +1,12 @@
 //! 弹幕设置（#620，对应基线 `v0.1.0:lib/pages/setting/models/dm_settings.dart`）。
 //!
 //! 项的有无、顺序、默认值照基线：弹幕开关、启用点击弹幕（只在手机上有）、弹幕
-//! 行高、显示会员彩色弹幕、合并弹幕。末尾多一行「弹幕屏蔽」进弹幕屏蔽页
+//! 行高、显示会员彩色弹幕、合并弹幕；#971 增加服务端人像遮罩开关。末尾多一行「弹幕屏蔽」进弹幕屏蔽页
 //! （[`super::dm_block`]）：基线只能从视频页的菜单进，Slint 的视频页还没有那个
 //! 菜单，这里补一个入口（#620 范围写明的）。
 //!
 //! 改了之后在哪生效：都在开下一个视频 / 进直播间时读（[`crate::danmaku`]），同
-//! 基线（播放器控制器建出来时读一次）。「启用点击弹幕」与「显示会员彩色弹幕」
+//! 基线（播放器控制器建出来时读一次）；人像遮罩开关立即生效。「启用点击弹幕」与「显示会员彩色弹幕」
 //! 只存设置：Slint 的弹幕层还没有点击菜单与渐变彩色弹幕。
 
 use bili_domain::settings::{SettingValue, control};
@@ -47,6 +47,9 @@ pub fn items() -> Vec<Item> {
         )
         .subtitle("默认1.6")
         .trailing(|s| control::decimal_text(s.double("danmakuLineHeight"))),
+        Item::new("智能防挡弹幕", switch("portraitDanmakuMask"))
+            .subtitle("有服务端人像数据时遮蔽人物区域，立即生效")
+            .on_change(crate::danmaku::refresh_mask),
         Item::new("显示会员彩色弹幕", switch("showVipDanmaku")),
         Item::new("合并弹幕", switch("mergeDanmaku")).subtitle("合并一段时间内获取到的相同弹幕"),
         Item::new(
@@ -71,7 +74,13 @@ mod tests {
         if MOBILE {
             want.push("启用点击弹幕");
         }
-        want.extend(["弹幕行高", "显示会员彩色弹幕", "合并弹幕", "弹幕屏蔽"]);
+        want.extend([
+            "弹幕行高",
+            "智能防挡弹幕",
+            "显示会员彩色弹幕",
+            "合并弹幕",
+            "弹幕屏蔽",
+        ]);
         assert_eq!(titles, want);
     }
 

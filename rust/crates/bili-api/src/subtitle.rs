@@ -28,6 +28,7 @@ pub(crate) const SUBTITLE_HEADERS: [(&str, &str); 3] = [
 /// 同一次播放信息请求还带上次观看的分 P，避免为续播提示重复发请求。
 #[derive(Debug)]
 pub struct OnlineTracks {
+    pub mask_url: Option<String>,
     pub tracks: Vec<LocalSubtitle>,
     pub last_play_cid: Option<i64>,
 }
@@ -67,6 +68,7 @@ pub async fn fetch_tracks<T: HttpTransport>(
     let result = |tracks| OnlineTracks {
         tracks,
         last_play_cid: play.last_play_cid,
+        mask_url: play.mask_url.clone(),
     };
     let list = play.subtitles.unwrap_or_default();
     if !list.is_empty() {

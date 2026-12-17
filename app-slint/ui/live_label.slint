@@ -22,6 +22,9 @@ export global LiveLabelMetrics {
 export component LiveLabel inherits Rectangle {
     in property <string> name;
     in property <image> icon;
+    // 常用标签先固定外宽，官方地址只在目录到达后补齐也不重排。
+    // 未显示图标时不摆空白图标槽，额外空间留在文字之后。
+    in property <bool> stable-icon-width;
     in property <int> indicator;
     in property <bool> selected;
     in property <bool> navigation;
@@ -36,7 +39,7 @@ export component LiveLabel inherits Rectangle {
     property <bool> has-icon: root.icon.width > 0 && root.icon.height > 0;
     property <length> mark-size: Type.meta.line;
     out property <length> natural-width: root.pad * 2 + label.preferred-width
-        + (root.has-icon ? root.glyph + root.gap : 0px)
+        + (root.has-icon || root.stable-icon-width ? root.glyph + root.gap : 0px)
         + (root.indicator != 0 ? root.mark-size + root.gap : 0px);
 
     border-radius: root.capsule ? self.height / 2 : Design.cover-radius;

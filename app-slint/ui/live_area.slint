@@ -57,6 +57,7 @@ component FavLabel inherits LiveLabel {
     in property <LiveTagItem> item;
     name: root.item.name;
     icon: root.item.icon;
+    stable-icon-width: true;
     indicator: LiveTags.editing ? 3 : 0;
     capsule: true;
     height: LiveLabelMetrics.row-height;

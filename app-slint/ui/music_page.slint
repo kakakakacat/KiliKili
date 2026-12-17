@@ -15,12 +15,12 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 import { ScrollView } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { MediaAnimation } from "media_image.slint";
+import { Design, Type } from "design.slint";
+import { MineToolHeader, MineToolsStyle } from "mine_tools_chrome.slint";
 import { Theme } from "theme.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { VideoCard } from "cover_card.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState } from "fav_page.slint";
-import { IconButton } from "popular_page.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 
@@ -132,24 +132,32 @@ component Rank inherits Rectangle {
     in property <string> name;
     in property <bool> tappable;
     callback clicked();
-    border-radius: 6px;
-    background: tappable && touch.has-hover ? Theme.hover-fill : transparent;
+    min-height: MineToolsStyle.target;
+    border-radius: Design.cover-radius;
+    background: tappable && touch.has-hover ? Design.soft-accent : Design.pressed;
+    accessible-role: groupbox;
+    accessible-label: root.name + " " + root.value;
+    accessible-action-default => { if root.tappable { root.clicked(); } }
     HorizontalLayout {
+        alignment: center;
         padding: 4px;
         spacing: 2px;
         VerticalLayout {
             alignment: center;
             Text {
                 text: root.value;
-                font-size: 14px;
-                color: Theme.on-surface;
+                font-size: Type.section.size;
+                color: Theme.primary;
+                font-weight: 700;
+                overflow: elide;
                 horizontal-alignment: center;
             }
 
             Text {
                 text: root.name;
-                font-size: 12px;
-                color: Theme.outline;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                overflow: elide;
                 horizontal-alignment: center;
             }
         }
@@ -174,8 +182,11 @@ component Rank inherits Rectangle {
 
 // 信息卡（基线 `_buildCard`）。
 component InfoCard inherits Rectangle {
-    border-radius: 12px;
-    background: Theme.surface-container-low;
+    in property <length> available;
+    border-radius: Design.media-radius;
+    border-width: 1px;
+    border-color: Design.border-subtle;
+    background: Design.glass-surface;
     VerticalLayout {
         padding: 16px;
         spacing: 10px;
@@ -183,9 +194,9 @@ component InfoCard inherits Rectangle {
             spacing: 10px;
             alignment: start;
             Rectangle {
-                width: 80px;
-                height: 80px;
-                border-radius: 6px;
+                width: clamp(root.available * 0.21, 64px, 150px);
+                height: self.width;
+                border-radius: Design.cover-radius;
                 clip: true;
                 background: Theme.surface-container-highest;
                 Image {
@@ -202,9 +213,10 @@ component InfoCard inherits Rectangle {
                 horizontal-stretch: 1;
                 Text {
                     text: MusicFeed.title;
-                    font-size: 16px;
-                    color: Theme.on-surface;
-                    overflow: elide;
+                    font-size: Type.detail-title(Design.compact(root.available)).size;
+                    color: Design.text-primary;
+                    font-weight: 700;
+                    wrap: word-wrap;
                     TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
@@ -226,7 +238,7 @@ component InfoCard inherits Rectangle {
                         }
                         Text {
                             text: a.label;
-                            font-size: 12px;
+                            font-size: Type.body.size;
                             color: Theme.on-surface;
                             TouchArea {
                                 mouse-cursor: pointer;
@@ -298,26 +310,31 @@ component InfoCard inherits Rectangle {
             background: Theme.outline-variant;
         }
 
+        Text {
+            text: "热歌榜排名";
+            font-size: Type.section.size;
+            font-weight: 700;
+            color: Design.text-primary;
+        }
         HorizontalLayout {
-            alignment: space-between;
-            Text {
-                text: "热歌榜排名";
-                font-size: 14px;
-                color: Theme.on-surface;
-                vertical-alignment: center;
-            }
-
+            spacing: Design.content-gap * 0.375;
             Rank {
+                horizontal-stretch: 1;
+                min-width: 0px;
                 value: MusicFeed.heat;
                 name: "热度";
             }
 
             Rank {
+                horizontal-stretch: 1;
+                min-width: 0px;
                 value: MusicFeed.listen;
                 name: "总播放量";
             }
 
             Rank {
+                horizontal-stretch: 1;
+                min-width: 0px;
                 value: MusicFeed.relation;
                 name: "使用稿件量";
                 tappable: true;
@@ -332,10 +349,10 @@ component InfoCard inherits Rectangle {
 // 热度曲线（基线 `_buildChart`：fl_chart 折线 + 渐变填充，左侧刻度、底部日期）。
 component HeatChart inherits VerticalLayout {
     // 左侧刻度栏宽（基线 `reservedSize: 55`）、右边留白（基线 `right: 22`）。
-    property <length> axis-w: 55px;
+    property <length> axis-w: clamp(root.width * 0.10, 35px, 55px);
     property <length> right-pad: 22px;
-    padding-top: 8px;
-    spacing: 8px;
+    padding: Design.content-gap * 0.75;
+    spacing: Design.content-gap * 0.5;
     Text {
         text: MusicFeed.chart-heading;
         font-size: 16px;
@@ -345,7 +362,7 @@ component HeatChart inherits VerticalLayout {
 
     plot-row := Rectangle {
         // 基线高度是宽度的一半。
-        height: self.width * 0.5;
+        height: clamp(self.width * 0.34, 115px, 220px);
         property <length> plot-w: self.width - root.axis-w - root.right-pad;
         property <length> plot-h: self.height - 24px;
         // 纵轴三个刻度：上、中、下。
@@ -365,14 +382,14 @@ component HeatChart inherits VerticalLayout {
             width: plot-row.plot-w;
             height: plot-row.plot-h;
             border-width: 1px;
-            border-color: Theme.on-surface;
+            border-color: Design.border-subtle;
             Path {
                 width: parent.width;
                 height: parent.height;
                 viewbox-width: 1000;
                 viewbox-height: 1000;
                 commands: MusicFeed.chart-area;
-                fill: @linear-gradient(180deg, Theme.primary.with-alpha(0.5) 0%, Theme.on-primary.with-alpha(0.5) 100%);
+                fill: @linear-gradient(180deg, Theme.primary.with-alpha(0.22) 0%, Theme.primary.with-alpha(0.03) 100%);
             }
 
             Path {
@@ -382,14 +399,15 @@ component HeatChart inherits VerticalLayout {
                 viewbox-height: 1000;
                 commands: MusicFeed.chart-line;
                 stroke: Theme.primary;
-                stroke-width: 1px;
+                stroke-width: 2px;
             }
         }
 
         // 底部日期（基线斜 45° 每天一个；Slint 的字不能转，挑几个横着写）。
         for t in MusicFeed.chart-x: Text {
-            x: root.axis-w + t.at * plot-row.plot-w - self.width / 2;
+            x: clamp(root.axis-w + t.at * plot-row.plot-w - self.width / 2, 0px, max(0px, plot-row.width - self.width));
             y: frame.y + frame.height + 4px;
+            visible: plot-row.width >= 240px || t.at == 0 || t.at == 1;
             text: t.text;
             font-size: 11px;
             color: Theme.outline;
@@ -403,7 +421,11 @@ component BarButton inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     callback clicked();
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : root.active ? Design.soft-accent : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    border-radius: Design.cover-radius;
     HorizontalLayout {
         alignment: center;
         spacing: 6px;
@@ -440,9 +462,9 @@ export component MusicDetailPage inherits Rectangle {
             ReplyFeed.host = "music";
         }
     }
-    background: Theme.surface;
+    background: Design.canvas;
     // 基线 `Grid.smallCardWidth * 2` 左右的单栏。
-    property <length> col-w: min(root.width, 640px);
+    property <length> col-w: MineToolsStyle.column(root.width, MineToolsStyle.reading-width);
 
     changed scroll-token => {
         list.content-y = 0;
@@ -465,8 +487,9 @@ export component MusicDetailPage inherits Rectangle {
 
     VerticalLayout {
         // 信息卡滚出去（基线 offset 45）才在标题栏显示标题。
-        TopBar {
-            title: MusicFeed.phase == FeedPhase.ready && -list.content-y > 45px ? MusicFeed.title : "";
+        MineToolHeader {
+            max-content-width: MineToolsStyle.reading-width;
+            title: MusicFeed.phase == FeedPhase.ready && -list.content-y > 45px ? MusicFeed.title : "音乐详情";
             back => {
                 root.back();
             }
@@ -503,10 +526,17 @@ export component MusicDetailPage inherits Rectangle {
                         x: (body.width - root.col-w) / 2;
                         width: root.col-w;
                         alignment: start;
-                        padding: 8px;
-                        spacing: 8px;
-                        InfoCard { }
-                        if MusicFeed.has-chart: HeatChart { }
+                        padding-top: Design.content-gap * 0.5;
+                        spacing: Design.content-gap * 0.75;
+                        InfoCard { available: root.col-w; }
+                        if MusicFeed.has-chart: Rectangle {
+                            height: graph.preferred-height;
+                            border-radius: Design.media-radius;
+                            border-width: 1px;
+                            border-color: Design.border-subtle;
+                            background: Design.glass-surface;
+                            graph := HeatChart { }
+                        }
                         ReplyList { host: "music"; media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); moved(distance) => { list.content-y -= distance; } }
                         Rectangle {
                             height: 64px;
@@ -528,7 +558,7 @@ export component MusicDetailPage inherits Rectangle {
                 y: body.height - self.height;
                 width: body.width;
                 height: 48px;
-                background: Theme.surface;
+                background: Design.canvas;
                 Rectangle {
                     y: 0;
                     height: 1px;
@@ -548,7 +578,7 @@ export component MusicDetailPage inherits Rectangle {
                     BarButton {
                         horizontal-stretch: 1;
                         icon: @image-url("icons/thumb_up.svg");
-                        text: MusicFeed.wish-count;
+                        text: "想听" + (MusicFeed.wish-count == "" ? "" : " " + MusicFeed.wish-count);
                         active: MusicFeed.wished;
                         clicked => {
                             MusicFeed.wish();
@@ -570,44 +600,42 @@ export component MusicDetailPage inherits Rectangle {
 // 使用该 BGM 的视频（基线 `MusicRecommendPage`）。
 export component MusicVideosPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
-        // 基线 SliverAppBar 只有固定标题栏，不带展开区。滚动由下方网格处理。
-        HorizontalLayout {
-            height: 56px;
-            padding-left: 6px;
-            padding-right: 8px;
-            spacing: 12px;
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                icon: @image-url("icons/back.svg");
-                clicked => {
-                    root.back();
+        MineToolHeader {
+            title: "使用该 BGM 的视频";
+            back => { root.back(); }
+        }
+        Rectangle {
+            height: meta.preferred-height + Design.content-gap;
+            meta := HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: MineToolsStyle.column(parent.width, MineToolsStyle.max-width);
+                y: Design.content-gap / 2;
+                spacing: Design.content-gap * 0.75;
+                Avatar {
+                    width: MineToolsStyle.target;
+                    height: self.width;
+                    y: (parent.height - self.height) / 2;
+                    source: MusicVideos.cover;
                 }
-            }
-
-            Avatar {
-                width: 40px;
-                height: 40px;
-                y: (parent.height - self.height) / 2;
-                source: MusicVideos.cover;
-            }
-
-            VerticalLayout {
-                alignment: center;
-                horizontal-stretch: 1;
-                Text {
-                    text: MusicVideos.title;
-                    font-size: 16px;
-                    color: Theme.on-surface;
-                    overflow: elide;
-                }
-
-                if MusicVideos.count != "": Text {
-                    text: MusicVideos.count;
-                    font-size: 12px;
-                    color: Theme.on-surface-variant;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: MusicVideos.title;
+                        font-size: Type.author.size;
+                        font-weight: Type.author.weight;
+                        color: Design.text-primary;
+                        overflow: elide;
+                    }
+                    if MusicVideos.count != "": Text {
+                        text: MusicVideos.count;
+                        font-size: Type.meta.size;
+                        color: Design.text-secondary;
+                        overflow: elide;
+                    }
                 }
             }
         }

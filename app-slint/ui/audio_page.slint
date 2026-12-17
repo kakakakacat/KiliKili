@@ -1,5 +1,6 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 音频页（#653，EPIC #357 模块 11）。照基线 `v0.1.0:lib/pages/audio/view.dart`：
+
 // 封面、标题、UP 主、播放量 / 发布时间 / 编号、简介；进度条（桌面右边带音量按钮，
 // `volume_button.dart`）、时长；一排控制：播放顺序、上一首、播放 / 暂停、下一首、
 // 播放列表。竖屏上下排、横屏左右排。顶栏：排序菜单、定时关闭。
@@ -16,10 +17,10 @@ import { BottomSheet } from "bottom_sheet.slint";
 import { Slider, ScrollView } from "std-widgets.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
+import { Design, Motion, Type } from "design.slint";
+import { MineToolHeader, MineToolAction, MineToolsStyle } from "mine_tools_chrome.slint";
 import { Theme } from "theme.slint";
 import { CoinDialog, DialogShell } from "coin_dialog.slint";
-import { IconButton } from "popular_page.slint";
-import { TopBar } from "follow_page.slint";
 import { Shutdown, ShutdownLayer } from "shutdown.slint";
 import { SponsorMarks } from "sponsor.slint";
 import { ShareAction } from "detail_page.slint";
@@ -27,7 +28,7 @@ import { FavPanelLayer, FavPanel } from "fav_panel.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
-import { FadeIn } from "pop_in.slint";
+import { PopIn } from "pop_in.slint";
 
 // 播放列表的一行：条目（`part == -1`）或展开的多 P 条目下的一个分 P。
 export struct AudioRow {
@@ -183,7 +184,7 @@ component AudioProgress inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: 5px;
         border-radius: 2.5px;
-        background: Theme.dark ? #ffffff33 : #99999933;
+        background: Design.track;
         clip: true;
         Rectangle {
             x: 0;
@@ -226,8 +227,8 @@ component AudioProgress inherits Rectangle {
 
 // 音量按钮（基线 `VolumeButton`）：鼠标悬停弹出竖向滑块，点一下静音 / 恢复。
 component VolumeButton inherits Rectangle {
-    width: 42px;
-    height: 42px;
+    width: MineToolsStyle.target;
+    height: MineToolsStyle.target;
     property <bool> popup: hover.has-hover || slider-touch.has-hover || slider-touch.pressed;
     hover := TouchArea {
         mouse-cursor: pointer;
@@ -250,8 +251,10 @@ component VolumeButton inherits Rectangle {
         y: -self.height - 6px;
         width: 40px;
         height: 170px;
-        border-radius: 6px;
-        background: Theme.surface-container-low;
+        border-radius: Design.cover-radius;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
         drop-shadow-blur: 4px;
         drop-shadow-color: #00000033;
         Text {
@@ -311,17 +314,31 @@ component VolumeButton inherits Rectangle {
 // 控制一排的图标按钮。
 component ControlButton inherits Rectangle {
     in property <image> icon;
-    in property <length> size: 40px;
+    in property <length> size: 20px;
+    in property <string> label;
+    in property <bool> primary;
     callback clicked();
-    width: self.size + 16px;
-    height: self.size + 16px;
+    width: primary ? MineToolsStyle.target + Design.content-gap * 0.5 : MineToolsStyle.target;
+    height: self.width;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
     border-radius: self.height / 2;
-    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : root.primary ? Theme.primary : Design.panel;
+    border-width: 1px;
+    border-color: keys.has-focus ? Theme.primary : Design.border-subtle;
     Image {
         source: root.icon;
         width: root.size;
         height: root.size;
-        colorize: Theme.on-surface;
+        colorize: root.primary ? Theme.on-primary : Design.text-primary;
     }
 
     touch := TouchArea {
@@ -333,115 +350,144 @@ component ControlButton inherits Rectangle {
 }
 
 // 进度条 + 时长 + 控制一排（竖屏、横屏共用）。
-component AudioControls inherits VerticalLayout {
-    HorizontalLayout {
-        spacing: 10px;
-        AudioProgress {
-            horizontal-stretch: 1;
+component AudioControls inherits Rectangle {
+    height: dock.preferred-height;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    border-radius: Design.control-radius;
+    dock := VerticalLayout {
+        padding: Design.content-gap * 0.625;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 10px;
+            AudioProgress {
+                horizontal-stretch: 1;
+            }
+
+            if Audio.desktop: VolumeButton { }
         }
 
-        if Audio.desktop: VolumeButton { }
-    }
+        Rectangle {
+            height: Type.meta.line + 3px;
+            Text {
+                x: 0;
+                visible: Audio.has-player;
+                text: Audio.position-text;
+                font-size: 13px;
+                color: Theme.outline;
+                vertical-alignment: center;
+            }
 
-    Rectangle {
-        height: 30px;
-        Text {
-            x: 0;
-            visible: Audio.has-player;
-            text: Audio.position-text;
-            font-size: 13px;
-            color: Theme.outline;
-            vertical-alignment: center;
-        }
-
-        Text {
-            x: parent.width - self.width;
-            visible: Audio.has-player;
-            text: Audio.duration-text;
-            font-size: 13px;
-            color: Theme.outline;
-            vertical-alignment: center;
-        }
-    }
-
-    HorizontalLayout {
-        alignment: space-around;
-        ControlButton {
-            y: (parent.height - self.height) / 2;
-            size: 26px;
-            icon: Audio.repeat-icons[Audio.repeat];
-            clicked => {
-                Audio.settings-open = true;
+            Text {
+                x: parent.width - self.width;
+                visible: Audio.has-player;
+                text: Audio.duration-text;
+                font-size: 13px;
+                color: Theme.outline;
+                vertical-alignment: center;
             }
         }
 
-        ControlButton {
-            icon: @image-url("icons/episode_prev.svg");
-            clicked => {
-                Audio.prev();
+        HorizontalLayout {
+            alignment: space-between;
+            ControlButton {
+                y: (parent.height - self.height) / 2;
+                label: "播放设置";
+                icon: Audio.repeat-icons[Audio.repeat];
+                clicked => {
+                    Audio.settings-open = true;
+                }
             }
-        }
 
-        ControlButton {
-            icon: Audio.playing ? @image-url("icons/player_pause.svg") : @image-url("icons/player_play.svg");
-            clicked => {
-                Audio.toggle-play();
+            ControlButton {
+                label: "上一首";
+                icon: @image-url("icons/episode_prev.svg");
+                clicked => {
+                    Audio.prev();
+                }
             }
-        }
 
-        ControlButton {
-            icon: @image-url("icons/episode_next.svg");
-            clicked => {
-                Audio.next();
+            ControlButton {
+                primary: true;
+                size: 26px;
+                label: Audio.playing ? "暂停" : "播放";
+                icon: Audio.playing ? @image-url("icons/player_pause.svg") : @image-url("icons/player_play.svg");
+                clicked => {
+                    Audio.toggle-play();
+                }
             }
-        }
 
-        ControlButton {
-            y: (parent.height - self.height) / 2;
-            size: 26px;
-            icon: @image-url("icons/menu.svg");
-            clicked => {
-                Audio.open-list();
+            ControlButton {
+                label: "下一首";
+                icon: @image-url("icons/episode_next.svg");
+                clicked => {
+                    Audio.next();
+                }
+            }
+
+            ControlButton {
+                y: (parent.height - self.height) / 2;
+                label: "播放列表";
+                icon: @image-url("icons/episode_list.svg");
+                clicked => {
+                    Audio.open-list();
+                }
             }
         }
     }
 }
 
 // 封面、标题、UP 主、统计、简介（基线 `_buildInfo`），内容超高时可滚。
+// 正方形沿用真实音频封面；网络图不可用时回到主题色，不打包评审中的合成图。
+component AudioCover inherits Rectangle {
+    in property <length> size;
+    width: self.size;
+    height: self.size;
+    border-radius: Design.media-radius;
+    background: Design.pressed;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: Audio.cover;
+        image-fit: ImageFit.cover;
+    }
+}
+
 component Info inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> tall;
     sv := ScrollView {
         content-height: max(self.visible-height, body.preferred-height);
         body := VerticalLayout {
             y: max(0px, (sv.visible-height - self.preferred-height) / 2);
             width: sv.visible-width;
             height: self.preferred-height;
-            spacing: 12px;
-            HorizontalLayout {
+            spacing: Design.content-gap * 0.5;
+            if root.tall: HorizontalLayout {
                 alignment: center;
-                Image {
-                    width: 170px;
-                    height: 170px;
-                    source: Audio.cover;
-                    image-fit: ImageFit.cover;
+                AudioCover {
+                    size: min(sv.visible-width, clamp(sv.visible-width * 0.59, 156px, 250px));
                 }
             }
-
             Text {
                 text: Audio.title;
-                font-size: 16px;
-                color: Theme.on-surface;
+                font-size: Type.detail-title(root.compact).size;
+                font-weight: Type.detail-title(root.compact).weight;
+                color: Design.text-primary;
                 wrap: word-wrap;
             }
 
             if Audio.has-owner: HorizontalLayout {
                 alignment: start;
                 Rectangle {
-                    width: owner-row.preferred-width;
-                    height: 24px;
+                    width: min(parent.width, owner-row.preferred-width + Design.content-gap);
+                    height: MineToolsStyle.target;
                     owner-row := HorizontalLayout {
                         spacing: 6px;
                         if Audio.has-avatar: Rectangle {
-                            y: 1px;
+                            y: (parent.height - self.height) / 2;
                             width: 22px;
                             height: 22px;
                             border-radius: 11px;
@@ -456,6 +502,7 @@ component Info inherits Rectangle {
                         }
                         Text {
                             text: Audio.owner-name;
+                            overflow: elide;
                             font-size: 14px;
                             color: Theme.on-surface;
                             vertical-alignment: center;
@@ -483,8 +530,10 @@ component Info inherits Rectangle {
 
                 Text {
                     text: Audio.stats-text;
+                    min-width: 0px;
+                    overflow: elide;
                     font-size: 13px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                 }
 
                 Text {
@@ -508,55 +557,6 @@ component Info inherits Rectangle {
             }
         }
     }
-}
-
-// 底部弹层的外壳：半透明底、点空白关；卡片最宽 640（基线 `maxWidth: min(640, 短边)`）。
-component Sheet inherits Rectangle {
-    in property <length> card-height;
-    callback dismiss();
-    out property <length> body-x: card.x;
-    out property <length> body-y: card.y + 35px;
-    out property <length> body-width: card.width;
-    out property <length> body-height: card.height - 35px;
-    background: #00000052;
-    TouchArea {
-        clicked => {
-            root.dismiss();
-        }
-    }
-
-    card := Rectangle {
-        width: min(640px, root.width);
-        height: min(root.card-height, root.height);
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        border-radius: 16px;
-        background: Theme.surface-container-low;
-        clip: true;
-        TouchArea { }
-
-        // 顶部的拖动条（点了关，基线 `InkWell(onTap: Get.back)`）。
-        Rectangle {
-            y: 0;
-            height: 35px;
-            Rectangle {
-                width: 32px;
-                height: 3px;
-                border-radius: 1.5px;
-                background: Theme.outline;
-            }
-
-            TouchArea {
-                clicked => {
-                    root.dismiss();
-                }
-            }
-        }
-
-    }
-
-    // 内容叠在卡片上（拖动条以下），由使用处按 `body-*` 摆放。
-    @children
 }
 
 // 播放列表的一行（基线 `ListTile(dense, minTileHeight: 45)`）。
@@ -628,6 +628,9 @@ component ListRow inherits Rectangle {
 
 // 播放列表面板（基线 `_showPlaylist`，高度占 70%）。
 component PlaylistSheet inherits BottomSheet {
+    panel-background: Design.glass-dialog;
+    corner-radius: Design.glass-radius;
+    scrim: Design.modal-scrim;
     scroll-start: root.handle-height;
     scroll-height: list.height;
     scroll-content-height: list.content-height;
@@ -738,128 +741,161 @@ component PlaylistSheet inherits BottomSheet {
 }
 
 // 播放设置（基线 `_showPlaySettings`）：倍速滑块与四种播放顺序。
-component SettingsSheet inherits Sheet {
-    card-height: body.preferred-height + 35px;
+component SettingsSheet inherits BottomSheet {
+    panel-width-limit: 640px;
+    corner-radius: Design.glass-radius;
+    panel-background: Design.glass-dialog;
+    scrim: Design.modal-scrim;
+    initial-height: body.preferred-height + root.handle-height;
     dismiss => {
         Audio.settings-open = false;
     }
-    body := VerticalLayout {
-        x: root.body-x;
-        y: root.body-y;
-        width: root.body-width;
-        height: root.body-height;
-        padding-top: 12px;
-        padding-left: 20px;
-        padding-right: 20px;
-        padding-bottom: 20px;
-        spacing: 12px;
-        Text {
-            text: "播放倍速(" + Audio.speed.to-fixed(1) + ")";
-            font-size: 14px;
-            color: Theme.on-surface;
-        }
-
-        Slider {
-            minimum: Audio.speed-min;
-            maximum: Audio.speed-max;
-            step: 0.1;
-            value: Audio.speed;
-            changed(v) => {
-                Audio.speed-changed(v);
+    viewport := ScrollView {
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            width: viewport.visible-width;
+            height: self.preferred-height;
+            padding-top: 12px;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-bottom: 20px;
+            spacing: 12px;
+            Text {
+                text: "播放设置";
+                font-size: Type.group.size;
+                font-weight: Type.group.weight;
+                color: Design.text-primary;
             }
-            released(v) => {
-                Audio.speed-done(v);
+            Text {
+                text: "播放倍速(" + Audio.speed.to-fixed(1) + ")";
+                font-size: 14px;
+                color: Theme.on-surface;
             }
-        }
 
-        Text {
-            text: "播放模式";
-            font-size: 14px;
-            color: Theme.on-surface;
-        }
+            Slider {
+                minimum: Audio.speed-min;
+                maximum: Audio.speed-max;
+                step: 0.1;
+                value: Audio.speed;
+                changed(v) => {
+                    Audio.speed-changed(v);
+                }
+                released(v) => {
+                    Audio.speed-done(v);
+                }
+            }
 
-        HorizontalLayout {
-            alignment: space-around;
-            for label[i] in Audio.repeat-labels: VerticalLayout {
-                spacing: 6px;
-                property <bool> current: i == Audio.repeat;
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 40px;
-                        height: 40px;
-                        border-radius: 20px;
-                        background: current ? Theme.primary.with-alpha(0.15) : Theme.on-inverse-surface.with-alpha(0.8);
-                        Image {
-                            width: 26px;
-                            height: 26px;
-                            source: Audio.repeat-icons[i];
-                            colorize: current ? Theme.primary : Theme.outline;
-                        }
+            Text {
+                text: "播放模式";
+                font-size: 14px;
+                color: Theme.on-surface;
+            }
 
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                Audio.set-repeat(i);
+            HorizontalLayout {
+                alignment: space-around;
+                for label[i] in Audio.repeat-labels: VerticalLayout {
+                    spacing: 6px;
+                    property <bool> current: i == Audio.repeat;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 40px;
+                            height: 40px;
+                            border-radius: 20px;
+                            background: current ? Theme.primary.with-alpha(0.15) : Theme.on-inverse-surface.with-alpha(0.8);
+                            Image {
+                                width: 26px;
+                                height: 26px;
+                                source: Audio.repeat-icons[i];
+                                colorize: current ? Theme.primary : Theme.outline;
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    Audio.set-repeat(i);
+                                }
                             }
                         }
                     }
-                }
 
-                Text {
-                    text: label;
-                    font-size: 13px;
-                    color: current ? Theme.primary : Theme.outline;
-                    horizontal-alignment: center;
+                    Text {
+                        text: label;
+                        font-size: 13px;
+                        color: current ? Theme.primary : Theme.outline;
+                        horizontal-alignment: center;
+                    }
                 }
             }
         }
-    }
+}
 }
 
 // 排序菜单（基线 `PopupMenuButton`），挂在顶栏右边。
-component OrderMenu inherits FadeIn {
-    TouchArea {
-        clicked => {
+component OrderMenu inherits Rectangle {
+    in property <length> right;
+    public function close-menu() {
+        if !glass.closing { glass.closing = true; }
+    }
+    Timer {
+        interval: max(1ms, Motion.pop-exit);
+        running: glass.closing;
+        triggered => {
             Audio.order-menu-open = false;
         }
     }
+    TouchArea {
+        clicked => {
+            root.close-menu();
+        }
+    }
 
-    Rectangle {
-        x: root.width - self.width - 56px;
-        y: 48px;
-        width: 120px;
-        height: menu.preferred-height;
-        border-radius: 4px;
-        background: Theme.surface-container-low;
+    glass := PopIn {
+        x: clamp(root.right - self.width, 8px, max(8px, root.width - self.width - 8px));
+        y: MineToolsStyle.header-height - 4px;
+        width: max(0px, min(root.width - 16px, 224px));
+        height: min(menu.preferred-height, max(0px, root.height - self.y - 8px));
+        border-radius: Design.cover-radius;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
         drop-shadow-blur: 8px;
         drop-shadow-color: #00000044;
         TouchArea { }
 
-        menu := VerticalLayout {
-            padding-top: 8px;
-            padding-bottom: 8px;
-            for label[i] in Audio.order-labels: Rectangle {
-                height: 40px;
-                background: i == Audio.order ? Theme.hover-fill : item-touch.has-hover ? Theme.hover-fill : transparent;
-                Text {
-                    x: 16px;
-                    text: label;
-                    font-size: 14px;
-                    color: Theme.on-surface;
-                    vertical-alignment: center;
-                }
+        scroller := ScrollView {
+            content-height: menu.preferred-height;
+            menu := VerticalLayout {
+                width: scroller.visible-width;
+                height: self.preferred-height;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                for label[i] in Audio.order-labels: Rectangle {
+                    height: MineToolsStyle.target;
+                    background: i == Audio.order ? Design.soft-accent : item-touch.has-hover ? Theme.hover-fill : transparent;
+                    Text {
+                        x: 16px;
+                        width: max(0px, parent.width - 32px);
+                        overflow: elide;
+                        text: label;
+                        font-size: 14px;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
 
-                item-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        Audio.order-menu-open = false;
-                        Audio.set-order(i);
+                    item-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if !glass.closing {
+                                Audio.set-order(i);
+                                root.close-menu();
+                            }
+                        }
                     }
                 }
             }
         }
-    }
+}
 }
 
 // 互动一排里的一个按钮（基线 `ActionItem`）：图标在上、计数在下，等分一行。
@@ -1124,7 +1160,7 @@ component ShareDialog inherits DialogShell {
 // `ReplyFeed`（与视频详情、动态详情共用），由 src/audio.rs 按（oid，1 / 14）打开。
 export component AudioReplyPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     // 滚到底附近取下一页（与视频详情同款）。
     function maybe-more(view-y: length, view-h: length, content-h: length) {
@@ -1145,7 +1181,8 @@ export component AudioReplyPage inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.height;
-        TopBar {
+        MineToolHeader {
+            max-content-width: 640px;
             title: "查看评论";
             back => {
                 root.back();
@@ -1167,7 +1204,7 @@ export component AudioReplyPage inherits Rectangle {
                     list-col := VerticalLayout {
                         // 基线 `constraintWidth()`：内容最宽 640 居中。
                         x: max(0px, (sv.visible-width - self.width) / 2);
-                        width: min(sv.visible-width, 640px);
+                        width: MineToolsStyle.column(sv.visible-width, 640px);
                         alignment: start;
                         ReplyList { host: "audio"; media-viewport: MediaAnimation.clip-area(root.visible, sv.absolute-position.x, sv.absolute-position.y, sv.visible-width, sv.visible-height); moved(distance) => { sv.content-y -= distance; } }
                     }
@@ -1199,81 +1236,81 @@ export component AudioPage inherits Rectangle {
             ReplyFeed.host = "audio";
         }
     }
-    background: Theme.surface;
-    property <bool> portrait: root.height > root.width;
+    background: Design.canvas;
+    property <bool> portrait: Design.compact(root.width) || root.width < root.height;
+    property <length> reading-width: MineToolsStyle.column(root.width, 1070px);
     VerticalLayout {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        TopBar {
-            title: "";
-            back => {
-                root.back();
-            }
-            IconButton {
-                y: (parent.height - self.height) / 2;
+        MineToolHeader {
+            max-content-width: 1070px;
+            title: "音频";
+            back => { root.back(); }
+            MineToolAction {
+                label: "排序";
+                icon-only: true;
+                pill: true;
                 icon: @image-url("icons/sort.svg");
-                clicked => {
-                    Audio.order-menu-open = true;
-                }
+                clicked => { Audio.order-menu-open = true; }
             }
-
-            IconButton {
-                y: (parent.height - self.height) / 2;
+            MineToolAction {
+                label: "定时关闭";
+                icon-only: true;
+                pill: true;
                 icon: @image-url("icons/timer.svg");
-                clicked => {
-                    Shutdown.open();
-                }
+                clicked => { Shutdown.open(); }
             }
         }
-
-        // 基线 `Padding(left/right: 20, bottom: 30)`。
-        HorizontalLayout {
+        Rectangle {
             vertical-stretch: 1;
-            padding-left: 20px;
-            padding-right: 20px;
-            padding-bottom: 30px;
-            spacing: 12px;
-            if root.portrait: VerticalLayout {
-                Info {
+            VerticalLayout {
+                x: (parent.width - self.width) / 2;
+                width: root.reading-width;
+                height: parent.height;
+                padding-top: Design.content-gap * 0.5;
+                padding-bottom: Design.content-gap;
+                if !Audio.has-item: Text {
+                    text: "没有可显示的音频";
+                    color: Design.text-secondary;
+                    font-size: Type.body.size;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
                     vertical-stretch: 1;
-                    visible: Audio.has-item;
                 }
-
-                // 基线竖屏：信息区下面隔 10 摆互动一排。
-                if Audio.has-item: Rectangle {
-                    height: 10px;
+                if Audio.has-item && root.portrait: VerticalLayout {
+                    spacing: Design.content-gap / 2;
+                    Info {
+                        compact: true;
+                        tall: true;
+                        vertical-stretch: 1;
+                    }
+                    AudioActionRow { }
+                    AudioControls { }
                 }
-                if Audio.has-item: AudioActionRow { }
-                Rectangle {
-                    height: 25px;
+                if Audio.has-item && !root.portrait: HorizontalLayout {
+                    spacing: Design.content-gap;
+                    Rectangle {
+                        preferred-width: 0px;
+                        horizontal-stretch: 4;
+                        AudioCover {
+                            size: min(parent.height, min(parent.width, clamp(parent.width, 175px, 348px)));
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                    VerticalLayout {
+                        preferred-width: 0px;
+                        horizontal-stretch: 5;
+                        spacing: Design.content-gap / 2;
+                        Info { vertical-stretch: 1; }
+                        AudioActionRow { }
+                        AudioControls { }
+                    }
                 }
-
-                AudioControls { }
-            }
-            // 基线左右两栏各 `Expanded`：首选宽度都给 0，按 stretch 对半分（不然
-            // 简介长时左栏把右栏挤窄，互动一排挤成一团）。
-            if !root.portrait: Info {
-                horizontal-stretch: 1;
-                preferred-width: 0px;
-                visible: Audio.has-item;
-            }
-            if !root.portrait: VerticalLayout {
-                horizontal-stretch: 1;
-                preferred-width: 0px;
-                alignment: center;
-                // 基线横屏：右栏控制区上面摆互动一排，隔 25。
-                if Audio.has-item: AudioActionRow { }
-                if Audio.has-item: Rectangle {
-                    height: 25px;
-                }
-                AudioControls { }
             }
         }
     }
 
     if Audio.order-menu-open: OrderMenu {
+        right: (root.width + root.reading-width) / 2 - MineToolsStyle.target - Design.content-gap / 2;
         width: 100%;
         height: 100%;
     }

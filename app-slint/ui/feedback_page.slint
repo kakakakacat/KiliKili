@@ -16,7 +16,7 @@ import { TopBar } from "follow_page.slint";
 import { AccentButton } from "page_head.slint";
 import { Toggle } from "settings_page.slint";
 import { BottomSheet } from "bottom_sheet.slint";
-import { FadeIn } from "pop_in.slint";
+import { SettingsSubpagePanel, SettingsSubpageStyle } from "settings_subpage_style.slint";
 
 export global FeedbackUi {
     // 0 问题、1 建议。
@@ -55,7 +55,7 @@ component Segmented inherits Rectangle {
     in-out property <int> current;
     property <length> pad: 3px;
     property <length> seg: (self.width - 2 * self.pad) / 2;
-    height: 40px;
+    height: SettingsSubpageStyle.hit;
     border-radius: self.height / 2;
     background: Design.pressed;
     Rectangle {
@@ -64,7 +64,7 @@ component Segmented inherits Rectangle {
         width: root.seg;
         height: parent.height - 2 * root.pad;
         border-radius: self.height / 2;
-        background: Design.panel;
+        background: SettingsSubpageStyle.selected-fill;
         drop-shadow-blur: 6px;
         drop-shadow-offset-y: 1px;
         drop-shadow-color: Design.glass-shadow;
@@ -82,6 +82,8 @@ component Segmented inherits Rectangle {
             font-size: Type.tab.size;
             font-weight: root.current == i ? 700 : 500;
             color: root.current == i ? Design.text-primary : Design.text-secondary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
 
         TouchArea {
@@ -94,14 +96,10 @@ component Segmented inherits Rectangle {
 }
 
 // 卡片：面板底、细边，内容自上而下。
-component Card inherits Rectangle {
-    border-radius: 16px;
-    background: Design.panel;
-    border-width: 1px;
-    border-color: Design.border-subtle;
+component Card inherits SettingsSubpagePanel {
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
+        padding: Design.content-gap;
+        spacing: SettingsSubpageStyle.group-gap / 2;
         @children
     }
 }
@@ -110,6 +108,7 @@ component Label inherits Text {
     font-size: Type.section.size;
     font-weight: Type.section.weight;
     color: Design.text-primary;
+    wrap: word-wrap;
 }
 
 component Hint inherits Text {
@@ -118,10 +117,31 @@ component Hint inherits Text {
     wrap: word-wrap;
 }
 
-component LinkText inherits Text {
+component LinkText inherits Rectangle {
+    in property <string> text;
     callback clicked();
-    font-size: Type.tab.size;
-    color: Design.accent;
+    height: max(SettingsSubpageStyle.hit, label.preferred-height);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: link-focus;
+    link-focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    label := Text {
+        text: root.text;
+        font-size: Type.tab.size;
+        color: Theme.primary;
+        font-weight: link-focus.has-focus ? 700 : 500;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
     TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -135,14 +155,29 @@ component PickButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
     callback clicked();
-    height: 44px;
-    border-radius: 12px;
+    height: max(SettingsSubpageStyle.hit, label.preferred-height + SettingsSubpageStyle.group-gap);
+    border-radius: Design.cover-radius;
     border-width: 1px;
-    border-color: Design.border-subtle;
+    border-color: key-focus.has-focus ? Theme.primary : Design.border-subtle;
     background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: key-focus;
+    key-focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     HorizontalLayout {
         alignment: center;
-        spacing: 6px;
+        padding-left: SettingsSubpageStyle.group-gap / 2;
+        padding-right: SettingsSubpageStyle.group-gap / 2;
+        spacing: SettingsSubpageStyle.group-gap / 2;
         Image {
             source: root.icon;
             width: 18px;
@@ -151,11 +186,12 @@ component PickButton inherits Rectangle {
             colorize: Design.text-primary;
         }
 
-        Text {
+        label := Text {
             text: root.text;
             font-size: Type.tab.size;
             color: Design.text-primary;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 
@@ -167,9 +203,23 @@ component PickButton inherits Rectangle {
     }
 }
 
-// 居中对话框：遮罩淡入，卡片淡入并上移 12 px（设计稿；减少动效时只淡入，
-// FadeIn 与 Motion 都随 Design.reduce-motion 归 0）。点遮罩等于「关闭」。
-component Dialog inherits FadeIn {
+component FeedbackOverlay inherits Rectangle {
+    in property <bool> closing;
+    out property <bool> entered: Design.reduce-motion;
+    opacity: root.entered && !root.closing ? 1 : 0;
+    animate opacity {
+        duration: root.closing ? Motion.dialog-exit : Motion.dialog-enter;
+        easing: root.closing ? Motion.exit-ease : Motion.enter-ease;
+    }
+    Timer {
+        interval: 1ms;
+        running: !root.entered;
+        triggered => { root.entered = true; }
+    }
+}
+
+// 遮罩随状态退场；内容再长也只滚正文，取消 / 重试等动作保持可见。
+component Dialog inherits FeedbackOverlay {
     in property <string> title;
     in property <string> text;
     in property <bool> dismissible: true;
@@ -177,86 +227,160 @@ component Dialog inherits FadeIn {
     background: Design.modal-scrim;
     TouchArea {
         clicked => {
-            if root.dismissible {
+            if root.dismissible && !root.closing {
                 root.dismiss();
             }
         }
     }
 
     card := Rectangle {
-        property <bool> up;
-        width: min(root.width - 48px, 340px);
-        height: min(box.preferred-height, root.height - 48px);
-        y: (root.height - self.height) / 2 + (self.up ? 0px : 12px);
-        animate y {
-            duration: Motion.dialog-enter;
-            easing: Motion.enter-ease;
+        property <length> space: SettingsSubpageStyle.group-gap;
+        property <length> inset: min(SettingsSubpageStyle.inset, self.width / 8);
+        // 窄窗边距从共用 token 黏合；402px 是批准稿的桌面弹窗上限。
+        width: min(402px, max(1px, root.width - 2 * SettingsSubpageStyle.inset));
+        height: min(max(1px, root.height - 2 * SettingsSubpageStyle.inset),
+            2 * card.inset + heading.preferred-height + description.preferred-height
+                + actions.preferred-height + 2 * card.space);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        transform-scale-x: Design.reduce-motion || (root.entered && !root.closing) ? 1 : 0.96;
+        transform-scale-y: self.transform-scale-x;
+        animate transform-scale-x, transform-scale-y {
+            duration: root.closing ? Motion.dialog-exit : Motion.dialog-enter;
+            easing: root.closing ? Motion.exit-ease : Motion.enter-ease;
         }
-        Timer {
-            interval: 1ms;
-            running: !card.up;
-            triggered => {
-                card.up = true;
-            }
-        }
-        border-radius: 24px;
+        border-radius: Design.glass-radius;
         clip: true;
-        background: Design.glass-dialog;
+        // 批准稿使用实色对话框：遮罩下面的表单文字不能透到正文。
+        background: Design.glass-dialog.with-alpha(1);
         border-width: 1px;
         border-color: Design.glass-edge;
         drop-shadow-blur: 32px;
         drop-shadow-offset-y: 12px;
         drop-shadow-color: Design.glass-shadow;
         TouchArea { }
-        box := VerticalLayout {
-            padding: 24px;
-            padding-bottom: 16px;
-            spacing: 12px;
-            Text {
-                text: root.title;
-                font-size: Type.group.size;
-                font-weight: Type.group.weight;
-                color: Design.text-primary;
-                wrap: word-wrap;
-            }
-
-            Text {
+        heading := Text {
+            x: card.inset;
+            y: card.inset;
+            width: max(1px, card.width - 2 * self.x);
+            height: self.preferred-height;
+            text: root.title;
+            font-size: Type.group.size;
+            font-weight: Type.group.weight;
+            color: Design.text-primary;
+            wrap: word-wrap;
+        }
+        body := Flickable {
+            x: card.inset;
+            y: heading.y + heading.height + card.space;
+            width: heading.width;
+            height: max(0px, actions.y - card.space - self.y);
+            content-width: self.width;
+            content-height: description.preferred-height;
+            description := Text {
+                x: 0;
+                y: 0;
+                width: body.width;
+                height: self.preferred-height;
                 text: root.text;
                 font-size: Type.body.size;
                 color: Design.text-secondary;
-                wrap: word-wrap;
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-                padding-top: 4px;
-                @children
+                wrap: char-wrap;
             }
         }
+        if body.height > SettingsSubpageStyle.group-gap && body.content-height > body.height: Rectangle {
+            // 细滚动提示在正文边距内，不覆盖文字或按钮，也不截获拖动。
+            width: 2px;
+            height: clamp(body.height * (body.height / body.content-height),
+                SettingsSubpageStyle.group-gap, body.height);
+            x: body.x + body.width + (card.inset - self.width) / 2;
+            y: body.y + (body.height - self.height)
+                * clamp(-body.content-y / max(1px, body.content-height - body.height), 0, 1);
+            border-radius: self.width / 2;
+            background: Theme.outline;
+        }
+        actions := HorizontalLayout {
+            x: card.inset;
+            y: card.height - card.inset - self.height;
+            width: heading.width;
+            height: self.preferred-height;
+            alignment: end;
+            spacing: card.space / 2;
+            @children
+        }
     }
+    if root.closing: TouchArea { }
+}
+
+component ScreenshotPreview inherits FeedbackOverlay {
+    callback dismiss();
+    background: Design.scrim;
+    Image {
+        source: FeedbackUi.screenshot;
+        width: max(1px, parent.width - 2 * SettingsSubpageStyle.inset);
+        height: max(1px, parent.height - 2 * Design.content-gap);
+        image-fit: contain;
+    }
+    TouchArea { clicked => { if !root.closing { root.dismiss(); } } }
 }
 
 component DialogButton inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
+    in property <bool> available: true;
+    in property <bool> initial-focus;
     callback clicked();
-    height: 40px;
-    width: max(72px, label.preferred-width + 32px);
+    function activate() {
+        if root.available { root.clicked(); }
+    }
+    height: SettingsSubpageStyle.hit;
+    width: max(2 * self.height, label.preferred-width + 2 * SettingsSubpageStyle.group-gap);
     border-radius: self.height / 2;
-    background: root.primary ? (touch.pressed ? Design.accent.darker(0.15) : Design.accent)
-        : (touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent);
+    background: root.primary ? (touch.pressed ? Theme.primary.darker(0.15) : Theme.primary)
+        : (touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : Design.canvas-bar);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.available;
+    accessible-action-default => { root.activate(); }
+    border-width: key-focus.has-focus ? 1px : 0px;
+    border-color: root.primary ? Theme.on-primary : Theme.primary;
+    forward-focus: key-focus;
+    key-focus := FocusScope {
+        enabled: root.available;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.activate();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    changed available => {
+        if root.available && root.initial-focus { key-focus.focus(); }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.initial-focus && root.available;
+        triggered => {
+            self.running = false;
+            key-focus.focus();
+        }
+    }
     label := Text {
         text: root.text;
         font-size: Type.tab.size;
         font-weight: 600;
-        color: root.primary ? Design.on-accent : Design.accent;
+        color: root.primary ? Theme.on-primary : Design.text-primary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     touch := TouchArea {
+        enabled: root.available;
         mouse-cursor: pointer;
         clicked => {
-            root.clicked();
+            root.activate();
         }
     }
 }
@@ -266,7 +390,7 @@ component DialogButton inherits Rectangle {
 component LogSheet inherits BottomSheet {
     initial-height: root.height * 0.75;
     panel-height-limit: root.height * 0.92;
-    panel-width-limit: 720px;
+    panel-width-limit: SettingsSubpageStyle.max-column-width;
     scroll-start: root.handle-height + list.y;
     scroll-height: list.height;
     scroll-content-height: pre.preferred-height;
@@ -276,11 +400,11 @@ component LogSheet inherits BottomSheet {
     }
     Rectangle {
         head := VerticalLayout {
-            x: 16px;
+            x: SettingsSubpageStyle.inset;
             y: 0px;
-            width: parent.width - 32px;
+            width: max(1px, parent.width - 2 * self.x);
             height: self.preferred-height;
-            spacing: 6px;
+            spacing: SettingsSubpageStyle.group-gap / 2;
             Text {
                 text: "将要上传的内容";
                 font-size: Type.group.size;
@@ -294,13 +418,15 @@ component LogSheet inherits BottomSheet {
         }
 
         list := Flickable {
-            x: 16px;
-            y: head.preferred-height + 12px;
-            width: parent.width - 32px;
-            height: max(0px, parent.height - self.y - 16px);
+            x: head.x;
+            y: head.preferred-height + SettingsSubpageStyle.group-gap;
+            width: head.width;
+            height: max(0px, parent.height - self.y - SettingsSubpageStyle.inset);
+            content-width: self.width;
             content-height: pre.preferred-height;
             pre := Text {
                 width: list.width;
+                height: self.preferred-height;
                 text: FeedbackUi.log-preview;
                 font-family: "monospace";
                 font-size: Type.meta.size;
@@ -313,11 +439,37 @@ component LogSheet inherits BottomSheet {
 
 export component FeedbackPage inherits Rectangle {
     callback back();
-    background: Design.canvas;
+    background: SettingsSubpageStyle.background;
 
-    property <length> side: Design.compact(root.width) ? 16px : 24px;
-    // 桌面内容最大宽 720 居中（设计稿）。
-    property <length> content-width: min(root.width - 2 * root.side, 720px);
+    property <length> content-width: SettingsSubpageStyle.column(root.width);
+    property <int> dialog-request: FeedbackUi.dialog;
+    // 保留关闭中的画面，不再接受操作。新状态立刻接管，不能等过时退场计时器。
+    property <int> dialog-visible;
+    property <bool> back-after-dialog;
+    function sync-dialog() {
+        if root.dialog-request != 0 {
+            root.back-after-dialog = false;
+            root.dialog-visible = root.dialog-request;
+        } else if Design.reduce-motion {
+            root.finish-dialog();
+        }
+    }
+    function finish-dialog() {
+        if root.dialog-request == 0 {
+            root.dialog-visible = 0;
+            if root.back-after-dialog {
+                root.back-after-dialog = false;
+                root.back();
+            }
+        }
+    }
+    init => { root.sync-dialog(); }
+    changed dialog-request => { root.sync-dialog(); }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: root.dialog-visible != 0 && root.dialog-request == 0;
+        triggered => { root.finish-dialog(); }
+    }
 
     VerticalLayout {
         TopBar {
@@ -332,9 +484,9 @@ export component FeedbackPage inherits Rectangle {
             form := VerticalLayout {
                 x: (parent.width - root.content-width) / 2;
                 width: root.content-width;
-                padding-top: 8px;
-                padding-bottom: 32px;
-                spacing: 16px;
+                padding-top: SettingsSubpageStyle.group-gap;
+                padding-bottom: 2 * Design.content-gap;
+                spacing: SettingsSubpageStyle.group-gap;
                 Hint {
                     text: "反馈只发给开发者，不会公开。提交后会得到一个反馈编号，方便后续沟通。";
                     font-size: Type.body.size;
@@ -344,8 +496,7 @@ export component FeedbackPage inherits Rectangle {
                     current <=> FeedbackUi.kind;
                 }
 
-                VerticalLayout {
-                    spacing: 8px;
+                Card {
                     HorizontalLayout {
                         spacing: 2px;
                         alignment: start;
@@ -360,10 +511,11 @@ export component FeedbackPage inherits Rectangle {
                     }
 
                     TextEdit {
-                        height: clamp(Design.viewport-width * 0.4, 140px, 220px);
+                        // 给短横屏留下表单滚动空间；预览稿中较长的描述区取常规尺寸。
+                        height: clamp(root.height / 3, 96px, 180px);
                         text <=> FeedbackUi.description;
                         placeholder-text: "遇到了什么问题？怎么操作能复现？";
-                        wrap: word-wrap;
+                        wrap: char-wrap;
                         font-size: Type.body.size;
                     }
 
@@ -371,7 +523,7 @@ export component FeedbackPage inherits Rectangle {
                         property <int> count: FeedbackUi.description.character-count;
                         text: "\{self.count} / \{FeedbackUi.max-description}";
                         horizontal-alignment: right;
-                        color: self.count > FeedbackUi.max-description ? Design.accent : Design.text-secondary;
+                        color: self.count > FeedbackUi.max-description ? Theme.error : Design.text-secondary;
                     }
 
                     Label {
@@ -417,10 +569,11 @@ export component FeedbackPage inherits Rectangle {
                         alignment: start;
                         padding-top: 4px;
                         Rectangle {
-                            // 缩略图按原图比例，高 120（手机上不挤占表单）。
-                            height: 120px;
-                            width: self.height * FeedbackUi.screenshot.width / max(1, FeedbackUi.screenshot.height);
-                            border-radius: 10px;
+                            // 宽图不把表单撑开，缩略图完整显示（原图预览、删除回调不变）。
+                            height: max(SettingsSubpageStyle.hit, min(120px, root.height / 3));
+                            width: min(parent.width, max(SettingsSubpageStyle.hit,
+                                self.height * FeedbackUi.screenshot.width / max(1, FeedbackUi.screenshot.height)));
+                            border-radius: Design.cover-radius;
                             clip: true;
                             border-width: 1px;
                             border-color: Design.border-subtle;
@@ -428,7 +581,7 @@ export component FeedbackPage inherits Rectangle {
                                 source: FeedbackUi.screenshot;
                                 width: parent.width;
                                 height: parent.height;
-                                image-fit: cover;
+                                image-fit: contain;
                             }
 
                             TouchArea {
@@ -441,8 +594,8 @@ export component FeedbackPage inherits Rectangle {
                             Rectangle {
                                 x: parent.width - self.width - 4px;
                                 y: 4px;
-                                width: 28px;
-                                height: 28px;
+                                width: SettingsSubpageStyle.hit;
+                                height: self.width;
                                 border-radius: self.height / 2;
                                 background: #000000a0;
                                 Image {
@@ -481,6 +634,7 @@ export component FeedbackPage inherits Rectangle {
                         Toggle {
                             y: (parent.height - self.height) / 2;
                             on: FeedbackUi.attach-log;
+                            glass: true;
                             TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {
@@ -500,6 +654,7 @@ export component FeedbackPage inherits Rectangle {
 
                 Hint {
                     text: FeedbackUi.auto-info;
+                    wrap: char-wrap;
                 }
 
                 Rectangle {
@@ -527,7 +682,8 @@ export component FeedbackPage inherits Rectangle {
     // 将要上传的内容：脱敏后的原文，面板跟手下滑关闭（BottomSheet 自带）。
     if FeedbackUi.log-sheet: LogSheet { }
 
-    if FeedbackUi.dialog == 1: Dialog {
+    if root.dialog-visible == 1: Dialog {
+        closing: root.dialog-request == 0;
         title: "添加截图？";
         text: "截图可能含头像、昵称、私信等个人信息，只有开发者能看到。确认后可预览，不想发可以随时删掉。";
         dismiss => {
@@ -535,6 +691,8 @@ export component FeedbackPage inherits Rectangle {
         }
         DialogButton {
             text: "取消";
+            available: root.dialog-request == 1;
+            initial-focus: true;
             clicked => {
                 FeedbackUi.close-dialog();
             }
@@ -543,17 +701,21 @@ export component FeedbackPage inherits Rectangle {
         DialogButton {
             text: "添加";
             primary: true;
+            available: root.dialog-request == 1;
             clicked => {
                 FeedbackUi.privacy-ok();
             }
         }
     }
-    if FeedbackUi.dialog == 2: Dialog {
+    if root.dialog-visible == 2: Dialog {
+        closing: root.dialog-request == 0;
         title: "已收到，谢谢";
         text: "反馈编号 \{FeedbackUi.result-id}，联系开发者时报这个编号即可。";
         dismissible: false;
         DialogButton {
             text: "复制编号";
+            available: root.dialog-request == 2;
+            initial-focus: true;
             clicked => {
                 FeedbackUi.copy-id();
             }
@@ -562,17 +724,20 @@ export component FeedbackPage inherits Rectangle {
         DialogButton {
             text: "完成";
             primary: true;
+            available: root.dialog-request == 2;
             clicked => {
+                root.back-after-dialog = true;
                 FeedbackUi.close-dialog();
-                root.back();
             }
         }
     }
-    if FeedbackUi.dialog == 3: Dialog {
+    if root.dialog-visible == 3: Dialog {
+        closing: root.dialog-request == 0;
         title: "暂时发不出去";
         text: FeedbackUi.result-text;
         DialogButton {
             text: "现在重试";
+            available: root.dialog-request == 3;
             clicked => {
                 FeedbackUi.retry();
             }
@@ -581,36 +746,30 @@ export component FeedbackPage inherits Rectangle {
         DialogButton {
             text: "好的";
             primary: true;
+            available: root.dialog-request == 3;
+            initial-focus: true;
             clicked => {
                 FeedbackUi.close-dialog();
             }
         }
     }
-    if FeedbackUi.dialog == 4: Dialog {
+    if root.dialog-visible == 4: Dialog {
+        closing: root.dialog-request == 0;
         title: "提交失败";
         text: FeedbackUi.result-text;
         DialogButton {
             text: "知道了";
             primary: true;
+            available: root.dialog-request == 4;
+            initial-focus: true;
             clicked => {
                 FeedbackUi.close-dialog();
             }
         }
     }
     // 截图预览：点哪儿都关。
-    if FeedbackUi.dialog == 5: FadeIn {
-        background: Design.scrim;
-        Image {
-            source: FeedbackUi.screenshot;
-            width: parent.width - 32px;
-            height: parent.height - 64px;
-            image-fit: contain;
-        }
-
-        TouchArea {
-            clicked => {
-                FeedbackUi.close-dialog();
-            }
-        }
+    if root.dialog-visible == 5: ScreenshotPreview {
+        closing: root.dialog-request == 0;
+        dismiss => { FeedbackUi.close-dialog(); }
     }
 }

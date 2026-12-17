@@ -1,0 +1,73 @@
+{
+  "issue": 985,
+  "slice": "A",
+  "status": "design-approved",
+  "source": "https://www.figma.com/design/5UkNv8RrfwRdELvVqWtdZ8?node-id=2-792",
+  "referenceFrames": {
+    "mobileLight": [
+      "2:6",
+      "2:97",
+      "2:131"
+    ],
+    "mobileDark": [
+      "2:185",
+      "2:276",
+      "2:310"
+    ],
+    "desktopLight": [
+      "2:364",
+      "2:453"
+    ],
+    "desktopDark": [
+      "2:580",
+      "2:669"
+    ]
+  },
+  "derivedLayout": {
+    "units": "logical Slint pixels",
+    "splitMinWidth": 700,
+    "railWidth": "clamp(contentWidth * 0.23, 220, 280)",
+    "rowMin": 48,
+    "tapMin": 44,
+    "inset": "Design.fluid(20 / 390, Design.content-gap, 24px)",
+    "material": [
+      "Design.glass-surface",
+      "Design.glass-edge",
+      "Design.glass-dialog",
+      "Theme.primary"
+    ],
+    "realtimeBackdropBlur": false
+  },
+  "inheritedBehavior": {
+    "routes": [
+      80,
+      81,
+      87
+    ],
+    "search": "Live matches, original row callbacks, focus on entry, clear then back",
+    "themeChoice": "Existing popup-pick, immediate selection; cancel has no write",
+    "compactChoice": "Existing anchored menu",
+    "categoryOrder": "Unchanged; existing descriptions and account actions retained"
+  },
+  "motion": {
+    "page": "Existing global navigation transition",
+    "desktopThemeChoice": {
+      "trigger": "Desktop activation of themeMode row",
+      "enter": "Opacity 0 to 1 and vertical gap to 0, Motion.dialog-enter, Motion.enter-ease",
+      "exit": "Reverse opacity and position, Motion.dialog-exit, Motion.exit-ease",
+      "interrupt": "Keep layer mounted while exiting; reopen reverses from current properties",
+      "gesture": "No drag interaction on centered modal",
+      "reduced": "Instant show/hide",
+      "focus": "Arrow/Tab, Enter/Space, Esc/back; restore to originating row"
+    }
+  },
+  "outOfScope": [
+    "account-management UI",
+    "appearance subpages",
+    "WebDAV form",
+    "about and feedback",
+    "destructive confirmations",
+    "platform rendering performance"
+  ],
+  "manualAcceptance": "docs/qa/RELEASE-VALIDATION.md#设置首页分类和搜索985-a"
+}

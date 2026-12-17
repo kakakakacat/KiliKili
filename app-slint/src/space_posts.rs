@@ -512,7 +512,8 @@ async fn fetch(
                 .await?,
             )
         }
-        // 基线 `MemberComicController`：投稿接口的漫画那一种，不带页码与游标。
+        // 基线 `MemberComicController`：投稿接口的漫画那一种，按页码翻、不带游标。
+        // 基线漏了页码，加载更多一直拿第一页；上游 `ba1456055` 补上 `pn`（#998）。
         Kind::Comic => {
             let (ctx, access_key) = app_context(session, &anon);
             Page::Comic(
@@ -524,7 +525,7 @@ async fn fetch(
                     None,
                     None,
                     None,
-                    None,
+                    Some(page),
                     None,
                     None,
                     None,

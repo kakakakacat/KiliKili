@@ -270,7 +270,7 @@ fn check_status() {
     let base = crate::sponsor::base_url();
     rt.spawn(async move {
         let transport = ReqwestTransport::new(TransportConfig::default());
-        let ok = bili_api::sponsor_block::fetch_uptime_status(
+        let ok = bili_api::sponsor_block::fetch_ready(
             &transport,
             &crate::sponsor::request_context(),
             &base,

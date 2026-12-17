@@ -80,6 +80,13 @@ export global ReplyWrite {
     // 删除确认里引用的正文（删别人的评论时带「@昵称:」）。
     in property <string> delete-preview;
 
+    // ---- 线程化展示前的确认（#1004）----
+    // 不属于写操作，借这一层摆：本层是每个评论页都有的那层叠层，而本文件不能反过来
+    // 引用 `ReplyFeed`（见下面 `ReplyWriteLayer` 的注释）。Rust（reply.rs）打开，
+    // 确认后调 `thread-fetch-all`。
+    in-out property <bool> thread-confirm;
+    callback thread-fetch-all();
+
     // ---- 举报 ----
     in-out property <bool> report-open;
     in property <[ReportRow]> report-rows;
@@ -493,6 +500,53 @@ component ConfirmDelete inherits FadeIn {
     }
 }
 
+// 「是否加载全部评论以显示线程化评论？」（#1004，基线 `reply_reply/view.dart` 的
+// `showConfirmDialog`）。样子照删除确认。
+component ConfirmThread inherits FadeIn {
+    height: col.preferred-height;
+    border-radius: 16px;
+    background: Theme.surface;
+    TouchArea { }
+
+    col := VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text {
+            text: "是否加载全部评论以显示线程化评论？";
+            color: Theme.on-surface;
+            font-size: 18px;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: "这将消耗一定流量，且可能导致 IP 或账号风控。";
+            color: Theme.on-surface-variant;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: "取消";
+                clicked => {
+                    ReplyWrite.thread-confirm = false;
+                }
+            }
+
+            Button {
+                text: "加载";
+                primary: true;
+                clicked => {
+                    ReplyWrite.thread-confirm = false;
+                    ReplyWrite.thread-fetch-all();
+                }
+            }
+        }
+    }
+}
+
 component ReportDialog inherits FadeIn {
     in property <length> avail-height;
     property <length> list-height: ReplyWrite.report-rows.length * 36px + (ReplyWrite.report-with-content ? 96px : 0);
@@ -670,6 +724,17 @@ export component ReplyWriteLayer inherits Rectangle {
         }
     }
     if root.owned && ReplyWrite.confirm-delete: ConfirmDelete {
+        width: min(360px, root.width - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+    }
+
+    if root.owned && ReplyWrite.thread-confirm: Scrim {
+        dismiss => {
+            ReplyWrite.thread-confirm = false;
+        }
+    }
+    if root.owned && ReplyWrite.thread-confirm: ConfirmThread {
         width: min(360px, root.width - 48px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;

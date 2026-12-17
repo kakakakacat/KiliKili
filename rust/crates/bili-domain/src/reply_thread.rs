@@ -37,6 +37,15 @@
 //! 哈希序下这个「第一个」是不确定的，这里按昵称字典序取。
 //! 待合成的 id 集合则按**登记顺序**处理（基线 `Set<int>` 是 LinkedHashSet），
 //! 它会影响 anchor 落在哪一条子评论上。
+//!
+//! ## 什么时候建、要不要先问（#1004）
+//!
+//! 建树要整楼的数据，所以点「线程化展示」时往往得先把剩下的页拉完。
+//! 拉不拉、问不问、两轮之间隔多久、进度怎么算，换宿主也得一样，放在
+//! [`toggle_action`] / [`next_round`] / [`fetch_progress`] 里；宿主只管
+//! 发请求、弹框、计时。对应基线 `reply_reply/view.dart` 里那个按钮的
+//! `onPressed` 与 `controller.dart` 的 `_fetchNextReply`，带上 PiliPlus
+//! `f61cdab35` 的改动（建好后变切换、剩余页少时不问、空列表不建）。
 
 use std::collections::{HashMap, HashSet};
 
@@ -487,6 +496,166 @@ fn walk(
     count
 }
 
+/// 楼中楼一页的条数。`DetailList` 请求不带页大小，服务端默认 20；基线
+/// 估算剩余页数时也写死 20。
+pub const THREAD_PAGE_SIZE: i64 = 20;
+
+/// 剩余页数少于这个就不问，直接拉（PiliPlus `f61cdab35`）。
+pub const CONFIRM_MIN_REMAINING_PAGES: i64 = 5;
+
+/// 拉全楼时两轮请求之间的间隔，毫秒。基线 `_createReplyTimer` 的 300ms：
+/// 一口气连发容易被风控，这也是确认框里那句提醒的由来。
+pub const FETCH_ROUND_INTERVAL_MS: u64 = 300;
+
+/// 宿主眼下的楼中楼状态，[`toggle_action`] 据此决定点按钮干什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ThreadFetchState {
+    /// 树已经建好了（不论眼下摆的是树还是平铺）。
+    pub built: bool,
+    /// 正在拉全楼（一轮请求在路上，或在两轮之间等着）。
+    pub fetching: bool,
+    /// 楼中楼已经翻到底。
+    pub end: bool,
+    /// 还有一张没展开的折叠卡（`fold_card`）。翻到底以后还要拉一次
+    /// `FoldList` 才算全。
+    pub fold_pending: bool,
+    /// 楼主给的回复总数；未知时为负。
+    pub count: i64,
+    /// 已经取回的页数（首屏算一页）。
+    pub pages_loaded: i64,
+    /// 已经取回的条数（含折叠列表里的）。
+    pub loaded: usize,
+}
+
+/// 点「线程化展示」该做什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum ThreadToggle {
+    /// 树已经建好：在树形与平铺之间切换。
+    Switch,
+    /// 数据已全：直接建树。
+    Build,
+    /// 数据已全但一条都没有：什么也不做（PiliPlus `f61cdab35`：空列表不建树）。
+    Nothing,
+    /// 正在拉，提示「正在拉取评论，请稍后」。
+    Busy,
+    /// 不问，直接开始拉。
+    Fetch,
+    /// 先确认「是否加载全部评论」，确认了再拉。
+    Confirm,
+}
+
+/// 点「线程化展示」该做什么（基线 `view.dart` 那个按钮的 `onPressed`）。
+///
+/// 与 PiliPlus 有一处不同：上游只要有折叠卡就不问，不管后面还剩几页；
+/// 这里只有**翻到底、只差折叠卡**时才不问（#1004 的写法），没到底时照样
+/// 按剩余页数判——折叠卡与剩余页数无关，不该替一大楼省掉确认。
+#[must_use]
+pub fn toggle_action(state: &ThreadFetchState) -> ThreadToggle {
+    if state.built {
+        return ThreadToggle::Switch;
+    }
+    if state.end && !state.fold_pending {
+        return if state.loaded == 0 {
+            ThreadToggle::Nothing
+        } else {
+            ThreadToggle::Build
+        };
+    }
+    if state.fetching {
+        return ThreadToggle::Busy;
+    }
+    if state.end {
+        // 只差折叠卡：一次请求的事。
+        return ThreadToggle::Fetch;
+    }
+    if state.count >= 0 {
+        let total = (state.count + THREAD_PAGE_SIZE - 1) / THREAD_PAGE_SIZE;
+        if total - state.pages_loaded < CONFIRM_MIN_REMAINING_PAGES {
+            return ThreadToggle::Fetch;
+        }
+    }
+    ThreadToggle::Confirm
+}
+
+/// 拉全楼时下一轮做什么。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub enum ThreadRound {
+    /// 取下一页楼中楼。
+    Page,
+    /// 已经到底，取折叠列表（`FoldList`）。
+    Fold,
+    /// 齐了，建树。
+    Build,
+}
+
+/// 拉全楼时下一轮做什么（基线 `_fetchNextReply`：先翻页，到底了再展开
+/// 折叠卡，都齐了建树）。
+#[must_use]
+pub const fn next_round(end: bool, fold_pending: bool) -> ThreadRound {
+    match (end, fold_pending) {
+        (false, _) => ThreadRound::Page,
+        (true, true) => ThreadRound::Fold,
+        (true, false) => ThreadRound::Build,
+    }
+}
+
+/// 拉全楼的进度，0～1（基线 `queryData` 里的 `progress`）。总数未知时为 0。
+#[must_use]
+pub fn fetch_progress(state: &ThreadFetchState) -> f32 {
+    if state.end && !state.fold_pending {
+        return 1.0;
+    }
+    if state.count <= 0 {
+        return 0.0;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let ratio = state.loaded as f32 / state.count as f32;
+    ratio.clamp(0.0, 1.0)
+}
+
+/// 按 id 去重，留第一次出现的（基线 `buildTree` 的
+/// `data.retainWhere((i) => seen.add(i.id))`）。[`build`] 要求 `data` 已去重；
+/// 翻页时服务端偶尔会把同一条再发一次，宿主拿自己那份列表调它。
+pub fn dedup_by_id<T>(items: &mut Vec<T>, id: impl Fn(&T) -> i64) {
+    let mut seen = HashSet::new();
+    items.retain(|item| seen.insert(id(item)));
+}
+
+impl From<&ReplyEntity> for ReplyThreadItem {
+    fn from(r: &ReplyEntity) -> Self {
+        Self {
+            id: r.id,
+            parent: r.parent,
+            dialog: r.dialog,
+            ctime: r.ctime,
+            member: r.member.clone(),
+            parent_member: r.parent_member.clone(),
+            members: r.content.members.clone(),
+        }
+    }
+}
+
+/// [`build`] 的实体版：宿主手上是 [`ReplyEntity`]，这里投影后再建。
+///
+/// `data` 为空时返回 `None`——没有东西可接，不建树（PiliPlus `f61cdab35`）。
+#[must_use]
+pub fn build_entities(
+    data: &[ReplyEntity],
+    removed: &HashMap<i64, ReplyEntity>,
+    root_id: i64,
+    fold_depth: i32,
+) -> Option<Vec<ReplyThreadRow>> {
+    if data.is_empty() {
+        return None;
+    }
+    let items: Vec<ReplyThreadItem> = data.iter().map(ReplyThreadItem::from).collect();
+    let removed: HashMap<i64, ReplyThreadItem> = removed
+        .iter()
+        .map(|(id, r)| (*id, ReplyThreadItem::from(r)))
+        .collect();
+    Some(build(&items, &removed, root_id, fold_depth))
+}
+
 /// 基线 `_placeholder`：只要身份、一个用于排序的 `ctime`，以及一个用来
 /// 显示「回复了谁」的作者。
 fn placeholder_of(node: &SynthNode, root_id: i64) -> ReplyEntity {
@@ -705,5 +874,140 @@ mod tests {
         let placeholder = rows[0].placeholder.as_ref().expect("占位要带实体");
         assert_eq!(placeholder.member.name, "查无此人");
         assert_eq!(placeholder.member.mid, 0);
+    }
+
+    fn state(count: i64, pages_loaded: i64) -> ThreadFetchState {
+        ThreadFetchState {
+            count,
+            pages_loaded,
+            loaded: 20,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn built_tree_only_switches() {
+        let s = ThreadFetchState {
+            built: true,
+            fetching: true,
+            ..state(1000, 1)
+        };
+        assert_eq!(toggle_action(&s), ThreadToggle::Switch);
+    }
+
+    #[test]
+    fn complete_list_builds_and_empty_does_nothing() {
+        let s = ThreadFetchState {
+            end: true,
+            ..state(20, 1)
+        };
+        assert_eq!(toggle_action(&s), ThreadToggle::Build);
+        let empty = ThreadFetchState { loaded: 0, ..s };
+        assert_eq!(toggle_action(&empty), ThreadToggle::Nothing);
+    }
+
+    #[test]
+    fn fetching_is_busy() {
+        let s = ThreadFetchState {
+            fetching: true,
+            ..state(1000, 3)
+        };
+        assert_eq!(toggle_action(&s), ThreadToggle::Busy);
+    }
+
+    #[test]
+    fn only_fold_card_left_fetches_without_asking() {
+        let s = ThreadFetchState {
+            end: true,
+            fold_pending: true,
+            ..state(1000, 1)
+        };
+        assert_eq!(toggle_action(&s), ThreadToggle::Fetch);
+    }
+
+    #[test]
+    fn fold_card_does_not_skip_confirm_for_a_long_thread() {
+        let s = ThreadFetchState {
+            fold_pending: true,
+            ..state(1000, 1)
+        };
+        assert_eq!(toggle_action(&s), ThreadToggle::Confirm);
+    }
+
+    #[test]
+    fn few_remaining_pages_fetch_directly() {
+        // 99 条 = 5 页，取了 1 页还剩 4 页。
+        assert_eq!(toggle_action(&state(99, 1)), ThreadToggle::Fetch);
+        // 101 条 = 6 页，取了 1 页还剩 5 页：要问。
+        assert_eq!(toggle_action(&state(101, 1)), ThreadToggle::Confirm);
+        // 同样 6 页，取了 2 页就不问了。
+        assert_eq!(toggle_action(&state(101, 2)), ThreadToggle::Fetch);
+    }
+
+    #[test]
+    fn unknown_count_asks() {
+        assert_eq!(toggle_action(&state(-1, 1)), ThreadToggle::Confirm);
+    }
+
+    #[test]
+    fn rounds_page_then_fold_then_build() {
+        assert_eq!(next_round(false, true), ThreadRound::Page);
+        assert_eq!(next_round(false, false), ThreadRound::Page);
+        assert_eq!(next_round(true, true), ThreadRound::Fold);
+        assert_eq!(next_round(true, false), ThreadRound::Build);
+    }
+
+    #[test]
+    fn progress_is_clamped_and_full_at_end() {
+        assert!((fetch_progress(&state(40, 1)) - 0.5).abs() < f32::EPSILON);
+        assert!((fetch_progress(&state(10, 1)) - 1.0).abs() < f32::EPSILON);
+        assert!(fetch_progress(&state(-1, 1)).abs() < f32::EPSILON);
+        let end = ThreadFetchState {
+            end: true,
+            ..state(1000, 1)
+        };
+        assert!((fetch_progress(&end) - 1.0).abs() < f32::EPSILON);
+        let fold = ThreadFetchState {
+            fold_pending: true,
+            ..end
+        };
+        assert!(fetch_progress(&fold) < 1.0);
+    }
+
+    #[test]
+    fn dedup_keeps_first_occurrence() {
+        let mut v = vec![(1, 'a'), (2, 'b'), (1, 'c'), (3, 'd'), (2, 'e')];
+        dedup_by_id(&mut v, |x| x.0);
+        assert_eq!(v, vec![(1, 'a'), (2, 'b'), (3, 'd')]);
+    }
+
+    #[test]
+    fn build_entities_skips_empty_and_projects_fields() {
+        assert!(build_entities(&[], &HashMap::new(), 1, 0).is_none());
+        let kid = ReplyEntity {
+            id: 11,
+            parent: 10,
+            dialog: 10,
+            ctime: 5,
+            ..Default::default()
+        };
+        let removed: HashMap<i64, ReplyEntity> = [(
+            10,
+            ReplyEntity {
+                id: 10,
+                parent: 1,
+                dialog: 10,
+                ctime: 1,
+                ..Default::default()
+            },
+        )]
+        .into_iter()
+        .collect();
+        let rows = build_entities(&[kid], &removed, 1, 0).expect("非空要建");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].source, ReplyRowSource::Removed);
+        assert_eq!(rows[0].reason, ReplyRowReason::Blocked);
+        assert_eq!(rows[1].index, Some(0));
+        assert_eq!(rows[1].depth, 1);
     }
 }

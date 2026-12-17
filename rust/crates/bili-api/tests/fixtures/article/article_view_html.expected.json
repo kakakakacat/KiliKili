@@ -15,6 +15,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -29,6 +30,7 @@
         {
           "bold": true,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -43,6 +45,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -57,6 +60,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -71,6 +75,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -85,6 +90,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.1,
           "emoji_url": "//i0.example.invalid/bfs/emote/doge.png",
           "font_size": 16.0,
@@ -112,6 +118,7 @@
         {
           "bold": true,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 21.0,
@@ -160,6 +167,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 15.75,
@@ -208,6 +216,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -236,6 +245,7 @@
             {
               "bold": false,
               "color": null,
+              "dark_color": null,
               "emoji_size": 1.0,
               "emoji_url": null,
               "font_size": 16.0,
@@ -256,6 +266,7 @@
             {
               "bold": false,
               "color": null,
+              "dark_color": null,
               "emoji_size": 1.0,
               "emoji_url": null,
               "font_size": 16.0,
@@ -289,6 +300,7 @@
             {
               "bold": false,
               "color": null,
+              "dark_color": null,
               "emoji_size": 1.0,
               "emoji_url": null,
               "font_size": 16.0,
@@ -339,6 +351,7 @@
         {
           "bold": false,
           "color": 4294901760,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,
@@ -353,6 +366,7 @@
         {
           "bold": false,
           "color": null,
+          "dark_color": null,
           "emoji_size": 1.0,
           "emoji_url": null,
           "font_size": 16.0,

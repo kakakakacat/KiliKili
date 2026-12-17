@@ -21,6 +21,7 @@
 //! `live-area-fav=n` 点常用第 n 项。
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -30,7 +31,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::image_url;
 use bili_domain::live::{LiveArea, LiveAreaGroup};
 use bili_domain::live_area::{self, LiveFavEditor};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
 use virtual_list::{Config, Sizing};
 
@@ -57,6 +58,9 @@ struct State {
     groups: Vec<LiveAreaGroup>,
     current: usize,
     editor: LiveFavEditor,
+    fav_rows: Rc<VecModel<LiveTagItem>>,
+    // 常用与当前分组可能引用同一个官方地址；并发时也只取一次。
+    pending_icons: HashSet<String>,
     /// 当前分组的宫格，界面只实例化可见区附近的几格（#938）。
     rows: Rc<SlotList<LiveTagItem>>,
 }
@@ -89,6 +93,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         },
     ));
     let ui = app.global::<LiveTags>();
+    let fav_rows = Rc::new(VecModel::default());
+    ui.set_fav(fav_rows.clone().into());
     ui.set_items(rows.source());
     ui.set_slots(rows.rows(0));
     ui.set_spots(rows.spots(0));
@@ -112,16 +118,17 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         groups: Vec::new(),
         current: 0,
         editor: LiveFavEditor::new(),
+        fav_rows,
+        pending_icons: HashSet::new(),
         rows,
     }));
 }
 
-/// 分区宫格的排法（这里与分区详情的「显示菜单」共用）：格高 80、格距 10
-/// （基线 `SliverGridDelegateWithMaxCrossAxisExtent`）。列数由界面按宽度报来，
-/// 这里只是初值。
+/// 目录与分区详情共用。格距与 `LiveLabelMetrics.grid-gap` 一致；格高、列数
+/// 由 Slint 按字号和窗口宽度报来，此处只给初值。
 pub(super) fn area_grid_config() -> Config {
     Config {
-        sizing: Sizing::Fixed(80.),
+        sizing: Sizing::Fixed(48.),
         lanes: 4,
         spacing: 10.,
         cross_spacing: 10.,
@@ -159,6 +166,7 @@ pub fn open() {
 fn load(with_fav: bool) {
     let job = with_state(|s| {
         s.generation += 1;
+        s.pending_icons.clear();
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<LiveTags>();
             ui.set_phase(FeedPhase::Loading);
@@ -230,6 +238,8 @@ fn areas_loaded(generation: u64, result: Result<Vec<LiveAreaGroup>, LoadError>) 
                 ui.set_current(0);
                 ui.set_phase(FeedPhase::Ready);
                 show_group(s);
+                // 常用接口通常省略 pic；目录到达后可以按同一分区补齐官方图片。
+                publish_fav(s);
             }
             Err(e) => {
                 eprintln!("[live_area] 取分区列表失败：{e}");
@@ -257,7 +267,7 @@ fn fav_loaded(generation: u64, tags: Option<Vec<LiveArea>>) {
 }
 
 /// 常用区块与编辑状态。
-fn publish_fav(s: &State) {
+fn publish_fav(s: &mut State) {
     let Some(app) = s.window.upgrade() else {
         return;
     };
@@ -265,20 +275,58 @@ fn publish_fav(s: &State) {
     ui.set_editing(s.editing);
     let tags = s.editor.tags();
     ui.set_fav_loaded(tags.is_some());
-    let names: Vec<SharedString> = tags
+    let rows: Vec<LiveTagItem> = tags
         .unwrap_or_default()
         .iter()
-        .map(|a| a.name.clone().unwrap_or_default().into())
+        .map(|area| label_row(s, area, fav_icon_url(area, &s.groups)))
         .collect();
-    ui.set_fav(ModelRc::new(VecModel::from(names)));
+    let pending = pending_icons(&rows);
+    s.fav_rows.set_vec(rows);
+    load_icons(s, pending);
 }
 
-fn icon_url(area: &LiveArea) -> String {
+pub(super) fn icon_url(area: &LiveArea) -> String {
     area.pic
         .as_deref()
         .filter(|u| !u.is_empty())
         .map(|u| image_url::thumbnail(u, image_url::DEFAULT_QUALITY))
         .unwrap_or_default()
+}
+
+// 常用接口通常省略 pic；只按领域层定义的分区身份匹配目录中同一官方图标。
+fn fav_icon_url(area: &LiveArea, groups: &[LiveAreaGroup]) -> String {
+    let own = icon_url(area);
+    if !own.is_empty() || !live_area::can_toggle(area) {
+        return own;
+    }
+    groups
+        .iter()
+        .flat_map(|group| &group.areas)
+        .filter(|candidate| live_area::same_area(candidate, area))
+        .map(icon_url)
+        .find(|url| !url.is_empty())
+        .unwrap_or_default()
+}
+
+fn label_row(s: &State, area: &LiveArea, url: String) -> LiveTagItem {
+    LiveTagItem {
+        name: area.name.clone().unwrap_or_default().into(),
+        icon: s
+            .covers
+            .cached(&url)
+            .map(Image::from_rgba8)
+            .unwrap_or_default(),
+        icon_url: url.into(),
+        can_toggle: live_area::can_toggle(area),
+        fav: s.editor.is_fav(area),
+    }
+}
+
+fn pending_icons(rows: &[LiveTagItem]) -> Vec<String> {
+    rows.iter()
+        .filter(|r| !r.icon_url.is_empty() && r.icon.size().width == 0)
+        .map(|r| r.icon_url.to_string())
+        .collect()
 }
 
 /// 摆当前分组的宫格并取图标。
@@ -290,48 +338,49 @@ fn show_group(s: &mut State) {
     let rows: Vec<LiveTagItem> = group
         .areas
         .iter()
-        .map(|a| {
-            let url = icon_url(a);
-            LiveTagItem {
-                name: a.name.clone().unwrap_or_default().into(),
-                icon: s
-                    .covers
-                    .cached(&url)
-                    .map(Image::from_rgba8)
-                    .unwrap_or_default(),
-                icon_url: url.into(),
-                can_toggle: live_area::can_toggle(a),
-                fav: s.editor.is_fav(a),
-            }
-        })
+        .map(|a| label_row(s, a, icon_url(a)))
         .collect();
-    let pending: Vec<(usize, String)> = rows
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| !r.icon_url.is_empty() && s.covers.cached(&r.icon_url).is_none())
-        .map(|(i, r)| (i, r.icon_url.to_string()))
-        .collect();
+    let pending = pending_icons(&rows);
     s.rows.set_vec(rows);
+    load_icons(s, pending);
+}
+
+fn load_icons(s: &mut State, urls: Vec<String>) {
     let generation = s.generation;
-    let current = s.current;
-    for (i, url) in pending {
+    for url in urls {
+        if !s.pending_icons.insert(url.clone()) {
+            continue;
+        }
         let covers = s.covers.clone();
         s.rt.spawn(async move {
-            if let Some(px) = covers.load(&url).await {
-                let _ = slint::invoke_from_event_loop(move || {
-                    with_state(|s| {
-                        if s.generation != generation || s.current != current {
-                            return;
-                        }
-                        if let Some(mut r) = s.rows.row_data(i)
-                            && r.icon_url.as_str() == url
+            let pixels = covers.load(&url).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                with_state(|s| {
+                    if s.generation != generation {
+                        return;
+                    }
+                    s.pending_icons.remove(&url);
+                    let Some(pixels) = pixels else { return };
+                    let icon = Image::from_rgba8(pixels);
+                    // 等图的过程中用户可能切分组或编辑常用；按当前 URL 而不是旧下标回填。
+                    for i in 0..s.rows.row_count() {
+                        if let Some(mut row) = s.rows.row_data(i)
+                            && row.icon_url.as_str() == url
                         {
-                            r.icon = Image::from_rgba8(px);
-                            s.rows.set_row_data(i, r);
+                            row.icon = icon.clone();
+                            s.rows.set_row_data(i, row);
                         }
-                    });
+                    }
+                    for i in 0..s.fav_rows.row_count() {
+                        if let Some(mut row) = s.fav_rows.row_data(i)
+                            && row.icon_url.as_str() == url
+                        {
+                            row.icon = icon.clone();
+                            s.fav_rows.set_row_data(i, row);
+                        }
+                    }
                 });
-            }
+            });
         });
     }
 }
@@ -497,4 +546,46 @@ pub fn debug_run(action: &str) -> bool {
         return false;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn favorite_icon_uses_own_url_or_exact_upstream_area() {
+        let favorite = LiveArea {
+            id: 7,
+            parent_id: 2,
+            name: Some("常用名称".into()),
+            pic: None,
+            parent_name: None,
+        };
+        let different_parent = LiveArea {
+            parent_id: 3,
+            pic: Some("https://i0.example-cdn.test/wrong.png".into()),
+            ..favorite.clone()
+        };
+        let exact = LiveArea {
+            name: Some("目录名称".into()),
+            pic: Some("https://i0.example-cdn.test/area.png".into()),
+            ..favorite.clone()
+        };
+        let groups = [LiveAreaGroup {
+            name: "测试分组".into(),
+            areas: vec![different_parent.clone()],
+        }];
+        assert!(fav_icon_url(&favorite, &groups).is_empty());
+
+        let groups = [LiveAreaGroup {
+            name: "测试分组".into(),
+            areas: vec![different_parent, exact.clone()],
+        }];
+        assert_eq!(fav_icon_url(&favorite, &groups), icon_url(&exact));
+        let custom = LiveArea {
+            pic: Some("https://i0.example-cdn.test/favorite.png".into()),
+            ..favorite
+        };
+        assert_eq!(fav_icon_url(&custom, &groups), icon_url(&custom));
+    }
 }

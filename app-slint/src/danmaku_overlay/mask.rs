@@ -142,7 +142,7 @@ mod tests {
         let frames = file.decode_segment(0).unwrap();
         let (size, pixels) = raster(&frames[1].svg).unwrap();
         assert_eq!(size, (320, 180));
-        assert!(pixels.chunks_exact(4).any(|p| p[3] == 0));
-        assert!(pixels.chunks_exact(4).any(|p| p[3] == 255));
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
     }
 }

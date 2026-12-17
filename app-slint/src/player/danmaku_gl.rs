@@ -320,36 +320,35 @@ impl DanmakuGl {
             o.video_size
                 .is_some_and(|video| bili_domain::danmaku_mask::compatible_aspect(b.size, video))
         });
-        if let Some(bitmap) = &mask {
-            if self
+        if let Some(bitmap) = &mask
+            && self
                 .mask_texture
                 .as_ref()
                 .is_none_or(|(previous, _)| !Arc::ptr_eq(previous, bitmap))
-            {
-                if let Some((_, texture)) = self.mask_texture.take() {
-                    // SAFETY: 上下文 current，纹理由本实例创建。
-                    unsafe {
-                        gpu.gl.delete_texture(texture);
-                    }
+        {
+            if let Some((_, texture)) = self.mask_texture.take() {
+                // SAFETY: 上下文 current，纹理由本实例创建。
+                unsafe {
+                    gpu.gl.delete_texture(texture);
                 }
-                // SAFETY: 后台给出的 RGBA 长度与位图尺寸一致。
-                if let Ok(texture) = unsafe {
-                    gpu.upload(
-                        &bitmap.pixels,
-                        SpriteSize {
-                            width: bitmap.size.0,
-                            height: bitmap.size.1,
-                            margin: 0,
-                        },
-                    )
-                } {
-                    self.mask_texture = Some((bitmap.clone(), texture));
-                }
+            }
+            // SAFETY: 后台给出的 RGBA 长度与位图尺寸一致。
+            if let Ok(texture) = unsafe {
+                gpu.upload(
+                    &bitmap.pixels,
+                    SpriteSize {
+                        width: bitmap.size.0,
+                        height: bitmap.size.1,
+                        margin: 0,
+                    },
+                )
+            } {
+                self.mask_texture = Some((bitmap.clone(), texture));
             }
         }
         let mask_texture = mask
             .as_ref()
-            .and_then(|_| self.mask_texture.as_ref())
+            .and(self.mask_texture.as_ref())
             .and_then(|(_, texture)| o.video_size.map(|video| (*texture, video)));
         let mut quads = Vec::new();
         if let Some(scene) = &o.scene {

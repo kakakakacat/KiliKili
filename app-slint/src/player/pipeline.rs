@@ -204,7 +204,9 @@ impl<T: Output> Pipeline<T> {
         let mut overlay = input.overlay;
         if let Some(o) = &mut overlay {
             o.video_size = bili_domain::danmaku_mask::supported_video_size(
-                input.player.video_size(), input.player.video_rotation());
+                input.player.video_size(),
+                input.player.video_rotation(),
+            );
         }
         let overlay = self.sync_layered(overlay, input.loader);
         if self.interp.engaged() {

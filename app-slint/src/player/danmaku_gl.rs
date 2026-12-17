@@ -347,7 +347,9 @@ impl DanmakuGl {
                 }
             }
         }
-        let mask_texture = mask.as_ref().and_then(|_| self.mask_texture.as_ref())
+        let mask_texture = mask
+            .as_ref()
+            .and_then(|_| self.mask_texture.as_ref())
             .and_then(|(_, texture)| o.video_size.map(|video| (*texture, video)));
         let mut quads = Vec::new();
         if let Some(scene) = &o.scene {
@@ -569,8 +571,7 @@ impl Gpu {
             gl.bind_texture(glow::TEXTURE_2D, mask.map(|(texture, _)| texture));
             if let Some((_, video)) = mask {
                 // mpv 当前按原比例居中加黑边；遮罩用同一 fit 映射，窗口变化每帧重算。
-                let scale = (size.0 as f32 / video.0 as f32)
-                    .min(size.1 as f32 / video.1 as f32);
+                let scale = (size.0 as f32 / video.0 as f32).min(size.1 as f32 / video.1 as f32);
                 let mw = video.0 as f32 * scale;
                 let mh = video.1 as f32 * scale;
                 gl.uniform_4_f32(

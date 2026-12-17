@@ -12,6 +12,8 @@ import { Theme } from "theme.slint";
 import { TopBar } from "follow_page.slint";
 import { Slider } from "std-widgets.slint";
 import { Tile, Toggle } from "settings_page.slint";
+import { FadeIn } from "pop_in.slint";
+import { SettingsSubpagePanel, SettingsSubpageSection, SettingsSubpageStyle } from "settings_subpage_style.slint";
 
 export struct SponsorSettingRow {
     title: string,
@@ -68,15 +70,10 @@ export global SponsorSetting {
 }
 
 // 基线 `Divider(thickness: 16)`。
-component Band inherits Rectangle {
-    height: 16px;
-    background: Theme.outline.with-alpha(0.1);
-}
-
 // 基线 `Divider(height: 1)`。
 component Line inherits Rectangle {
     height: 1px;
-    background: Theme.outline.with-alpha(0.1);
+    background: Design.border-subtle;
 }
 
 component Dot inherits Rectangle {
@@ -92,8 +89,8 @@ component CategoryRow inherits Rectangle {
     in property <SponsorSettingRow> item;
     in property <int> index;
     property <color> mode-color: item.disabled ? Theme.outline.with-alpha(0.7) : Theme.primary;
-    height: max(56px, box.preferred-height);
-    background: touch.has-hover && !item.disabled ? Theme.hover-fill : transparent;
+    height: max(SettingsSubpageStyle.min-row, box.preferred-height);
+    background: touch.has-hover && !item.disabled ? Design.hover : transparent;
     touch := TouchArea {
         enabled: !root.item.disabled;
         mouse-cursor: pointer;
@@ -123,10 +120,11 @@ component CategoryRow inherits Rectangle {
                 color: root.item.disabled ? Theme.outline : Theme.on-surface;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
+                wrap: word-wrap;
             }
 
             Rectangle {
-                width: mode.preferred-width;
+                width: min(mode.preferred-width, box.width * 0.4);
                 height: 36px;
                 mode := HorizontalLayout {
                     spacing: 2px;
@@ -135,6 +133,7 @@ component CategoryRow inherits Rectangle {
                         font-size: 14px;
                         color: root.mode-color;
                         vertical-alignment: center;
+                        wrap: word-wrap;
                     }
 
                     VerticalLayout {
@@ -171,10 +170,12 @@ component Trailing inherits VerticalLayout {
     in property <string> text;
     in property <color> color: Theme.on-surface;
     alignment: center;
+    max-width: Design.fluid(0.26, 76px, 150px);
     Text {
         text: root.text;
         font-size: 13px;
         color: root.color;
+        wrap: char-wrap;
     }
 }
 
@@ -237,8 +238,8 @@ component ChannelSlider inherits HorizontalLayout {
     }
 }
 
-component PickerLayer inherits Rectangle {
-    background: #00000052;
+component PickerLayer inherits FadeIn {
+    background: Design.modal-scrim;
     TouchArea {
         clicked => {
             SponsorSetting.picker-cancel();
@@ -381,7 +382,7 @@ component PickerLayer inherits Rectangle {
 
 export component SponsorSettingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: SettingsSubpageStyle.background;
 
     VerticalLayout {
         TopBar {
@@ -401,113 +402,144 @@ export component SponsorSettingPage inherits Rectangle {
                 // 底下留白（基线 55 + 底部安全区）。
                 content-height: col.preferred-height + 55px;
                 col := VerticalLayout {
-                    x: 0;
+                    x: (body.width - self.width) / 2;
                     y: 0;
-                    width: root.width;
+                    width: SettingsSubpageStyle.column(body.width);
                     height: self.preferred-height;
                     alignment: start;
-                    Band { }
-                    Tile {
-                        title: "服务器状态";
-                        clicked => {
-                            SponsorSetting.status-tap();
-                        }
-                        Trailing {
-                            text: SponsorSetting.status-text;
-                            color: SponsorSetting.status-kind == 1 ? Theme.primary
-                                : SponsorSetting.status-kind == 2 ? Theme.error : Theme.on-surface;
-                        }
-                    }
+                    spacing: SettingsSubpageStyle.group-gap;
+                    padding-top: SettingsSubpageStyle.group-gap;
+                    SettingsSubpageSection { text: "服务器与偏好"; }
+                    SettingsSubpagePanel {
+                        height: prefs.preferred-height;
+                        prefs := VerticalLayout {
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "服务器状态";
+                                clicked => {
+                                    SponsorSetting.status-tap();
+                                }
+                                Trailing {
+                                    text: SponsorSetting.status-text;
+                                    color: SponsorSetting.status-kind == 1 ? Theme.primary
+                                        : SponsorSetting.status-kind == 2 ? Theme.error : Theme.on-surface;
+                                }
+                            }
 
-                    Band { }
-                    Tile {
-                        title: "最短片段时长";
-                        subtitle: "忽略短于此时长的片段";
-                        clicked => {
-                            SponsorSetting.limit-tap();
-                        }
-                        Trailing {
-                            text: SponsorSetting.limit-text;
-                        }
-                    }
+                            Line { }
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "最短片段时长";
+                                subtitle: "忽略短于此时长的片段";
+                                clicked => {
+                                    SponsorSetting.limit-tap();
+                                }
+                                Trailing {
+                                    text: SponsorSetting.limit-text;
+                                }
+                            }
 
-                    Line { }
-                    Tile {
-                        title: "显示跳过Toast";
-                        clicked => {
-                            SponsorSetting.toast-tap();
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                on: SponsorSetting.toast-on;
+                            Line { }
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "显示跳过Toast";
+                                clicked => {
+                                    SponsorSetting.toast-tap();
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Toggle {
+                                        glass: true;
+                                        on: SponsorSetting.toast-on;
+                                    }
+                                }
+                            }
+
+                            Line { }
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "跳过次数统计跟踪";
+                                // 基线照搬原扩展的说明。
+                                subtitle: "此功能追踪您跳过了哪些片段，让用户知道他们提交的片段帮助了多少人。同时点赞会作为依据，确保垃圾信息不会污染数据库。在您每次跳过片段时，我们都会向服务器发送一条消息。希望大家开启此项设置，以便得到更准确的统计数据。:)";
+                                clicked => {
+                                    SponsorSetting.track-tap();
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Toggle {
+                                        glass: true;
+                                        on: SponsorSetting.track-on;
+                                    }
+                                }
+                            }
+
+                            Line { }
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "您的信息";
+                                subtitle: SponsorSetting.info-text;
+                                subtitle-color: SponsorSetting.info-error ? Theme.error : Theme.outline;
+                                clicked => {
+                                    SponsorSetting.info-tap();
+                                }
                             }
                         }
                     }
-
-                    Line { }
-                    Tile {
-                        title: "跳过次数统计跟踪";
-                        // 基线照搬原扩展的说明。
-                        subtitle: "此功能追踪您跳过了哪些片段，让用户知道他们提交的片段帮助了多少人。同时点赞会作为依据，确保垃圾信息不会污染数据库。在您每次跳过片段时，我们都会向服务器发送一条消息。希望大家开启此项设置，以便得到更准确的统计数据。:)";
-                        clicked => {
-                            SponsorSetting.track-tap();
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                on: SponsorSetting.track-on;
+                    SettingsSubpageSection { text: "跳过类别"; }
+                    SettingsSubpagePanel {
+                        height: categories.preferred-height;
+                        categories := VerticalLayout {
+                            for r[i] in SponsorSetting.rows: VerticalLayout {
+                                if i > 0: Line { }
+                                CategoryRow {
+                                    item: r;
+                                    index: i;
+                                }
                             }
                         }
                     }
+                    SettingsSubpageSection { text: "服务信息"; }
+                    SettingsSubpagePanel {
+                        height: details.preferred-height;
+                        details := VerticalLayout {
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "用户ID";
+                                subtitle: SponsorSetting.user-id;
+                                clicked => {
+                                    SponsorSetting.user-id-tap();
+                                }
+                            }
 
-                    Line { }
-                    Tile {
-                        title: "您的信息";
-                        subtitle: SponsorSetting.info-text;
-                        subtitle-color: SponsorSetting.info-error ? Theme.error : Theme.outline;
-                        clicked => {
-                            SponsorSetting.info-tap();
+                            Line { }
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "服务器地址";
+                                subtitle: SponsorSetting.server;
+                                clicked => {
+                                    SponsorSetting.server-tap();
+                                }
+                            }
+
+                            Line { }
+                            Tile {
+                                glass: true;
+                                subtitle-char-wrap: true;
+                                title: "关于空降助手";
+                                subtitle: "https://github.com/hanydd/BilibiliSponsorBlock";
+                                clicked => {
+                                    SponsorSetting.about-tap();
+                                }
+                            }
                         }
                     }
-
-                    Band { }
-                    for r[i] in SponsorSetting.rows: VerticalLayout {
-                        if i > 0: Line { }
-                        CategoryRow {
-                            item: r;
-                            index: i;
-                        }
-                    }
-
-                    Band { }
-                    Tile {
-                        title: "用户ID";
-                        subtitle: SponsorSetting.user-id;
-                        clicked => {
-                            SponsorSetting.user-id-tap();
-                        }
-                    }
-
-                    Line { }
-                    Tile {
-                        title: "服务器地址";
-                        subtitle: SponsorSetting.server;
-                        clicked => {
-                            SponsorSetting.server-tap();
-                        }
-                    }
-
-                    Band { }
-                    Tile {
-                        title: "关于空降助手";
-                        subtitle: "https://github.com/hanydd/BilibiliSponsorBlock";
-                        clicked => {
-                            SponsorSetting.about-tap();
-                        }
-                    }
-
-                    Band { }
                 }
             }
         }

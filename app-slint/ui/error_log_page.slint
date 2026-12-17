@@ -7,8 +7,9 @@
 //
 // 读、解析、报告文本与哪一帧算本应用自己的都在 Rust（bili_store::error_log，
 // 宿主一侧 src/settings/logs.rs），这里只摆。
-import { Design } from "design.slint";
+import { Design, Type } from "design.slint";
 import { Theme } from "theme.slint";
+import { SettingsSubpagePanel, SettingsSubpageSection, SettingsSubpageStyle } from "settings_subpage_style.slint";
 import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { MenuRow } from "history_page.slint";
@@ -71,11 +72,27 @@ export global ErrorLogUi {
 component SmallIconButton inherits Rectangle {
     in property <image> icon;
     in property <length> icon-size: 22px;
+    in property <string> label;
     callback clicked();
-    width: 34px;
-    height: 34px;
+    width: SettingsSubpageStyle.hit;
+    height: self.width;
     border-radius: self.height / 2;
-    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : transparent;
+    border-width: key-focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: key-focus;
+    key-focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     Image {
         source: root.icon;
         colorize: Theme.on-surface-variant;
@@ -91,31 +108,29 @@ component SmallIconButton inherits Rectangle {
     }
 }
 
-component Card inherits Rectangle {
-    background: Theme.surface-container-low;
-    border-radius: 12px;
+component Card inherits SettingsSubpagePanel {
     VerticalLayout {
-        padding: 12px;
+        padding: SettingsSubpageStyle.group-gap;
         @children
     }
 }
 
 // 带边框的等宽文字块（错误详情 / 堆栈）。
 component CodeBox inherits Rectangle {
-    background: Theme.surface;
-    border-radius: 8px;
+    background: Design.canvas-bar;
+    border-radius: Design.cover-radius;
     border-width: 1px;
-    border-color: Theme.outline.with-alpha(0.5);
+    border-color: Design.border-subtle;
     VerticalLayout {
-        padding: 12px;
+        padding: SettingsSubpageStyle.group-gap;
         @children
     }
 }
 
 component SectionTitle inherits Text {
-    font-size: 15px;
-    font-weight: 700;
-    color: Theme.error;
+    font-size: Type.body.size;
+    font-weight: Type.section.weight;
+    color: Design.text-primary;
 }
 
 component InfoCard inherits Card {
@@ -131,15 +146,16 @@ component InfoCard inherits Card {
 
         Text {
             text: "相关信息";
-            font-size: 15px;
+            font-size: Type.section.size;
             font-weight: 700;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             overflow: elide;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
 
         SmallIconButton {
+            label: "复制相关信息";
             icon: @image-url("icons/copy.svg");
             icon-size: 16px;
             clicked => {
@@ -148,6 +164,7 @@ component InfoCard inherits Card {
         }
 
         SmallIconButton {
+            label: ErrorLogUi.info-expanded ? "收起相关信息" : "展开相关信息";
             icon: ErrorLogUi.info-expanded ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
             clicked => {
                 ErrorLogUi.toggle-info();
@@ -161,18 +178,20 @@ component InfoCard inherits Card {
             spacing: 4px;
             Text {
                 text: s.title;
-                font-size: 15px;
-                font-weight: 700;
+                font-size: Type.body.size;
+                font-weight: Type.section.weight;
                 color: Theme.primary;
+                wrap: word-wrap;
             }
 
             for kv in s.rows: TextInput {
                 read-only: true;
                 single-line: false;
-                wrap: word-wrap;
+                // 设备构建串可能没有空格；逐字折行避免挤出卡片。
+                wrap: char-wrap;
                 text: "• " + kv.key + ": " + kv.value;
-                font-size: 14px;
-                color: Theme.on-surface;
+                font-size: Type.body.size;
+                color: Design.text-primary;
             }
         }
     }
@@ -188,24 +207,26 @@ component ReportCard inherits Card {
             spacing: 6px;
             Text {
                 text: root.entry.error;
-                font-size: 15px;
+                font-size: Type.body.size;
                 font-weight: 700;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 wrap: word-wrap;
                 overflow: elide;
-                max-height: 2 * 21px;
+                max-height: 2 * Type.body.line;
             }
 
             Text {
                 text: root.entry.time;
-                font-size: 13px;
-                color: Theme.outline;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                wrap: char-wrap;
             }
         }
 
         VerticalLayout {
             alignment: start;
             SmallIconButton {
+                label: "复制这条日志";
                 icon: @image-url("icons/copy.svg");
                 icon-size: 16px;
                 clicked => {
@@ -217,6 +238,7 @@ component ReportCard inherits Card {
         VerticalLayout {
             alignment: start;
             SmallIconButton {
+                label: root.entry.expanded ? "收起这条日志" : "展开这条日志";
                 icon: root.entry.expanded ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
                 clicked => {
                     ErrorLogUi.toggle(root.index);
@@ -236,11 +258,11 @@ component ReportCard inherits Card {
             TextInput {
                 read-only: true;
                 single-line: false;
-                wrap: word-wrap;
+                wrap: char-wrap;
                 text: root.entry.error;
                 font-family: "monospace";
-                font-size: 14px;
-                color: Theme.on-surface-variant;
+                font-size: Type.body.size;
+                color: Design.text-secondary;
             }
         }
 
@@ -255,12 +277,12 @@ component ReportCard inherits Card {
                 for line in root.entry.stack: TextInput {
                     read-only: true;
                     single-line: false;
-                    wrap: word-wrap;
+                    wrap: char-wrap;
                     text: line.text;
                     font-family: "monospace";
-                    font-size: 13px;
+                    font-size: Type.meta.size;
                     font-weight: line.own ? 600 : 400;
-                    color: line.own ? Theme.on-surface : Theme.on-surface-variant;
+                    color: line.own ? Design.text-primary : Design.text-secondary;
                 }
             }
         }
@@ -269,11 +291,11 @@ component ReportCard inherits Card {
 
 export component ErrorLogPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: SettingsSubpageStyle.background;
 
     VerticalLayout {
         TopBar {
-            title: "日志";
+            title: "错误日志";
             back => {
                 root.back();
             }
@@ -288,15 +310,24 @@ export component ErrorLogPage inherits Rectangle {
 
         flick := Flickable {
             vertical-stretch: 1;
-            viewport-height: content.preferred-height;
+            content-height: content.preferred-height;
             content := VerticalLayout {
-                width: flick.width;
+                x: (flick.width - self.width) / 2;
+                width: SettingsSubpageStyle.column(flick.width);
                 alignment: start;
-                padding-left: 12px;
-                padding-right: 12px;
-                padding-bottom: 100px;
-                spacing: 12px;
+                padding-top: SettingsSubpageStyle.group-gap;
+                padding-bottom: 2 * Design.content-gap;
+                spacing: SettingsSubpageStyle.group-gap;
                 InfoCard { }
+                SettingsSubpageSection { text: "最新日志"; }
+                if ErrorLogUi.entries.length == 0: Card {
+                    Text {
+                        text: "暂无错误日志";
+                        font-size: Type.body.size;
+                        color: Design.text-secondary;
+                        wrap: word-wrap;
+                    }
+                }
                 // 卡与卡的 12 由 Rust 的 `Config.spacing` 留（同上面这层的 spacing）。
                 SlotArea {
                     viewport: MediaAnimation.clip-area(root.visible, flick.absolute-position.x, flick.absolute-position.y, flick.width, flick.height);

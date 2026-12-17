@@ -6,13 +6,15 @@
 //   默认长按倍速（动态开着时不可点）/ 删除该项」。「添加」的输入框是设置页的
 //   对话框层（SettingsDialogLayer）。
 // - 全屏 SuperChat 设置（页号 83，基线 `FullScreenSc`，fullscreen_sc.dart）：顶栏
-//   标题后一个开关与「重置」；右上两条滑杆（不透明度、缩放，0.1–1）；左下角一张
-//   预览卡，按不透明度与缩放（以左下角为原点）显示，右边缘的圆钮横拖改宽度。
+//   「显示」卡内放开关，下方是可拖宽的预览与不透明度、缩放滑杆（0.1–1）。
+//   短屏让整个设置列滚动，不把滑杆压在预览上。
 //
 // 值的读写、取整与校验在 Rust（src/settings/speed.rs、src/settings/fs_sc.rs），
 // 这里只摆放；拖动中的值在界面上跟手，松手时交给 Rust 存。
 
 import { Theme } from "theme.slint";
+import { Design, Motion, Type } from "design.slint";
+import { SettingsSubpageStyle, SettingsSubpagePanel, SettingsSubpageSection } from "settings_subpage_style.slint";
 import { TopBar } from "follow_page.slint";
 import { Slider } from "std-widgets.slint";
 import { Tile, Toggle } from "settings_page.slint";
@@ -56,13 +58,30 @@ export global FsScSetting {
 component SpeedChip inherits Rectangle {
     in property <string> text;
     callback clicked();
-    height: 40px;
-    border-radius: 20px;
-    background: touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+    in property <bool> current;
+    height: SettingsSubpageStyle.hit;
+    border-radius: Design.cover-radius;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Design.hover
+        : root.current ? SettingsSubpageStyle.selected-fill : Design.panel;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     Text {
         text: root.text;
         font-size: 14px;
-        color: Theme.on-secondary-container;
+        color: root.current ? Theme.primary : Design.text-primary;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -78,14 +97,30 @@ component SpeedChip inherits Rectangle {
 component TextAction inherits Rectangle {
     in property <string> text;
     callback clicked();
-    height: 40px;
-    width: t.preferred-width + 24px;
-    border-radius: 20px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    height: SettingsSubpageStyle.hit;
+    width: t.preferred-width + Design.content-gap * 1.5;
+    border-radius: Design.cover-radius;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Design.hover : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     t := Text {
         text: root.text;
         font-size: 14px;
         color: Theme.primary;
+        horizontal-alignment: center;
         vertical-alignment: center;
     }
 
@@ -103,12 +138,31 @@ component SheetRow inherits Rectangle {
     in property <string> text;
     in property <bool> enabled: true;
     callback clicked();
-    height: 48px;
-    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
-    HorizontalLayout {
+    height: max(SettingsSubpageStyle.min-row, row-layout.preferred-height);
+    background: touch.has-hover && root.enabled ? Design.hover : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    row-layout := HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        spacing: 16px;
+        spacing: Design.content-gap;
+        padding-top: Design.content-gap / 2;
+        padding-bottom: Design.content-gap / 2;
         VerticalLayout {
             alignment: center;
             Image {
@@ -121,8 +175,9 @@ component SheetRow inherits Rectangle {
 
         Text {
             text: root.text;
-            font-size: 14px;
-            color: root.enabled ? Theme.on-surface : Theme.outline;
+            font-size: Type.body.size;
+            color: root.enabled ? Design.text-primary : Design.text-secondary;
+            wrap: word-wrap;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
@@ -137,142 +192,137 @@ component SheetRow inherits Rectangle {
     }
 }
 
+component PlaySettingsGroup inherits SettingsSubpagePanel {
+    preferred-height: rows.preferred-height;
+    rows := VerticalLayout { @children }
+}
+
 export component SpeedSettingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    property <length> chip-width: 76px;
-    property <length> chip-gap: 8px;
-    property <int> columns: max(1, floor((root.width - 36px + root.chip-gap) / (root.chip-width + root.chip-gap)));
+    background: SettingsSubpageStyle.background;
+    property <length> column: SettingsSubpageStyle.column(root.width);
+    property <length> chip-width: SettingsSubpageStyle.hit + 28px; // 够放带小数的档位标签。
+    property <length> chip-gap: Design.content-gap / 2;
+    property <int> columns: max(1, floor((root.column + root.chip-gap) / (root.chip-width + root.chip-gap)));
+    property <bool> menu-open: SpeedSetting.menu-open;
+    property <bool> menu-retained;
+    changed menu-open => { if root.menu-open { root.menu-retained = true; } }
+    Timer {
+        interval: max(1ms, Motion.exit);
+        running: root.menu-retained && !root.menu-open;
+        triggered => { root.menu-retained = false; }
+    }
 
-    VerticalLayout {
-        TopBar {
-            title: "倍速设置";
-            back => {
-                root.back();
+    head := TopBar {
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: root.column;
+        title: "倍速设置";
+        back => { root.back(); }
+        TextAction {
+            y: (parent.height - self.height) / 2;
+            text: "重置";
+            clicked => { SpeedSetting.reset(); }
+        }
+    }
+    Flickable {
+        x: 0;
+        y: head.height;
+        width: root.width;
+        height: max(1px, root.height - self.y);
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            x: (root.width - self.width) / 2;
+            width: root.column;
+            height: self.preferred-height;
+            padding-top: SettingsSubpageStyle.group-gap;
+            padding-bottom: SettingsSubpageStyle.inset;
+            spacing: SettingsSubpageStyle.group-gap;
+            SettingsSubpageSection { text: "默认行为"; }
+            PlaySettingsGroup {
+                Tile {
+                    glass: true;
+                    enabled: false;
+                    title: "默认倍速";
+                    subtitle: SpeedSetting.default-speed;
+                    subtitle-color: Theme.primary;
+                }
+                Tile {
+                    glass: true;
+                    separator: true;
+                    title: "动态长按倍速";
+                    subtitle: "根据默认倍速长按时自动双倍";
+                    clicked => { SpeedSetting.toggle-auto(); }
+                    VerticalLayout {
+                        alignment: center;
+                        Toggle { glass: true; on: SpeedSetting.auto-long-press; }
+                    }
+                }
+                if !SpeedSetting.auto-long-press: Tile {
+                    glass: true;
+                    enabled: false;
+                    separator: true;
+                    title: "默认长按倍速";
+                    subtitle: SpeedSetting.long-press-speed;
+                    subtitle-color: Theme.primary;
+                }
+            }
+            SettingsSubpageSection { text: "常用倍速"; }
+            Text {
+                text: "点击下方档位可设置默认倍速或长按倍速";
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                height: ceil(SpeedSetting.speeds.length / root.columns) * SettingsSubpageStyle.hit
+                    + max(0, ceil(SpeedSetting.speeds.length / root.columns) - 1) * root.chip-gap;
+                for s[i] in SpeedSetting.speeds: SpeedChip {
+                    x: mod(i, root.columns) * (root.chip-width + root.chip-gap);
+                    y: floor(i / root.columns) * (SettingsSubpageStyle.hit + root.chip-gap);
+                    width: min(root.column, root.chip-width);
+                    text: s;
+                    current: s == SpeedSetting.default-speed;
+                    clicked => { SpeedSetting.tap-speed(i); }
+                }
             }
             TextAction {
-                y: (parent.height - self.height) / 2;
-                text: "重置";
-                clicked => {
-                    SpeedSetting.reset();
-                }
-            }
-        }
-
-        body := Rectangle {
-            vertical-stretch: 1;
-            Flickable {
-                x: 0;
-                y: 0;
-                width: body.width;
-                height: body.height;
-                content-height: col.preferred-height + 100px;
-                col := VerticalLayout {
-                    x: 0;
-                    y: 0;
-                    width: root.width;
-                    height: self.preferred-height;
-                    alignment: start;
-                    HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        padding-top: 6px;
-                        Text {
-                            text: "点击下方按钮设置默认（长按）倍速";
-                            font-size: 14px;
-                            color: Theme.outline;
-                            wrap: word-wrap;
-                        }
-                    }
-
-                    Tile {
-                        title: "默认倍速";
-                        subtitle: SpeedSetting.default-speed;
-                        subtitle-color: Theme.on-surface-variant;
-                    }
-
-                    Tile {
-                        title: "动态长按倍速";
-                        subtitle: "根据默认倍速长按时自动双倍";
-                        clicked => {
-                            SpeedSetting.toggle-auto();
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            Toggle {
-                                on: SpeedSetting.auto-long-press;
-                            }
-                        }
-                    }
-
-                    if !SpeedSetting.auto-long-press: Tile {
-                        title: "默认长按倍速";
-                        subtitle: SpeedSetting.long-press-speed;
-                        subtitle-color: Theme.on-surface-variant;
-                    }
-
-                    HorizontalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        padding-top: 20px;
-                        padding-bottom: 10px;
-                        spacing: 12px;
-                        alignment: start;
-                        Text {
-                            text: "倍速列表";
-                            font-size: 16px;
-                            font-weight: 500;
-                            color: Theme.on-surface;
-                            vertical-alignment: center;
-                        }
-
-                        TextAction {
-                            text: "添加";
-                            clicked => {
-                                SpeedSetting.add();
-                            }
-                        }
-                    }
-
-                    Rectangle {
-                        height: ceil(SpeedSetting.speeds.length / root.columns) * (40px + 2px) + 30px;
-                        for s[i] in SpeedSetting.speeds: SpeedChip {
-                            x: 18px + mod(i, root.columns) * (root.chip-width + root.chip-gap);
-                            y: floor(i / root.columns) * (40px + 2px);
-                            width: root.chip-width;
-                            text: s;
-                            clicked => {
-                                SpeedSetting.tap-speed(i);
-                            }
-                        }
-                    }
-                }
+                text: "添加倍速";
+                width: root.column;
+                background: SettingsSubpageStyle.selected-fill;
+                clicked => { SpeedSetting.add(); }
             }
         }
     }
 
-    // 基线 `showModalBottomSheet`：点遮罩关。
-    if SpeedSetting.menu-open: Rectangle {
-        background: #00000052;
-        TouchArea {
-            clicked => {
-                SpeedSetting.menu-close();
-            }
+    // 数据状态照旧立即响应回调，仅保留不可再次提交的退场画面。
+    Rectangle {
+        visible: root.menu-open || root.menu-retained;
+        background: Design.modal-scrim;
+        opacity: root.menu-open ? 1 : 0;
+        animate opacity {
+            duration: root.menu-open ? Motion.enter : Motion.exit;
+            easing: root.menu-open ? Motion.enter-ease : Motion.exit-ease;
         }
-
-        sheet := Rectangle {
-            width: min(root.width, 640px);
-            height: sheet-col.preferred-height;
+        TouchArea {
+            clicked => { if root.menu-open { SpeedSetting.menu-close(); } }
+        }
+        sheet := SettingsSubpagePanel {
+            width: min(root.column, 640px); // 沿用既有倍速操作面板的宽度上限。
+            height: min(sheet-col.preferred-height, root.height);
             x: (root.width - self.width) / 2;
-            y: root.height - self.height;
-            border-top-left-radius: 28px;
-            border-top-right-radius: 28px;
-            background: Theme.surface-container-low;
-            TouchArea { }
+            y: root.menu-open ? root.height - self.height : root.height;
+            background: Design.glass-dialog;
+            animate y {
+                duration: root.menu-open ? Motion.enter : Motion.exit;
+                easing: root.menu-open ? Motion.enter-ease : Motion.exit-ease;
+            }
+            TouchArea {}
             sheet-col := VerticalLayout {
-                padding-top: 10px;
-                padding-bottom: 25px;
+                padding-top: Design.content-gap / 2;
+                padding-bottom: Design.content-gap;
                 SheetRow {
+                    enabled: root.menu-open;
                     icon: @image-url("icons/speed.svg");
                     text: "设置为默认倍速";
                     clicked => {
@@ -283,13 +333,14 @@ export component SpeedSettingPage inherits Rectangle {
                 SheetRow {
                     icon: @image-url("icons/speed.svg");
                     text: "设置为默认长按倍速";
-                    enabled: !SpeedSetting.auto-long-press;
+                    enabled: root.menu-open && !SpeedSetting.auto-long-press;
                     clicked => {
                         SpeedSetting.menu-pick(1);
                     }
                 }
 
                 SheetRow {
+                    enabled: root.menu-open;
                     icon: @image-url("icons/delete_outline.svg");
                     text: "删除该项";
                     clicked => {
@@ -301,137 +352,182 @@ export component SpeedSettingPage inherits Rectangle {
     }
 }
 
-// 一行滑杆：左 3 份是「名字: 0.00」，右 7 份是滑杆（基线 `Expanded(flex: 3 / 7)`）。
-component ValueSlider inherits HorizontalLayout {
+// 显示名称与读数一行，下面一条完整滑杆；拖动仍实时绑定，释放才写入。
+component ValueSlider inherits SettingsSubpagePanel {
     in property <string> name;
     in-out property <float> value;
     callback done(float);
-    height: 36px;
-    Text {
-        horizontal-stretch: 3;
-        text: root.name + ": " + root.value.to-fixed(2);
-        font-size: 14px;
-        color: Theme.on-surface;
-        vertical-alignment: center;
-    }
-
-    Slider {
-        horizontal-stretch: 7;
-        minimum: 0.1;
-        maximum: 1.0;
-        step: 0.01;
-        value <=> root.value;
-        released(v) => {
-            root.done(v);
+    preferred-height: values.preferred-height;
+    values := VerticalLayout {
+        padding: Design.content-gap;
+        spacing: Design.content-gap / 2;
+        HorizontalLayout {
+            spacing: Design.content-gap / 2;
+            Text {
+                horizontal-stretch: 1;
+                text: root.name;
+                font-size: Type.body.size;
+                color: Design.text-primary;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.value.to-fixed(2);
+                font-size: Type.meta.size;
+                color: Theme.primary;
+                wrap: word-wrap;
+            }
+        }
+        Slider {
+            minimum: 0.1;
+            maximum: 1.0;
+            step: 0.01;
+            value <=> root.value;
+            released(v) => { root.done(v); }
         }
     }
 }
 
 export component FsScSettingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-
-    VerticalLayout {
-        TopBar {
-            title: "全屏 SuperChat 设置";
-            back => {
-                root.back();
-            }
-            // 基线标题后面跟一个缩到 0.8 的开关。
-            Rectangle {
-                width: 58px;
-                Toggle {
-                    x: 8px;
-                    on: FsScSetting.enabled;
-                }
-
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        FsScSetting.toggle();
-                    }
-                }
-            }
-
-            TextAction {
-                y: (parent.height - self.height) / 2;
-                text: "重置";
-                clicked => {
-                    FsScSetting.reset();
-                }
-            }
+    background: SettingsSubpageStyle.background;
+    property <length> column: SettingsSubpageStyle.column(root.width);
+    head := TopBar {
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: root.column;
+        title: "全屏 SuperChat 设置";
+        back => { root.back(); }
+        TextAction {
+            y: (parent.height - self.height) / 2;
+            text: "重置";
+            clicked => { FsScSetting.reset(); }
         }
+    }
+    Flickable {
+        x: 0;
+        y: head.height;
+        width: root.width;
+        height: max(1px, root.height - self.y);
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            x: (root.width - self.width) / 2;
+            width: root.column;
+            height: self.preferred-height;
+            padding-top: SettingsSubpageStyle.group-gap;
+            padding-bottom: SettingsSubpageStyle.inset;
+            spacing: SettingsSubpageStyle.group-gap;
+            SettingsSubpageSection { text: "显示"; }
+            PlaySettingsGroup {
+                Tile {
+                    glass: true;
+                    title: "全屏醒目留言";
+                    clicked => { FsScSetting.toggle(); }
+                    VerticalLayout {
+                        alignment: center;
+                        Toggle { glass: true; on: FsScSetting.enabled; }
+                    }
+                }
+            }
 
-        body := Rectangle {
-            vertical-stretch: 1;
-            // 预览：左 25、下 25，按设置的宽度、不透明度与缩放（以左下角为原点）。
-            if FsScSetting.enabled: preview := Rectangle {
-                x: 25px;
-                y: body.height - self.height - 25px;
-                width: FsScSetting.width * 1px;
-                height: card.preferred-height;
-                opacity: FsScSetting.opacity;
-                transform-scale: FsScSetting.scale;
-                transform-origin: { x: 0, y: self.height };
-                card := ScCard {
-                    width: parent.width;
-                    card: FsScSetting.card;
+            if FsScSetting.enabled: preview-panel := SettingsSubpagePanel {
+                property <length> inset: Design.content-gap;
+                // 25 是宿主已有宽度下限；视口只裁预览，不写回宽度设置。
+                property <length> visual-width: min(FsScSetting.width * FsScSetting.scale * 1px,
+                    max(1px, self.width - 2 * self.inset - SettingsSubpageStyle.hit / 2));
+                property <bool> dragging;
+                property <bool> moved-width;
+                property <length> drag-start;
+                property <length> start-width;
+                property <float> original-width;
+                property <float> scale: max(0.1, FsScSetting.scale);
+                background: Design.panel;
+                // 软件渲染的预览可能不能缩放变换，仍要给原始布局高度留空间，
+                // 不能让卡片压住上方文字。
+                height: tag.y + tag.height + 2 * self.inset
+                    + max(SettingsSubpageStyle.hit, preview.height);
+                tag := Text {
+                    x: preview-panel.inset;
+                    y: preview-panel.inset;
+                    width: max(1px, parent.width - 2 * self.x);
+                    text: "效果预览 · 拖动右边缘调整宽度";
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
+                    wrap: word-wrap;
+                }
+                preview := Rectangle {
+                    x: preview-panel.inset;
+                    y: parent.height - self.height - preview-panel.inset;
+                    width: preview-panel.visual-width / preview-panel.scale;
+                    height: card.preferred-height;
+                    opacity: FsScSetting.opacity;
+                    transform-scale: preview-panel.scale;
+                    transform-origin: { x: 0px, y: self.height };
+                    card := ScCard {
+                        width: parent.width;
+                        card: FsScSetting.card;
+                    }
                 }
 
-                // 右边缘的拖拽钮（基线宽 34、骑在右边线上，横拖改宽度，最小 25）。
-                Rectangle {
-                    x: parent.width - 17px;
-                    y: (parent.height - self.height) / 2;
-                    width: 34px;
-                    height: 34px;
-                    border-radius: 17px;
-                    background: Theme.secondary-container.with-alpha(0.8);
+                handle := Rectangle {
+                    x: preview.x + preview-panel.visual-width - self.width / 2;
+                    y: parent.height - preview-panel.inset
+                        - max(self.height, preview.height * preview-panel.scale) / 2 - self.height / 2;
+                    width: SettingsSubpageStyle.hit;
+                    height: self.width;
+                    border-radius: self.width / 2;
                     Image {
-                        width: 18px;
-                        height: 18px;
+                        width: Design.content-gap + 2px;
+                        height: self.width;
                         source: @image-url("icons/open_in_full_rotate_45.svg");
-                        colorize: Theme.on-secondary-container;
+                        colorize: Theme.primary;
                     }
-
-                    TouchArea {
-                        mouse-cursor: ew-resize;
-                        moved => {
-                            if self.pressed {
-                                FsScSetting.width = max(25, FsScSetting.width + (self.mouse-x - self.pressed-x) / 1px);
-                            }
-                        }
-                        pointer-event(e) => {
-                            if e.kind == PointerEventKind.up {
+                }
+                // 手势坐标固定在预览容器，不随宽度按钮移动或缩放。只从按钮热区开始；
+                // 以显示边缘为起点换算保存宽度，指针与边缘在可用范围内 1:1。
+                TouchArea {
+                    property <bool> on-handle: self.mouse-x >= handle.x && self.mouse-x <= handle.x + handle.width
+                        && self.mouse-y >= handle.y && self.mouse-y <= handle.y + handle.height;
+                    mouse-cursor: preview-panel.dragging || self.on-handle ? ew-resize : default;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            preview-panel.dragging = self.on-handle;
+                            preview-panel.moved-width = false;
+                            preview-panel.drag-start = self.mouse-x;
+                            preview-panel.start-width = preview-panel.visual-width;
+                            preview-panel.original-width = FsScSetting.width;
+                        } else if e.kind == PointerEventKind.up && preview-panel.dragging {
+                            preview-panel.dragging = false;
+                            if preview-panel.moved-width {
                                 FsScSetting.width-done(FsScSetting.width);
                             }
+                        } else if e.kind == PointerEventKind.cancel && preview-panel.dragging {
+                            preview-panel.dragging = false;
+                            FsScSetting.width = preview-panel.original-width;
+                        }
+                    }
+                    moved => {
+                        if preview-panel.dragging && self.pressed {
+                            let delta = self.mouse-x - preview-panel.drag-start;
+                            if delta != 0px {
+                                preview-panel.moved-width = true;
+                            }
+                            if preview-panel.moved-width {
+                                FsScSetting.width = max(25,
+                                    (preview-panel.start-width + delta) / preview-panel.scale / 1px);
+                            }
                         }
                     }
                 }
             }
-
-            // 右上的两条滑杆（基线 `maxWidth: 400`、左右内边距 16）。
-            VerticalLayout {
-                x: max(0px, body.width - self.width);
-                y: 0;
-                width: min(body.width, 400px);
-                height: self.preferred-height;
-                padding-left: 16px;
-                padding-right: 16px;
-                ValueSlider {
-                    name: "不透明度";
-                    value <=> FsScSetting.opacity;
-                    done(v) => {
-                        FsScSetting.opacity-done(v);
-                    }
-                }
-
-                ValueSlider {
-                    name: "缩放";
-                    value <=> FsScSetting.scale;
-                    done(v) => {
-                        FsScSetting.scale-done(v);
-                    }
-                }
+            ValueSlider {
+                name: "不透明度";
+                value <=> FsScSetting.opacity;
+                done(v) => { FsScSetting.opacity-done(v); }
+            }
+            ValueSlider {
+                name: "缩放";
+                value <=> FsScSetting.scale;
+                done(v) => { FsScSetting.scale-done(v); }
             }
         }
     }

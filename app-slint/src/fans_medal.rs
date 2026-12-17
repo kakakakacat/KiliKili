@@ -523,7 +523,7 @@ fn written(generation: u64, op: Write, result: Result<(), DomainError>) {
         // 「该直播间不支持展示其他粉丝牌」只在直播间的选择框里佩戴时提示（上游
         // `showMedalList`）；管理页里佩戴只让直播间重取。
         (Write::Wear(id), Ok(())) => {
-            crate::live_room::medal_changed(Some(id).filter(|_| picker_open()));
+            crate::live_room::medal_changed(picker_open().then_some(id));
         }
         (Write::TakeOff(_), Ok(())) => crate::live_room::medal_changed(None),
     }

@@ -11,8 +11,8 @@ use bili_domain::{
     article::{
         ArticleBlock, ArticleBlockKind, ArticleCode, ArticleGoods, ArticleLinkCard,
         ArticleListItem, ArticleNode, ArticleNodeKind, ArticlePic, ArticleTap, ArticleTapKind,
-        ArticleView, LinkCardKind, OpusCollection, OpusDetail, gallery_urls, html_to_blocks,
-        parse_hex_color, rich_font_size, rich_tap, word_font_size,
+        ArticleView, LinkCardKind, OpusCollection, OpusDetail, font_level_size, gallery_urls,
+        html_to_blocks, parse_word_color, rich_font_size, rich_tap, word_font_size,
     },
     dyn_card::DynStat,
     error::{DomainError, ErrorKind},
@@ -399,6 +399,24 @@ fn parse_node(n: &Value, opus_id: &str) -> ArticleNode {
                 .unwrap_or_default();
             node.font_size = 16.0;
         }
+        // 带 `link` 的文字链接（`show_text` + `link` + `style`）：按「只是一段链接」
+        // 画（富文本色、不配图标），点了走通用链接路由。基线没有这一支，读不到
+        // `word` 就成了空节点；上游 `cf9f08fb6` 补上（#1002）。
+        _ if obj(n, "link").is_some() => {
+            let Some(link) = obj(n, "link") else {
+                return node;
+            };
+            let style = obj(link, "style");
+            node.kind = ArticleNodeKind::Rich;
+            node.text = string(link, "show_text").unwrap_or_default();
+            node.jump_url = string(link, "link");
+            node.tap = node
+                .jump_url
+                .as_deref()
+                .map(|u| ArticleTap::new(ArticleTapKind::Url, u));
+            node.font_size = font_level_size(style.and_then(|s| s.get("font_level")?.as_str()));
+            apply_style(&mut node, style);
+        }
         _ => {
             // 基线 default 分支：只看 `word`（没有就是一个空节点）。
             let word = obj(n, "word");
@@ -411,10 +429,14 @@ fn parse_node(n: &Value, opus_id: &str) -> ArticleNode {
                 word.and_then(|w| w.get("font_level"))
                     .and_then(Value::as_str),
             );
-            node.color = word
-                .and_then(|w| w.get("color"))
-                .and_then(Value::as_str)
-                .and_then(parse_hex_color);
+            // 颜色兼容 `var(--x, #rrggbb)`，并读深色配色（上游 `cf9f08fb6`，#1002）。
+            let color_of = |key| {
+                word.and_then(|w| w.get(key))
+                    .and_then(Value::as_str)
+                    .and_then(parse_word_color)
+            };
+            node.color = color_of("color");
+            node.dark_color = color_of("dark_color");
             apply_style(&mut node, style);
         }
     }
@@ -732,6 +754,48 @@ mod tests {
             keys,
             vec!["gaia_source", "id", "web_location", "wts", "w_rid"]
         );
+    }
+
+    #[test]
+    fn link_nodes_and_word_colors() {
+        // #1002：`link` 节点（上游 `cf9f08fb6`），以及 `var()` 颜色与深色配色。
+        let link = parse_node(
+            &serde_json::json!({
+                "type": "TEXT_NODE_TYPE_WORD",
+                "link": {
+                    "show_text": "点这里",
+                    "link": "https://www.bilibili.com/video/BV1xx411c7mD",
+                    "style": {"font_level": "small", "bold": true}
+                }
+            }),
+            "1",
+        );
+        assert_eq!(link.kind, ArticleNodeKind::Rich);
+        assert_eq!(link.text, "点这里");
+        assert_eq!(link.rich_type, None, "只是一段链接，不配图标");
+        assert_eq!(
+            link.tap,
+            Some(ArticleTap::new(
+                ArticleTapKind::Url,
+                "https://www.bilibili.com/video/BV1xx411c7mD"
+            ))
+        );
+        assert_eq!(link.font_size, font_level_size(Some("small")));
+        assert!(link.bold);
+
+        let word = parse_node(
+            &serde_json::json!({
+                "type": "TEXT_NODE_TYPE_WORD",
+                "word": {
+                    "words": "红字",
+                    "color": "var(--Re6, #E23D3D)",
+                    "dark_color": "#FF6699"
+                }
+            }),
+            "1",
+        );
+        assert_eq!(word.color, Some(0xFFE2_3D3D));
+        assert_eq!(word.dark_color, Some(0xFFFF_6699));
     }
 
     #[test]

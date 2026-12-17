@@ -780,7 +780,7 @@ async fn fetch(session: &Session, job: &Job) -> Result<Fetched, LoadError> {
     match job.kind {
         Kind::Live => {
             let id = session.live_identity(&anon, api::LIVE_FEED, clock.0);
-            fetch_live(&transport, &ctx, id, job).await
+            fetch_live(&transport, &ctx, id, &filter, job).await
         }
         Kind::Hot => {
             let items =
@@ -920,6 +920,7 @@ async fn fetch_live(
     transport: &ReqwestTransport,
     ctx: &bili_api::http::RequestContext,
     id: bili_api::live::AppIdentity,
+    filter: &FeedFilter,
     job: &Job,
 ) -> Result<Fetched, LoadError> {
     let q = job.live.clone().unwrap_or_default();
@@ -937,7 +938,7 @@ async fn fetch_live(
             })
             .collect::<Vec<_>>()
     };
-    let (cards, hint, entrances, tags, follow) = match q.area {
+    let (mut cards, hint, entrances, tags, follow) = match q.area {
         None => {
             let page = live::fetch_index(transport, &lctx, &id, job.ticket.page, false).await?;
             // 首屏顺带带回顶部入口（基线 `customHandleResponse` 的
@@ -981,6 +982,8 @@ async fn fetch_live(
             (page.cards, hint, entrances, tags, follow)
         }
     };
+    // 拉黑的主播不出现（#999）。
+    bili_domain::live::retain_unblocked_rooms(&mut cards, filter);
     Ok(Fetched {
         banner_len: 0,
         consumed: i64::from(!cards.is_empty()),

@@ -470,6 +470,7 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("pipNoDanmaku", false),
     b("showVipDanmaku", true),
     b("mergeDanmaku", false),
+    b("portraitDanmakuMask", false),
     i("danmakuWeight", 0),
     spec(
         "danmakuBlockType",

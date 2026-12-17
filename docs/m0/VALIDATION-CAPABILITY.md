@@ -1268,3 +1268,11 @@ macOS arm64、libmpv 0.42.0 / FFmpeg 9.0.2 已实跑；网络失败或空响应�
 探针不证明线上代理、切流重连、时间不连续、移动端或实际显示同步，未测性能。
 不增加 CI 门槛，也不改变当前仅 FLV 可显示官方字幕的产品边界。
 方法、支持限制与复现见 [调研报告](../research/2026-12-14-live-hls-subtitles.md)。
+
+### 服务端人像遮罩验证（#971）
+
+`cargo test --workspace` 增加 webmask 真实脱敏样本解码、重复时间戳、坏索引、截断、
+解压上限、时间选择与缺帧回退测试；Slint 的 `cargo test` 增加 SVG 栅格化与坏图回退。
+这些离线测试不验证实际视频的轮廓精度、GL 合成、五端坐标对齐或官方客户端行为。
+没有新增视觉 CI gate 或覆盖率阈值。具体边界见
+[实现说明](../architecture/danmaku-mask-971.md)，人工路径见 RELEASE-VALIDATION 的 #971 条目。

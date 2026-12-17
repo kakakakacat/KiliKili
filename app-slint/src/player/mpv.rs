@@ -113,6 +113,12 @@ impl MpvCore {
         (w > 0 && h > 0).then_some((w, h))
     }
 
+    /// 片源的显示旋转角度；未知属性不伪装成零度。
+    pub fn video_rotation(&self) -> Option<u32> {
+        let rotation = self.video.rotation.load(Ordering::Acquire);
+        (rotation != u32::MAX).then_some(rotation)
+    }
+
     /// 片源帧率（媒体时间，与倍速无关）；还没拿到或换片源后尚未更新时为 `None`。
     pub fn container_fps(&self) -> Option<f32> {
         let milli = self.video.fps.load(Ordering::Acquire);
@@ -431,12 +437,23 @@ impl PlayerPort for MpvPlayer {
 
 /// 渲染线程要的视频属性。渲染线程上不同步取 mpv 属性（#218 §5 坑 1），
 /// 由事件线程观察后写进来。
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct VideoWatch {
+    rotation: AtomicU32,
     /// 显示尺寸（`dwidth` 高 32 位、`dheight` 低 32 位），超分（#633）与插帧用。
     size: AtomicU64,
     /// 片源帧率 `container-fps`（千分之一 fps，0 = 不知道），插帧（#219）定档用。
     fps: AtomicU32,
+}
+
+impl Default for VideoWatch {
+    fn default() -> Self {
+        Self {
+            size: AtomicU64::new(0),
+            fps: AtomicU32::new(0),
+            rotation: AtomicU32::new(u32::MAX),
+        }
+    }
 }
 
 /// 观察的属性：(userdata, 名字, 格式)。
@@ -458,6 +475,7 @@ const OBSERVED: &[(u64, &str, c_int)] = &[
     (13, "dheight", format::INT64),
     // 插帧（#219）按片源帧率定档。
     (14, "container-fps", format::DOUBLE),
+    (15, "video-params/rotate", format::INT64),
 ];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -475,6 +493,7 @@ struct Observed {
     dwidth: i64,
     dheight: i64,
     container_fps: f64,
+    rotation: Option<u32>,
 }
 
 impl Observed {
@@ -593,6 +612,11 @@ fn pump_events(
                 // 之前别让插帧拿上一个文件的帧率定档。
                 observed.container_fps = 0.0;
                 video.fps.store(0, Ordering::Release);
+                observed.rotation = None;
+                observed.dwidth = 0;
+                observed.dheight = 0;
+                video.size.store(0, Ordering::Release);
+                video.rotation.store(u32::MAX, Ordering::Release);
                 dirty = true;
             }
             event::FILE_LOADED => {
@@ -654,6 +678,9 @@ fn pump_events(
                     .size
                     .store(observed.packed_video_size(), Ordering::Release);
                 video.fps.store(observed.milli_fps(), Ordering::Release);
+                video
+                    .rotation
+                    .store(observed.rotation.unwrap_or(u32::MAX), Ordering::Release);
                 dirty = true;
             }
             _ => {}
@@ -697,7 +724,10 @@ fn apply_property(observed: &mut Observed, id: u64, data: *mut c_void) {
     // SAFETY: PROPERTY_CHANGE 的 data 指向 mpv_event_property。
     let property: MpvEventProperty = unsafe { *data.cast::<MpvEventProperty>() };
     if property.data.is_null() {
-        // format=NONE：属性当前不可用。保留旧值，清零会让 UI 闪一下。
+        if id == 15 {
+            observed.rotation = None;
+        }
+        // 其他属性不可用时保留旧值，清零会让 UI 闪一下；旋转未知必须禁用遮罩。
         return;
     }
     // SAFETY: 下面每个分支都先核对了 format，按对应 C 类型读。
@@ -724,6 +754,9 @@ fn apply_property(observed: &mut Observed, id: u64, data: *mut c_void) {
             (12, format::INT64) => observed.dwidth = *property.data.cast::<i64>(),
             (13, format::INT64) => observed.dheight = *property.data.cast::<i64>(),
             (14, format::DOUBLE) => observed.container_fps = *property.data.cast::<f64>(),
+            (15, format::INT64) => {
+                observed.rotation = u32::try_from(*property.data.cast::<i64>()).ok()
+            }
             (10, format::STRING) => {
                 let text = *property.data.cast::<*const c_char>();
                 // Android 上没法设环境变量，而硬解有没有静默退到 -copy 只有

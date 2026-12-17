@@ -90,6 +90,8 @@ pub(super) trait Output {
 
 /// 这一帧要画的叠加层：弹幕（#789）与字幕（#889）。两者至少有一个。
 pub(super) struct Overlay {
+    /// 未知或旋转片源不应用服务端轮廓，避免错误坐标覆盖。
+    pub video_size: Option<(u32, u32)>,
     /// 弹幕；关着或画中画要求藏弹幕时 `None`。
     pub scene: Option<crate::danmaku_overlay::Scene>,
     /// 字幕；没挂字幕时 `None`。画中画藏弹幕时字幕照画。
@@ -127,6 +129,7 @@ impl Overlay {
             0.0
         };
         Some(Self {
+            video_size: None,
             scene: danmaku.map(|(s, _)| s),
             subtitle,
             now,
@@ -198,7 +201,12 @@ impl<T: Output> Pipeline<T> {
     /// 画这一帧。调用方已确认 render context 在、播放区尺寸非零、有片源；
     /// 没有新东西可画时 `None`。
     pub(super) fn frame(&mut self, input: FrameInput<'_>) -> Option<T::Frame> {
-        let overlay = self.sync_layered(input.overlay, input.loader);
+        let mut overlay = input.overlay;
+        if let Some(o) = &mut overlay {
+            o.video_size = bili_domain::danmaku_mask::supported_video_size(
+                input.player.video_size(), input.player.video_rotation());
+        }
+        let overlay = self.sync_layered(overlay, input.loader);
         if self.interp.engaged() {
             return self.interp_frame(
                 input.player,

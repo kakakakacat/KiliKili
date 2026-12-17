@@ -50,10 +50,19 @@ void main() {
 
 const FRAGMENT: &str = r"
 uniform sampler2D tex;
+uniform sampler2D portrait_mask;
+uniform int mask_enabled;
+uniform vec4 mask_rect;
 in vec2 uv;
 out vec4 o;
 void main() {
     o = texture(tex, uv);
+    if (mask_enabled != 0) {
+        vec2 m = (gl_FragCoord.xy - mask_rect.xy) / mask_rect.zw;
+        if (all(greaterThanEqual(m, vec2(0.0))) && all(lessThanEqual(m, vec2(1.0)))) {
+            o *= texture(portrait_mask, m).a;
+        }
+    }
 }
 ";
 
@@ -63,6 +72,9 @@ struct Gpu {
     vao: glow::VertexArray,
     rect: Option<glow::UniformLocation>,
     tex: Option<glow::UniformLocation>,
+    portrait_mask: Option<glow::UniformLocation>,
+    mask_enabled: Option<glow::UniformLocation>,
+    mask_rect: Option<glow::UniformLocation>,
 }
 
 /// 这一帧要贴的一张小图。
@@ -73,6 +85,7 @@ struct Quad {
 
 pub(super) struct DanmakuGl {
     gpu: Option<Gpu>,
+    mask_texture: Option<(Arc<overlay::mask::Bitmap>, glow::Texture)>,
     /// 这个上下文上建过、失败了：不再重试，弹幕不画（视频照常）。
     failed: bool,
     cache: SpriteCache<SpriteKey, glow::Texture>,
@@ -109,6 +122,7 @@ impl DanmakuGl {
     ) -> Self {
         Self {
             gpu: None,
+            mask_texture: None,
             failed: false,
             cache: SpriteCache::new(BUDGET_BYTES, IDLE_FRAMES),
             worker: Worker::new(wake.clone(), collection.clone()),
@@ -152,6 +166,9 @@ impl DanmakuGl {
     /// 上下文要销毁了（仍是 current 的）：纹理与程序一起删，新上下文上重建。
     pub(super) fn detach_gl(&mut self) {
         let mut textures = self.cache.drain();
+        if let Some((_, texture)) = self.mask_texture.take() {
+            textures.push(texture);
+        }
         textures.extend(self.subtitle_cache.drain());
         if let Some(gpu) = self.gpu.take() {
             // SAFETY: 对象都是在这个上下文上建的。
@@ -171,6 +188,9 @@ impl DanmakuGl {
     /// 删掉。上下文 current。
     pub(super) fn release(&mut self) {
         let mut textures = self.cache.drain();
+        if let Some((_, texture)) = self.mask_texture.take() {
+            textures.push(texture);
+        }
         textures.extend(self.subtitle_cache.drain());
         if let Some(gpu) = &self.gpu {
             // SAFETY: 纹理都是在这个上下文上建的。
@@ -292,6 +312,43 @@ impl DanmakuGl {
                 Err(e) => eprintln!("[subtitle] 上传字幕纹理失败：{e}"),
             }
         }
+        let mask = o
+            .scene
+            .as_ref()
+            .and_then(|scene| scene.mask.as_ref()?.frame(scene.now_ms));
+        let mask = mask.filter(|b| {
+            o.video_size
+                .is_some_and(|video| bili_domain::danmaku_mask::compatible_aspect(b.size, video))
+        });
+        if let Some(bitmap) = &mask {
+            if self
+                .mask_texture
+                .as_ref()
+                .is_none_or(|(previous, _)| !Arc::ptr_eq(previous, bitmap))
+            {
+                if let Some((_, texture)) = self.mask_texture.take() {
+                    // SAFETY: 上下文 current，纹理由本实例创建。
+                    unsafe {
+                        gpu.gl.delete_texture(texture);
+                    }
+                }
+                // SAFETY: 后台给出的 RGBA 长度与位图尺寸一致。
+                if let Ok(texture) = unsafe {
+                    gpu.upload(
+                        &bitmap.pixels,
+                        SpriteSize {
+                            width: bitmap.size.0,
+                            height: bitmap.size.1,
+                            margin: 0,
+                        },
+                    )
+                } {
+                    self.mask_texture = Some((bitmap.clone(), texture));
+                }
+            }
+        }
+        let mask_texture = mask.as_ref().and_then(|_| self.mask_texture.as_ref())
+            .and_then(|(_, texture)| o.video_size.map(|video| (*texture, video)));
         let mut quads = Vec::new();
         if let Some(scene) = &o.scene {
             for item in scene.items.iter() {
@@ -330,7 +387,7 @@ impl DanmakuGl {
             shown
         });
         // SAFETY: 上下文 current，`fbo` 与 `base` 由 `VideoSurface` 建、尺寸一致。
-        let result = unsafe { gpu.draw(fbo, size, base, &quads) };
+        let result = unsafe { gpu.draw(fbo, size, base, &quads, danmaku_quads, mask_texture) };
         for t in self
             .cache
             .evict(frame)
@@ -415,6 +472,9 @@ impl Gpu {
             Ok(Self {
                 rect: gl.get_uniform_location(program, "rect"),
                 tex: gl.get_uniform_location(program, "tex"),
+                portrait_mask: gl.get_uniform_location(program, "portrait_mask"),
+                mask_enabled: gl.get_uniform_location(program, "mask_enabled"),
+                mask_rect: gl.get_uniform_location(program, "mask_rect"),
                 gl,
                 program,
                 vao,
@@ -470,6 +530,8 @@ impl Gpu {
         size: (u32, u32),
         base: glow::Texture,
         quads: &[Quad],
+        danmaku_count: usize,
+        mask: Option<(glow::Texture, (u32, u32))>,
     ) -> Result<(), String> {
         let gl = &self.gl;
         let w = i32::try_from(size.0).map_err(|e| e.to_string())?;
@@ -500,6 +562,26 @@ impl Gpu {
             // mpv 会给纹理单元绑 sampler 对象，它优先于纹理自己的过滤参数。
             gl.bind_sampler(0, None);
             gl.uniform_1_i32(self.tex.as_ref(), 0);
+            gl.uniform_1_i32(self.mask_enabled.as_ref(), 0);
+            gl.uniform_1_i32(self.portrait_mask.as_ref(), 1);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_sampler(1, None);
+            gl.bind_texture(glow::TEXTURE_2D, mask.map(|(texture, _)| texture));
+            if let Some((_, video)) = mask {
+                // mpv 当前按原比例居中加黑边；遮罩用同一 fit 映射，窗口变化每帧重算。
+                let scale = (size.0 as f32 / video.0 as f32)
+                    .min(size.1 as f32 / video.1 as f32);
+                let mw = video.0 as f32 * scale;
+                let mh = video.1 as f32 * scale;
+                gl.uniform_4_f32(
+                    self.mask_rect.as_ref(),
+                    (size.0 as f32 - mw) / 2.0,
+                    (size.1 as f32 - mh) / 2.0,
+                    mw,
+                    mh,
+                );
+            }
+            gl.active_texture(glow::TEXTURE0);
 
             // 底图整张铺满，不混合。
             gl.disable(glow::BLEND);
@@ -518,7 +600,11 @@ impl Gpu {
                     glow::ONE_MINUS_SRC_ALPHA,
                 );
                 let (fw, fh) = (size.0 as f32, size.1 as f32);
-                for q in quads {
+                for (index, q) in quads.iter().enumerate() {
+                    gl.uniform_1_i32(
+                        self.mask_enabled.as_ref(),
+                        i32::from(mask.is_some() && index < danmaku_count),
+                    );
                     // 纹理第 0 行是画面顶边（`gl.rs`），所以 y 向下就是 NDC 从 −1 往上。
                     let x0 = q.rect.x as f32 / fw * 2.0 - 1.0;
                     let y0 = q.rect.y as f32 / fh * 2.0 - 1.0;
@@ -648,6 +734,8 @@ struct DrawState {
     sampler: i32,
     /// 0 号纹理单元上的纹理（`VideoSurface::draw` 只存还当前单元的）。
     texture0: i32,
+    texture1: i32,
+    sampler1: i32,
     blend: bool,
     blend_func: [i32; 4],
     blend_equation: [i32; 2],
@@ -661,6 +749,9 @@ impl DrawState {
             gl.active_texture(glow::TEXTURE0);
             let sampler = gl.get_parameter_i32(glow::SAMPLER_BINDING);
             let texture0 = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+            gl.active_texture(glow::TEXTURE1);
+            let texture1 = gl.get_parameter_i32(glow::TEXTURE_BINDING_2D);
+            let sampler1 = gl.get_parameter_i32(glow::SAMPLER_BINDING);
             gl.active_texture(active_texture.unsigned_abs());
             Self {
                 program: gl.get_parameter_i32(glow::CURRENT_PROGRAM),
@@ -668,6 +759,8 @@ impl DrawState {
                 active_texture,
                 sampler,
                 texture0,
+                texture1,
+                sampler1,
                 blend: gl.is_enabled(glow::BLEND),
                 blend_func: [
                     gl.get_parameter_i32(glow::BLEND_SRC_RGB),
@@ -691,6 +784,9 @@ impl DrawState {
             gl.bind_sampler(0, id(self.sampler).map(glow::NativeSampler));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D, id(self.texture0).map(glow::NativeTexture));
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, id(self.texture1).map(glow::NativeTexture));
+            gl.bind_sampler(1, id(self.sampler1).map(glow::NativeSampler));
             gl.active_texture(self.active_texture.unsigned_abs());
             if self.blend {
                 gl.enable(glow::BLEND);

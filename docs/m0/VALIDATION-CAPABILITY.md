@@ -97,7 +97,7 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 |---|---|---|---|
 | `app-slint-android.yml` | 自托管 / `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-04 起为 Slint 版（#448）：签名 APK；`build.yml` 按输入调用它与下面四个 |
 | `ios.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | Slint Rust staticlib + Xcode；未签名 IPA（#449，真机验收待执行） |
-| `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：通用二进制 .app + dmg，libmpv 框架随包 |
+| `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：.app + dmg，libmpv 框架随包；#967 起按芯片出两个 dmg（`KiliKili_mac_<版本>_arm64.dmg` / `_x86_64.dmg`），可执行文件与框架都只含对应架构，组装后自检架构、rpath 与框架依赖 |
 | `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
 | `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：deb / rpm 依赖系统 libmpv，AppImage / tar.gz 随包带 libmpv |
 
@@ -1267,3 +1267,9 @@ macOS arm64、libmpv 0.42.0 / FFmpeg 9.0.2 已实跑；网络失败或空响应�
 探针不证明线上代理、切流重连、时间不连续、移动端或实际显示同步，未测性能。
 不增加 CI 门槛，也不改变当前仅 FLV 可显示官方字幕的产品边界。
 方法、支持限制与复现见 [调研报告](../research/2026-12-14-live-hls-subtitles.md)。
+
+### Cargo 锁文件校验（#978）
+
+Rust 与 Slint 回归在编译前分别运行 `cargo metadata --locked`，随后带
+`--locked` 运行 Clippy 和测试。Android、iOS 打包也使用锁定的 Cargo 解析，
+与桌面打包一致。更新版本或依赖时，包括继承工作区版本的 crate，须同步更新两份锁文件。

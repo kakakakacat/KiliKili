@@ -74,6 +74,12 @@ struct Pan {
     settled: bool,
     /// 亮度滑动的当前值（0..1），判出是亮度时读一次平台亮度，之后在这上面累加。
     brightness: Option<f64>,
+    /// 音量滑动的当前值（0..1），同亮度：判出是音量时读一次，之后在这上面累加。
+    ///
+    /// 不能每次从 `Core.volume` 接着算（#969）：手机上写的是系统音量，系统按档位
+    /// 取整（iOS 16 档、Android 15 档）后经音量回调写回 `Core.volume`，下一次
+    /// 移动又从取整后的值起算，手指一点点挪，数字就在两档之间来回跳。
+    volume: Option<f64>,
     /// 按下时读的手势设置（一次滑动里不变）。
     prefs: GesturePrefs,
 }
@@ -98,6 +104,15 @@ pub(super) fn pan_start(x: f32, y: f32, width: f32, height: f32) {
         f64::from(width),
         f64::from(height),
     );
+    // 上一次滑动没收到抬起就来了新的按下（两指触摸之类，#969）：先把它挂着的提示
+    // 收掉，不然提示就一直留在画面上。
+    if PAN
+        .with(|p| p.borrow_mut().take())
+        .is_some_and(|old| old.kind.is_some())
+    {
+        hint("");
+        hide_level();
+    }
     let pan = player_gesture::start_allowed(x, y, w, h).then_some(Pan {
         origin: (x, y),
         last: (x, y),
@@ -106,6 +121,7 @@ pub(super) fn pan_start(x: f32, y: f32, width: f32, height: f32) {
         seek_ms: None,
         settled: false,
         brightness: None,
+        volume: None,
         prefs: prefs(),
     });
     PAN.with(|p| *p.borrow_mut() = pan);
@@ -134,6 +150,15 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
         }
         if pan.kind == Some(PanKind::Brightness) {
             pan.brightness = read_brightness();
+            if let Some(b) = pan.brightness {
+                level(true, b);
+            }
+        }
+        if pan.kind == Some(PanKind::Volume) {
+            pan.volume = with_core(|c| f64::from(c.volume) / 100.0);
+            if let Some(v) = pan.volume {
+                level(false, v);
+            }
         }
         // 判定这一下只定类别，不动（同基线：判出来的那次 update 直接 return）。
         return pan.kind.is_some();
@@ -141,13 +166,11 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
     match kind {
         PanKind::Seek => seek_move(pan, x, y, delta.0),
         PanKind::Volume => {
-            let next = with_core(|c| {
-                player_gesture::volume_after(f64::from(c.volume) / 100.0, delta.1, h, 1.0)
-            });
-            if let Some(v) = next {
-                let volume = (v * 100.0) as f32;
-                set_volume(volume, true);
-                hint(&format!("音量 {}%", volume.round() as i32));
+            if let Some(current) = pan.volume {
+                let next = player_gesture::volume_after(current, delta.1, h, 1.0);
+                pan.volume = Some(next);
+                set_volume((next * 100.0) as f32, true);
+                level(false, next);
             }
         }
         PanKind::Fullscreen if !pan.settled => {
@@ -171,7 +194,7 @@ fn step(pan: &mut Pan, x: f64, y: f64) -> bool {
                 pan.brightness = Some(next);
                 write_brightness(next);
                 BRIGHTNESS_TOUCHED.with(|t| t.set(true));
-                hint(&format!("亮度 {}%", (next * 100.0).round() as i32));
+                level(true, next);
             }
         }
         // 已判过方向的全屏滑动不再处理。
@@ -217,6 +240,12 @@ pub(super) fn pan_end() {
     };
     if pan.kind.is_some() {
         hint("");
+        hide_level();
+    }
+    if pan.kind == Some(PanKind::Volume) {
+        // 滑动期间没收系统的音量回调（见 [`volume_pan_active`]），松手后按系统
+        // 实际取整后的值对一次，音量条与下一次滑动的起点才对得上。
+        super::resync_system_volume();
     }
     if pan.kind == Some(PanKind::Seek)
         && let Some(target) = pan.seek_ms
@@ -228,6 +257,35 @@ pub(super) fn pan_end() {
 /// 触屏双击：不论落在哪儿都只暂停 / 继续（#862 去掉了左右分区快退快进）。
 pub(super) fn double_tap() {
     toggle_pause();
+}
+
+/// 正在竖滑调音量：这期间系统音量回调不写回 `Core.volume`（见 `Pan::volume`）。
+pub(super) fn volume_pan_active() -> bool {
+    PAN.with(|p| {
+        p.borrow()
+            .as_ref()
+            .is_some_and(|pan| pan.kind == Some(PanKind::Volume))
+    })
+}
+
+/// 竖滑时的竖直胶囊条（#969）：只画比例，不写数字。`brightness` 区分图标。
+fn level(brightness: bool, value: f64) {
+    with_core(|c| {
+        if let Some(app) = ui(c) {
+            let p = app.global::<Player>();
+            p.set_level_brightness(brightness);
+            p.set_level_value(value.clamp(0.0, 1.0) as f32);
+            p.set_level_visible(true);
+        }
+    });
+}
+
+fn hide_level() {
+    with_core(|c| {
+        if let Some(app) = ui(c) {
+            app.global::<Player>().set_level_visible(false);
+        }
+    });
 }
 
 fn hint(text: &str) {

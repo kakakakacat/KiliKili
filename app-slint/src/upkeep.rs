@@ -184,11 +184,15 @@ pub fn check_update(force: bool, done: impl FnOnce(UpdateOutcome) + Send + 'stat
 /// Android 的 ABI 要从平台取，随移动端适配再接；在那之前退回系统名。
 pub fn open_download(release: &Release, ext: Option<&str>) {
     use bili_domain::app_update::{
-        DownloadTarget, LATEST_RELEASE_URL, download_target, platform_token,
+        DownloadTarget, LATEST_RELEASE_URL, download_target, platform_tokens,
     };
-    let os = std::env::consts::OS;
-    let token = platform_token(os, &[]);
-    let url = match download_target(&release.assets, token, ext) {
+    let tokens = platform_tokens(
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        under_rosetta(),
+        &[],
+    );
+    let url = match download_target(&release.assets, &tokens, ext) {
         DownloadTarget::Asset(url) => url,
         DownloadTarget::LatestPage => LATEST_RELEASE_URL.to_owned(),
         DownloadTarget::Nothing => return,
@@ -196,6 +200,42 @@ pub fn open_download(release: &Release, ext: Option<&str>) {
     if let Err(e) = webbrowser::open(&url) {
         eprintln!("打开下载地址失败：{e}");
     }
+}
+
+/// 是不是 Intel 版经 Rosetta 跑在 M 系列芯片上（#967）：此时编译期架构是
+/// `x86_64`，要靠 `sysctl.proc_translated` 才知道真实芯片。查不到（Intel Mac
+/// 上没有这一项）按否处理。
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+fn under_rosetta() -> bool {
+    use std::ffi::{c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn sysctlbyname(
+            name: *const c_char,
+            oldp: *mut c_void,
+            oldlenp: *mut usize,
+            newp: *mut c_void,
+            newlen: usize,
+        ) -> c_int;
+    }
+    let mut translated: c_int = 0;
+    let mut len = std::mem::size_of::<c_int>();
+    // SAFETY: 名字是以 NUL 结尾的 C 字符串；输出缓冲区是一个 c_int，长度如实传入。
+    let rc = unsafe {
+        sysctlbyname(
+            c"sysctl.proc_translated".as_ptr(),
+            (&raw mut translated).cast(),
+            &raw mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    rc == 0 && translated == 1
+}
+
+#[cfg(not(target_os = "macos"))]
+fn under_rosetta() -> bool {
+    false
 }
 
 /// 跑一遍 CDN 测速（基线 `CdnSelectDialog._startSpeedTest`）：取样片、按下拉框

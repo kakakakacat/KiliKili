@@ -81,7 +81,7 @@ rust_profile=${KK_RUST_PROFILE:-release}
 rust_log=$(mktemp)
 # 管道里 cargo 的退出码会被 tee 吞掉，单独记下来。
 {
-    cargo rustc --lib --crate-type staticlib --target "$TARGET" --profile "$rust_profile" \
+    cargo rustc --locked --lib --crate-type staticlib --target "$TARGET" --profile "$rust_profile" \
         -- --print native-static-libs 2>&1
     echo $? >"$rust_log.status"
 } | tee "$rust_log"

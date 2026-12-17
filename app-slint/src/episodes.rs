@@ -17,7 +17,7 @@
 //! `episode-close`。
 
 use bili_domain::play_queue::{self, EpisodeAction, EpisodeLevel, EpisodeLevels};
-use slint::{ComponentHandle, Weak};
+use slint::{ComponentHandle, Image, Model, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -26,8 +26,9 @@ use crate::play_all::ListView;
 use crate::slots::SlotList;
 use crate::{AppWindow, EpisodeRow, Episodes};
 
-/// 选集面板的行高，与 episodes.slint 的 `EpisodeList` 一致。
-const ROW: f32 = 52.;
+/// 选集面板的行高，与 episodes.slint 的 `EpisodeList.row-h` 一致（#969 带封面后
+/// 从 52 加到 64）。
+const ROW: f32 = 64.;
 
 struct State {
     window: Weak<AppWindow>,
@@ -36,6 +37,10 @@ struct State {
     /// 面板正摆着哪一层（点选时按它换集）。
     panel: Option<EpisodeLevel>,
     panel_identity: Option<String>,
+    /// 面板各行的封面候选（#969），与 `rows` 同序；按可见区取，取过的记在
+    /// `asked`，来回滑不重复发请求。
+    covers: Vec<Vec<String>>,
+    asked: Vec<bool>,
     /// 已经排了一次刷新、还没跑。
     scheduled: bool,
 }
@@ -73,7 +78,14 @@ pub fn install(app: &AppWindow) {
     ui.set_spots(rows.spots(0));
     // 不经 `with_state`：界面建槽位的途中就会调到，那时 STATE 可能正借着。
     let list = rows.clone();
-    ui.on_arrange(move |view, fresh| list.arrange(&view, fresh));
+    ui.on_arrange(move |view, fresh| {
+        let distance = list.arrange(&view, fresh);
+        // 摆完再取可见行的封面（#969）：推到下一轮，这里可能正在界面建槽位的途中。
+        if let Some((first, last)) = shown_range(&list) {
+            let _ = slint::invoke_from_event_loop(move || load_covers(first, last));
+        }
+        distance
+    });
     ui.on_prev(|| prev(true));
     ui.on_next(|| next(true));
     ui.on_open_panel(open_panel);
@@ -83,8 +95,57 @@ pub fn install(app: &AppWindow) {
         rows,
         panel: None,
         panel_identity: None,
+        covers: Vec::new(),
+        asked: Vec::new(),
         scheduled: false,
     }));
+}
+
+/// 面板里正摆着的第一、最后一行。
+fn shown_range(list: &SlotList<EpisodeRow>) -> Option<(i64, i64)> {
+    list.spots(0)
+        .iter()
+        .filter(|s| s.index >= 0)
+        .map(|s| i64::from(s.index))
+        .fold(None, |range, i| match range {
+            None => Some((i, i)),
+            Some((a, b)) => Some((a.min(i), b.max(i))),
+        })
+}
+
+/// 可见第 `first`～`last` 行时，把附近还没取的封面取上（同详情页横条，范围规则
+/// 在 `bili_core::strip_cover::rows_to_load`）。
+fn load_covers(first: i64, last: i64) {
+    let pending = with_state(|s| {
+        let mut pending = Vec::new();
+        for row in bili_core::strip_cover::rows_to_load(s.covers.len(), first, last) {
+            if s.asked[row] {
+                continue;
+            }
+            s.asked[row] = true;
+            let urls = s.covers[row].clone();
+            if !urls.is_empty() {
+                pending.push((row, urls));
+            }
+        }
+        pending
+    })
+    .unwrap_or_default();
+    for (row, urls) in pending {
+        let key = urls[0].clone();
+        crate::detail::fetch_cover(urls, move |px| {
+            let Some(list) = with_state(|s| s.rows.clone()) else {
+                return;
+            };
+            // 取回来时面板可能已换了一批（换层、换视频）：按第一候选地址核对。
+            if let Some(mut r) = list.row_data(row)
+                && r.cover_url.as_str() == key
+            {
+                r.cover = Image::from_rgba8(px);
+                list.set_row_data(row, r);
+            }
+        });
+    }
 }
 
 /// 详情页 / 播放列表 / 播放顺序变了：下一轮事件循环重算按钮状态。推迟是为了
@@ -300,17 +361,23 @@ fn play_at(ctx: &Context, level: EpisodeLevel, index: usize) -> bool {
     }
 }
 
-fn row(title: &str, sub: &str) -> EpisodeRow {
+fn row(title: &str, sub: &str, covers: Option<&Vec<String>>) -> EpisodeRow {
     EpisodeRow {
         title: title.into(),
         sub: sub.into(),
+        cover: Image::default(),
+        cover_url: covers
+            .and_then(|c| c.first())
+            .cloned()
+            .unwrap_or_default()
+            .into(),
     }
 }
 
 fn fill_panel(app: &AppWindow, ctx: &Context) {
     let ui = app.global::<Episodes>();
     let level = ctx.panel_level();
-    let (title, rows, current) = match level {
+    let (title, rows, covers, current) = match level {
         Some(EpisodeLevel::PlayAll) => {
             let l = ctx.list.as_ref();
             (
@@ -318,10 +385,12 @@ fn fill_panel(app: &AppWindow, ctx: &Context) {
                 l.map(|l| {
                     l.rows
                         .iter()
-                        .map(|r| row(r.title.as_str(), r.sub.as_str()))
+                        .enumerate()
+                        .map(|(i, r)| row(r.title.as_str(), r.sub.as_str(), l.covers.get(i)))
                         .collect()
                 })
                 .unwrap_or_default(),
+                l.map(|l| l.covers.clone()).unwrap_or_default(),
                 l.map(|l| l.current),
             )
         }
@@ -330,8 +399,10 @@ fn fill_panel(app: &AppWindow, ctx: &Context) {
             ctx.detail
                 .season_rows
                 .iter()
-                .map(|(t, d)| row(t, d))
+                .enumerate()
+                .map(|(i, (t, d))| row(t, d, ctx.detail.season_covers.get(i)))
                 .collect(),
+            ctx.detail.season_covers.clone(),
             ctx.detail.season_current,
         ),
         Some(EpisodeLevel::Parts) => (
@@ -339,16 +410,40 @@ fn fill_panel(app: &AppWindow, ctx: &Context) {
             ctx.detail
                 .part_rows
                 .iter()
-                .map(|(t, d)| row(t, d))
+                .enumerate()
+                .map(|(i, (t, d))| row(t, d, ctx.detail.part_covers.get(i)))
                 .collect(),
+            ctx.detail.part_covers.clone(),
             Some(ctx.detail.current_part),
         ),
-        None => (String::new(), Vec::new(), None),
+        None => (String::new(), Vec::new(), Vec::new(), None),
     };
-    let rows: Vec<EpisodeRow> = rows;
+    let mut rows: Vec<EpisodeRow> = rows;
     let count = rows.len();
     ui.set_panel_title(format!("{title}（{count}）").into());
-    if let Some(list) = with_state(|s| s.rows.clone()) {
+    // 面板开着时换集也会整批重填：同一位置还是同一张图的，把已贴上的封面接过来，
+    // 免得闪一下占位底色；其余的按可见区重新取。
+    let mut covers = covers;
+    covers.resize(count, Vec::new());
+    let list = with_state(|s| s.rows.clone());
+    let mut asked = vec![false; count];
+    if let Some(list) = &list {
+        for (i, r) in rows.iter_mut().enumerate() {
+            if let Some(old) = list.row_data(i)
+                && !r.cover_url.is_empty()
+                && old.cover_url == r.cover_url
+                && old.cover.size().width > 0
+            {
+                r.cover = old.cover;
+                asked[i] = true;
+            }
+        }
+    }
+    with_state(|s| {
+        s.asked = asked;
+        s.covers = covers;
+    });
+    if let Some(list) = list {
         list.set_vec(rows);
     }
     ui.set_current(current.and_then(|i| i32::try_from(i).ok()).unwrap_or(-1));
@@ -446,6 +541,8 @@ mod tests {
                 .collect(),
             season: season.then(|| vec![(Some(1), "BV1".to_owned())]),
             part_rows: Vec::new(),
+            part_covers: Vec::new(),
+            season_covers: Vec::new(),
             current_part: 0,
             season_rows: Vec::new(),
             season_current: None,
@@ -458,6 +555,7 @@ mod tests {
             title: String::new(),
             items: vec![(Some(1), "BV1".to_owned())],
             rows: Vec::new(),
+            covers: Vec::new(),
             current: 0,
         });
         Context {

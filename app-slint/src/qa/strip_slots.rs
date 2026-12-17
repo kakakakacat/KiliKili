@@ -110,7 +110,8 @@ const PANEL_TOP: f32 = 700.;
 const PANEL_HEIGHT: f32 = 300.;
 const PANEL_WIDTH: f32 = 320.;
 const PANEL_HEAD: f32 = 48.;
-const EPISODE_ROW: f32 = 52.;
+// #969 选集面板带封面后行高从 52 加到 64（src/episodes.rs 的 `ROW`）。
+const EPISODE_ROW: f32 = 64.;
 /// 相关推荐：滚动区顶边与高，行间距同 detail.rs 的 `RELATED_GAP`。
 const RELATED_TOP: f32 = 400.;
 const RELATED_VIEW: f32 = 300.;

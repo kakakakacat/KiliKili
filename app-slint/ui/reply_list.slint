@@ -78,6 +78,10 @@ export global ReplyFeed {
     in property <SlotExtent> slot-extent;
     // 换视频 / 换排序时加一，列表滚回顶部。
     in-out property <int> scroll-token;
+    in-out property <bool> jump-pending;
+    in property <length> jump-offset;
+    in-out property <bool> thread-jump-pending;
+    in property <length> thread-jump-offset;
 
     in property <bool> thread-open;
     in property <ReplyRow> thread-root;
@@ -649,6 +653,27 @@ component ReplySlots inherits SlotArea {
     in property <int> count;
     in property <[ReplyRow]> slots;
     in property <[SlotSpot]> spots;
+    in property <bool> can-jump;
+    in property <length> jump-inset;
+    private property <bool> pending: root.list == 0 ? ReplyFeed.jump-pending : ReplyFeed.thread-jump-pending;
+    callback jump-by(length);
+
+    // 槽位可能在回包后一帧才建。等目标视口可见再消费，换宽窄布局不重复跳。
+    function apply-jump() {
+        if root.can-jump && root.pending && root.viewport.height > 0px {
+            let offset = root.list == 0 ? ReplyFeed.jump-offset : ReplyFeed.thread-jump-offset;
+            if root.list == 0 {
+                ReplyFeed.jump-pending = false;
+            } else {
+                ReplyFeed.thread-jump-pending = false;
+            }
+            root.jump-by(root.absolute-position.y + offset - root.viewport.y - root.jump-inset);
+        }
+    }
+    init => { root.apply-jump(); }
+    changed pending => { root.apply-jump(); }
+    changed viewport => { root.apply-jump(); }
+
     arrange(view, fresh) => {
         return ReplyFeed.arrange(root.list, view, fresh);
     }
@@ -695,6 +720,8 @@ export component ReplyList inherits VerticalLayout {
     // 可见区上方的评论量到了真实高度，下面整体挪了这么多。摆它的页面要把滚动位置
     // 跟着挪（`content-y -= distance`），看着的内容才不跳（#935）。
     callback moved(length);
+    callback jump-by(length);
+    in property <length> jump-inset;
     alignment: start;
 
     if owned && (!ReplyFeed.thread-open || !root.thread-inline): VerticalLayout {
@@ -741,6 +768,9 @@ export component ReplyList inherits VerticalLayout {
         ReplySlots {
             viewport: root.media-viewport;
             list: 0;
+            can-jump: root.owned && root.host == "video";
+            jump-inset: root.jump-inset;
+            jump-by(distance) => { root.jump-by(distance); }
             count: ReplyFeed.items.length;
             slots: ReplyFeed.slots;
             spots: ReplyFeed.spots;
@@ -892,6 +922,10 @@ export component ReplyThreadBody inherits Flickable {
         ReplySlots {
             viewport: root.media-viewport;
             list: 1;
+            can-jump: ReplyFeed.host == "video";
+            jump-by(distance) => {
+                root.content-y = clamp(root.content-y - distance, min(0px, root.height - root.content-height), 0px);
+            }
             count: ReplyFeed.thread-items.length;
             slots: ReplyFeed.thread-slots;
             spots: ReplyFeed.thread-spots;

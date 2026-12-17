@@ -2226,6 +2226,13 @@ export component DetailPage inherits Rectangle {
             single.content-y = -clamp(depth, 0px, max(0px, single.content-height - single.visible-height));
         }
     }
+    // 深链定位优先于切标签时的旧滚动恢复，避免下一次内容变高又跳回旧位置。
+    function reveal-reply(distance: length) {
+        root.restore-depth = -1px;
+        restore-timer.running = false;
+        root.apply-depth((wide ? -main-col.content-y : -single.content-y) + distance);
+        root.note-depth(wide ? -main-col.content-y : -single.content-y);
+    }
     function switch-scroll() {
         if tab == scroll-tab {
             return;
@@ -2482,7 +2489,7 @@ export component DetailPage inherits Rectangle {
                                         expand <=> root.expand;
                                     }
                                     // 宽窄两套布局都常驻，评论只建当前那套（#782）。
-                                    if root.tab == 1 && wide: ReplyList { host: "video"; thread-inline: false; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); moved(distance) => { main-col.content-y -= distance; } }
+                                    if root.tab == 1 && wide: ReplyList { host: "video"; thread-inline: false; media-viewport: MediaAnimation.clip-area(root.visible && wide, main-col.absolute-position.x, main-col.absolute-position.y, main-col.visible-width, main-col.visible-height); moved(distance) => { main-col.content-y -= distance; } jump-inset: wide-tab-anchor.height; jump-by(distance) => { root.reveal-reply(distance); } }
                                 }
                             }
 
@@ -2663,7 +2670,7 @@ export component DetailPage inherits Rectangle {
                                                 }
                                             }
                                         }
-                                        if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } }
+                                        if root.tab == 1 && !wide: ReplyList { host: "video"; thread-inline: false; show-compose: !Theme.touch; media-viewport: MediaAnimation.clip-area(root.visible && !wide, single.absolute-position.x, single.absolute-position.y, single.visible-width, single.visible-height); moved(distance) => { single.content-y -= distance; } jump-inset: narrow-tab-anchor.height; jump-by(distance) => { root.reveal-reply(distance); } }
                                         // 给底部浮动输入条让位（手机档，#769）。
                                         if root.tab == 1 && !wide && Theme.touch: Rectangle { height: 72px; }
                                     }

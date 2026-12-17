@@ -519,7 +519,11 @@ fn open_item(i: usize) {
     if e.kind == KIND_VIDEO
         && let Some(bvid) = bili_protocol::bvid::av_to_bv(e.oid)
     {
-        crate::nav::open_video(&bvid);
+        if let Some(jump) = bili_domain::reply_jump::ReplyJump::from_saved(&e) {
+            crate::nav::open_video_comment(&bvid, None, jump);
+        } else {
+            crate::nav::open_video(&bvid);
+        }
     } else if e.kind == bili_domain::article::ArticleKind::Read.reply_type() && e.oid > 0 {
         // 专栏评论（12）：oid 是 cv 号（#495）。
         crate::article::open(bili_domain::article::ArticleKind::Read, &e.oid.to_string());

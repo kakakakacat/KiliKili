@@ -644,12 +644,11 @@ fn comment(uri: &Url, q: &HashMap<String, String>) -> Option<LinkTarget> {
     if !(path.starts_with("/detail/") || path.starts_with("/msg_fold/")) {
         return None;
     }
-    // 基线直接 `int.parse` / 下标取，格式不对就抛错（`routePushFromUrl` 兜成
-    // 「没接手」），这里一律当认不出。
+    // 视频链接的锚点可以丢，仍按合法稿件号正常打开；其它评论区保持原有路由。
     let segs = segments(path);
     let kind: i64 = segs.get(1)?.parse().ok()?;
     let oid = *segs.get(2)?;
-    let root: i64 = segs.get(3)?.parse().ok()?;
+    let root = segs.get(3).and_then(|value| value.parse::<i64>().ok());
     let second = int(q.get("anchor").map(String::as_str));
     let enter = q.get("enterUri");
     if is_dyn_or_article(kind) {
@@ -661,7 +660,7 @@ fn comment(uri: &Url, q: &HashMap<String, String>) -> Option<LinkTarget> {
         return Some(LinkTarget::Dyn {
             id: Some(id),
             rid: None,
-            root_rpid: Some(root),
+            root_rpid: Some(root?),
             second_rpid: second,
         });
     }
@@ -673,7 +672,7 @@ fn comment(uri: &Url, q: &HashMap<String, String>) -> Option<LinkTarget> {
             cid: None,
             part: None,
             progress_ms: None,
-            root_rpid: Some(root),
+            root_rpid: root,
             second_rpid: second,
         });
     }
@@ -684,7 +683,7 @@ fn comment(uri: &Url, q: &HashMap<String, String>) -> Option<LinkTarget> {
     Some(LinkTarget::Comment {
         oid,
         kind,
-        root_rpid: root,
+        root_rpid: root?,
         second_rpid: second,
         enter_uri,
     })
@@ -815,10 +814,13 @@ fn http(uri: &Url, raw: &str, ctx: &LinkContext, expand: bool) -> Route {
         ),
         Some("comment") => {
             // www.bilibili.com/h5/comment/sub?oid=…&pageType=…&root=…&comment_secondary_id=…
-            let (Some(oid), Some(root)) = (q.get("oid"), q.get("root")) else {
+            let Some(oid) = q.get("oid") else {
                 return fallback();
             };
-            let root_rpid = int(Some(root));
+            if !q.contains_key("root") && q.get("pageType").map(String::as_str) != Some("1") {
+                return fallback();
+            }
+            let root_rpid = int(q.get("root").map(String::as_str));
             let dyn_page = q
                 .get("pageType")
                 .and_then(|t| t.parse().ok())

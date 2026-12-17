@@ -605,6 +605,41 @@ pub async fn fetch_main_list<T: HttpTransport>(
     }
 }
 
+/// 先按主评 ID 请求定位页；目标不可见时恢复普通首屏，不破坏浏览。
+/// 网络和协议失败保留原错误，调用方可原样重试。
+pub async fn fetch_main_jump<T: HttpTransport>(
+    transport: &T,
+    context: &RequestContext,
+    filter: &ReplyFilter,
+    oid: i64,
+    kind: i64,
+    root: i64,
+    mode: ReplyMode,
+) -> Result<ReplyMainPage, DomainError> {
+    use bili_domain::reply_jump::{position, unavailable};
+    match fetch_main_list(
+        transport,
+        context,
+        filter,
+        oid,
+        kind,
+        Some(root),
+        mode,
+        None,
+        true,
+    )
+    .await
+    {
+        Ok(page) if position(&page.replies, root).is_some() => return Ok(page),
+        Err(error) if !unavailable(&error) => return Err(error),
+        _ => {}
+    }
+    fetch_main_list(
+        transport, context, filter, oid, kind, None, mode, None, true,
+    )
+    .await
+}
+
 /// 一页根评论过滤之后的两种结局。
 #[derive(Debug)]
 pub enum MainListOutcome {
@@ -711,6 +746,33 @@ pub async fn fetch_detail_list<T: HttpTransport>(
         is_end: is_end(data.cursor.as_ref(), &next, offset),
         next_offset: next,
     })
+}
+
+/// 优先让接口按回复 ID 定位；找不到时仍可看主评和普通楼中楼。
+#[allow(clippy::too_many_arguments)] // 与 DetailList 的 oid/type/root/rpid/sort 对齐。
+pub async fn fetch_thread_jump<T: HttpTransport>(
+    transport: &T,
+    context: &RequestContext,
+    filter: &ReplyFilter,
+    oid: i64,
+    kind: i64,
+    root: i64,
+    child: i64,
+    mode: ReplyMode,
+) -> Result<ReplyDetailPage, DomainError> {
+    use bili_domain::reply_jump::{position, unavailable};
+    match fetch_detail_list(
+        transport, context, filter, oid, kind, root, child, mode, None,
+    )
+    .await
+    {
+        Ok(page) if page.root.id == root && position(&page.replies, child).is_some() => {
+            return Ok(page);
+        }
+        Err(error) if !unavailable(&error) => return Err(error),
+        _ => {}
+    }
+    fetch_detail_list(transport, context, filter, oid, kind, root, 0, mode, None).await
 }
 
 /// 取一页对话。

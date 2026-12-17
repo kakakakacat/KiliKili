@@ -270,6 +270,7 @@ struct State {
     playing: Option<(String, i64)>,
     /// 从观看记录点进来时要续播的位置（#422），摆出那一条时用掉。
     resume: Option<(String, Resume)>,
+    comment_jump: Option<bili_domain::reply_jump::ReplyJump>,
     /// UP 主那一行的「n粉丝    n视频」（#459），按 mid 记住，返回时不再取。
     up_stats: Vec<(i64, String)>,
     /// 关注按钮（#700）：当前 UP 主的 mid 与关系值（`space_rules` 的取值）。
@@ -410,6 +411,7 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         cache: Vec::new(),
         playing: None,
         resume: None,
+        comment_jump: None,
         up_stats: Vec::new(),
         relation: None,
         chain: None,
@@ -430,12 +432,30 @@ pub fn open_at(bvid: &str, resume: Resume) {
 
 /// 摆出一条视频：缓存里有就直接摆，没有就请求。
 pub fn open(bvid: &str) {
+    open_with_comment(bvid, None);
+}
+
+pub fn open_comment(bvid: &str, resume: Option<Resume>, jump: bili_domain::reply_jump::ReplyJump) {
+    if let Some(resume) = resume {
+        with_state(|s| {
+            s.resume = Some((bvid.to_owned(), resume));
+            if s.playing.as_ref().is_some_and(|(b, _)| b == bvid) {
+                s.playing = None;
+            }
+        });
+    }
+    open_with_comment(bvid, Some(jump));
+}
+
+fn open_with_comment(bvid: &str, jump: Option<bili_domain::reply_jump::ReplyJump>) {
+    crate::reply::cancel_jump();
     // 从离线播放回到网络视频（返回栈里的上一条）：先记进度、退出离线模式。
     crate::download::play::leave();
     // 从番剧页（#903）回到普通视频：番剧那边不再记在播。
     crate::pgc_detail::deactivate();
     let hit = with_state(|s| {
         s.generation += 1;
+        s.comment_jump = jump;
         let changed = s.current != bvid;
         s.current = bvid.to_owned();
         s.scroll_token = s.scroll_token.wrapping_add(1);
@@ -444,12 +464,12 @@ pub fn open(bvid: &str) {
             app.global::<DetailFeed>().set_pgc(false);
             // 换了一条视频：标签回到默认（基线每条视频一个新页面，
             // `initialIndex: defaultShowComment ? 1 : 0`）。
-            if changed {
+            if changed || jump.is_some() {
                 let settings = crate::store::current_settings();
                 // 调试出图的 `KK_DETAIL_TAB=1` 照旧停在评论标签。
                 let debug = std::env::var("KK_DETAIL_TAB").is_ok_and(|v| v == "1");
-                let comment =
-                    (debug || settings.bool(KEY_DEFAULT_COMMENT)) && settings.bool(KEY_SHOW_REPLY);
+                let comment = (jump.is_some() || debug || settings.bool(KEY_DEFAULT_COMMENT))
+                    && settings.bool(KEY_SHOW_REPLY);
                 app.global::<DetailFeed>().set_tab(i32::from(comment));
             }
         }
@@ -962,6 +982,9 @@ fn desc_spans(desc: &str) -> ModelRc<crate::ReplyTextSpan> {
 }
 
 fn show(entry: &Entry) {
+    let jump = with_state(|s| (s.current == entry.bvid).then(|| s.comment_jump.take()))
+        .flatten()
+        .flatten();
     let raw = entry.detail.raw.as_deref();
     // 番剧 / 影视的一集（详情带 `redirect_url`）：原地换成番剧详情播放页（#904，
     // 基线 `viewPgcFromUri(redirectUrl, off: true)`）。#875 那时番剧页还没迁，
@@ -1100,17 +1123,35 @@ fn show(entry: &Entry) {
     .unwrap_or(false);
     // 「显示视频评论」关着就不摆评论区（基线不建评论控制器）。
     if crate::store::current_settings().bool(KEY_SHOW_REPLY) {
-        crate::reply::open(
-            crate::reply::Target {
-                oid: d.aid,
-                kind: crate::reply::KIND_VIDEO,
-            },
-            d.up_mid,
-            d.duration_ms,
-            d.intro.clone(),
-            &d.reply_count,
-            reply_tab,
-        );
+        let target = crate::reply::Target {
+            oid: d.aid,
+            kind: crate::reply::KIND_VIDEO,
+        };
+        if let Some(jump) = jump {
+            crate::reply::open_jump(
+                target,
+                d.up_mid,
+                d.duration_ms,
+                d.intro.clone(),
+                &d.reply_count,
+                jump,
+            );
+        } else {
+            crate::reply::open(
+                target,
+                d.up_mid,
+                d.duration_ms,
+                d.intro.clone(),
+                &d.reply_count,
+                reply_tab,
+            );
+        }
+    } else if jump.is_some() {
+        with_state(|s| {
+            if let Some(app) = s.window.upgrade() {
+                crate::toast::show(&app, "已关闭视频评论显示", false);
+            }
+        });
     }
     if let Some(((bvid, cid), start_ms, suggest_part)) = start {
         eprintln!("[detail] 开播 {bvid} cid={cid} 起播 {start_ms:?}ms");
@@ -1279,10 +1320,12 @@ pub fn share_target() -> Option<ShareTarget> {
 /// 页面直接就绪，只有「离线视频」一个标签（基线 `isFileSource` 时
 /// `showReply` / `showRelatedVideo` 为假）。
 pub fn enter_offline() {
+    crate::reply::cancel_jump();
     crate::pgc_detail::deactivate();
     let was_playing = with_state(|s| {
         s.generation += 1;
         s.current.clear();
+        s.comment_jump = None;
         s.resume = None;
         s.scroll_token = s.scroll_token.wrapping_add(1);
         s.related.set_vec(Vec::new());
@@ -1317,10 +1360,12 @@ pub fn enter_offline() {
 /// 在播，页面换成 PGC 模式（信息卡、分集横条由 [`crate::pgc_detail`] 摆）。
 /// 标签与滚动位置由调用方按是否换了季决定。
 pub fn enter_pgc() {
+    crate::reply::cancel_jump();
     crate::download::play::leave();
     let was_playing = with_state(|s| {
         s.generation += 1;
         s.current.clear();
+        s.comment_jump = None;
         s.resume = None;
         s.relation = None;
         s.related.set_vec(Vec::new());
@@ -1381,6 +1426,12 @@ pub fn reset_tab() {
 
 /// 离开详情页（返回到别的页、打开二级页）：停播（#373）。
 pub fn leave() {
+    crate::reply::cancel_jump();
+    with_state(|s| {
+        if s.comment_jump.take().is_some() {
+            s.generation += 1;
+        }
+    });
     // 番剧详情播放页（#903）。
     crate::pgc_detail::leave();
     // 离线播放（#652）：记进度、停播。

@@ -2,8 +2,9 @@
 // 取消）、「更多」从通讯录添加、附言、发送。数据与发送在 src/whisper/pm_share.rs。
 
 import { Theme } from "theme.slint";
-import { IconButton } from "popular_page.slint";
-import { FadeIn } from "pop_in.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { Design, Type } from "design.slint";
+import { MineToolAction, MineToolsStyle } from "mine_tools_chrome.slint";
 
 export struct ShareUser {
     name: string,
@@ -31,7 +32,10 @@ component UserCell inherits Rectangle {
     in property <ShareUser> user;
     callback clicked();
     width: 65px;
-    height: 72px;
+    height: 86px;
+    accessible-role: button;
+    accessible-label: user.name + (user.selected ? "，已选" : "");
+    accessible-action-default => { root.clicked(); }
 
     Rectangle {
         x: (parent.width - 40px) / 2;
@@ -71,7 +75,7 @@ component UserCell inherits Rectangle {
         background: Theme.primary.with-alpha(0.3);
         Image {
             source: @image-url("icons/check.svg");
-            colorize: white;
+            colorize: Theme.on-primary;
             width: 20px;
             height: 20px;
         }
@@ -85,51 +89,42 @@ component UserCell inherits Rectangle {
     }
 }
 
-export component PmShareLayer inherits FadeIn {
-    background: #00000052;
+export component PmShareLayer inherits BottomSheet {
+    panel-width-limit: 640px;
+    panel-background: Design.glass-dialog;
+    corner-radius: Design.glass-radius;
+    scrim: Design.modal-scrim;
+    initial-height: box.preferred-height + root.handle-height;
+    dismiss => { PmShare.close(); }
 
-    // 点遮罩关面板（基线 modal bottom sheet）。
-    TouchArea {
-        clicked => {
-            PmShare.close();
-        }
-    }
-
-    sheet := Rectangle {
-        width: min(root.width, 640px);
-        height: box.preferred-height;
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        border-top-left-radius: 28px;
-        border-top-right-radius: 28px;
-        background: Theme.surface-container-low;
-        TouchArea { }
-
+    Flickable {
+        content-height: box.preferred-height;
         box := VerticalLayout {
-            padding: 12px;
+            width: parent.width;
+            height: self.preferred-height;
+            padding: Design.content-gap;
             spacing: 5px;
             HorizontalLayout {
-                height: 32px;
+                height: MineToolsStyle.target;
                 Text {
                     text: "分享给";
-                    font-size: 14px;
-                    color: Theme.on-surface;
+                    font-size: Type.group.size;
+                    font-weight: Type.group.weight;
+                    color: Design.text-primary;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                 }
 
-                IconButton {
-                    width: 32px;
-                    height: 32px;
+                MineToolAction {
+                    label: "关闭";
+                    icon-only: true;
                     icon: @image-url("icons/close.svg");
-                    clicked => {
-                        PmShare.close();
-                    }
+                    clicked => { root.close(); }
                 }
             }
 
             HorizontalLayout {
-                height: 72px;
+                height: 86px;
                 Rectangle {
                     horizontal-stretch: 1;
                     users := Flickable {
@@ -162,7 +157,7 @@ export component PmShareLayer inherits FadeIn {
                         width: 40px;
                         height: 40px;
                         border-radius: 20px;
-                        background: Theme.on-inverse-surface;
+                        background: Design.pressed;
                         Image {
                             source: @image-url("icons/person_add.svg");
                             colorize: Theme.on-surface-variant;
@@ -196,11 +191,11 @@ export component PmShareLayer inherits FadeIn {
 
             HorizontalLayout {
                 spacing: 12px;
-                height: 40px;
+                height: MineToolsStyle.target;
                 Rectangle {
                     horizontal-stretch: 1;
                     border-radius: 20px;
-                    background: Theme.on-inverse-surface;
+                    background: Design.pressed;
                     Text {
                         x: 12px;
                         width: parent.width - 24px;
@@ -228,8 +223,11 @@ export component PmShareLayer inherits FadeIn {
 
                 Rectangle {
                     width: send-text.preferred-width + 32px;
+                    accessible-role: button;
+                    accessible-label: send-text.text;
+                    accessible-action-default => { if !PmShare.sending { PmShare.send(); } }
                     border-radius: 20px;
-                    background: PmShare.sending ? Theme.surface-container-highest : send-touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
+                    background: PmShare.sending ? Design.pressed : send-touch.has-hover ? Design.hover : Design.soft-accent;
                     send-text := Text {
                         text: PmShare.sending ? "发送中…" : "发送";
                         font-size: 14px;

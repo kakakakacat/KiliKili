@@ -5,6 +5,11 @@
 
 import { Switch, SpinBox } from "std-widgets.slint";
 import { FadeIn } from "pop_in.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { Design, Type } from "design.slint";
+import { Theme } from "theme.slint";
+import { SharedDialogPanel } from "shared_dialog_panel.slint";
+import { MineToolAction, MineToolsStyle } from "mine_tools_chrome.slint";
 
 export global Shutdown {
     // ---- Rust 写入 ----
@@ -35,172 +40,78 @@ export global Shutdown {
     callback select-action(int);
 }
 
-component Row inherits Rectangle {
-    in property <string> text;
-    in property <bool> checked;
-    callback clicked();
-    height: 40px;
-    background: touch.has-hover ? #ffffff22 : transparent;
-    Text {
-        x: 20px;
-        text: root.text;
-        color: white;
-        font-size: 14px;
-        vertical-alignment: center;
-    }
+export component ShutdownLayer inherits Rectangle {
+    BottomSheet {
+        panel-width-limit: 640px;
+        panel-background: Design.glass-dialog;
+        scrim: Design.modal-scrim;
+        initial-height: body.preferred-height + self.handle-height;
+        dismiss => { Shutdown.close(); }
 
-    if root.checked: Image {
-        x: parent.width - self.width - 20px;
-        width: 20px;
-        height: 20px;
-        source: @image-url("icons/check.svg");
-        colorize: #fb7299;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-component Chip inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-    width: label.preferred-width + 16px;
-    height: 28px;
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.selected ? #fb7299 : #ffffff55;
-    background: root.selected ? #fb729922 : transparent;
-    label := Text {
-        text: root.text;
-        color: root.selected ? #fb7299 : white;
-        font-size: 13px;
-    }
-
-    TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-export component ShutdownLayer inherits FadeIn {
-    background: #00000066;
-    // 点空白处关（基线底部弹层同）。
-    TouchArea {
-        clicked => {
-            if Shutdown.picker-open {
-                Shutdown.picker-done(false);
-            } else {
-                Shutdown.close();
-            }
-        }
-    }
-
-    card := Rectangle {
-        width: min(512px, root.width - 24px);
-        height: min(body.preferred-height, root.height - 24px);
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height - 12px;
-        border-radius: 12px;
-        background: #202020;
-        clip: true;
-        // 吞掉卡片里的点击，别漏到背后关面板。
-        TouchArea { }
-
-        Flickable {
+        scroller := Flickable {
             content-height: body.preferred-height;
             body := VerticalLayout {
-                width: card.width;
-                padding-top: 14px;
-                padding-bottom: 14px;
-                Rectangle {
-                    height: 30px;
+                width: parent.width;
+                height: self.preferred-height;
+                padding: Design.content-gap;
+                spacing: Design.content-gap / 2;
+                VerticalLayout {
+                    spacing: 2px;
                     Text {
                         text: "定时关闭";
-                        color: white;
-                        font-size: 14px;
+                        color: Design.text-primary;
+                        font-size: Type.group.size;
+                        font-weight: Type.group.weight;
                     }
-
-                    Text {
-                        x: parent.width - self.width - 16px;
+                    if Shutdown.countdown != "": Text {
                         text: Shutdown.countdown;
-                        color: white;
-                        font-size: 14px;
-                        vertical-alignment: center;
+                        color: Theme.primary;
+                        font-size: Type.section.size;
+                        font-weight: 700;
+                        wrap: word-wrap;
                     }
                 }
-
-                Rectangle {
-                    height: 6px;
-                }
-
-                for label[i] in Shutdown.options: Row {
-                    text: label;
-                    checked: i == Shutdown.selected;
-                    clicked => {
-                        Shutdown.pick(i);
+                FlexboxLayout {
+                    spacing: 4px;
+                    for label[i] in Shutdown.options: MineToolAction {
+                        label: label;
+                        primary: i == Shutdown.selected;
+                        pill: true;
+                        clicked => { Shutdown.pick(i); }
+                    }
+                    MineToolAction {
+                        label: "自定义";
+                        pill: true;
+                        clicked => { Shutdown.open-picker(); }
                     }
                 }
-                Row {
-                    text: "自定义";
-                    clicked => {
-                        Shutdown.open-picker();
-                    }
-                }
-
-                if !Shutdown.live: Rectangle {
-                    height: 40px;
-                    background: wait-touch.has-hover ? #ffffff22 : transparent;
+                if !Shutdown.live: HorizontalLayout {
+                    spacing: Design.content-gap / 2;
+                    height: MineToolsStyle.target;
                     Text {
-                        x: 20px;
                         text: "额外等待视频播放完毕";
-                        color: white;
-                        font-size: 14px;
+                        font-size: Type.body.size;
+                        color: Design.text-primary;
+                        wrap: word-wrap;
                         vertical-alignment: center;
                     }
-
-                    wait-touch := TouchArea {
-                        clicked => {
-                            Shutdown.toggle-wait();
-                        }
-                    }
-
                     Switch {
-                        x: parent.width - self.width - 16px;
                         checked: Shutdown.wait-until-completed;
-                        toggled => {
-                            Shutdown.toggle-wait();
-                        }
+                        toggled => { Shutdown.toggle-wait(); }
                     }
                 }
-
-                Rectangle {
-                    height: 5px;
+                Text {
+                    text: "倒计时结束:";
+                    font-size: Type.meta.size;
+                    color: Design.text-secondary;
                 }
-
-                HorizontalLayout {
-                    height: 32px;
-                    padding-left: 18px;
-                    spacing: 12px;
-                    alignment: start;
-                    Text {
-                        text: "倒计时结束:";
-                        color: white;
-                        font-size: 14px;
-                        vertical-alignment: center;
-                    }
-
-                    for label[i] in Shutdown.actions: Chip {
-                        y: (parent.height - self.height) / 2;
-                        text: label;
-                        selected: i == Shutdown.action-index;
-                        clicked => {
-                            Shutdown.select-action(i);
-                        }
+                FlexboxLayout {
+                    spacing: 4px;
+                    for label[i] in Shutdown.actions: MineToolAction {
+                        label: label;
+                        primary: i == Shutdown.action-index;
+                        pill: true;
+                        clicked => { Shutdown.select-action(i); }
                     }
                 }
             }
@@ -208,22 +119,19 @@ export component ShutdownLayer inherits FadeIn {
     }
 
     // 自定义：时 / 分两个数值框（基线是两列滚轮，0–24 时、0–59 分）。
-    if Shutdown.picker-open: Rectangle {
-        background: #00000066;
+    if Shutdown.picker-open: FadeIn {
+        background: Design.modal-scrim;
         TouchArea {
             clicked => {
                 Shutdown.picker-done(false);
             }
         }
 
-        Rectangle {
-            width: min(320px, root.width - 24px);
-            height: 180px;
+        SharedDialogPanel {
+            width: min(358px, max(0px, root.width - 24px));
+            height: min(180px, max(0px, root.height - 24px));
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            border-radius: 12px;
-            background: #2a2a2a;
-            TouchArea { }
 
             VerticalLayout {
                 padding: 20px;
@@ -238,7 +146,7 @@ export component ShutdownLayer inherits FadeIn {
 
                     Text {
                         text: "时";
-                        color: white;
+                        color: Design.text-primary;
                         font-size: 14px;
                         vertical-alignment: center;
                     }
@@ -251,7 +159,7 @@ export component ShutdownLayer inherits FadeIn {
 
                     Text {
                         text: "分";
-                        color: white;
+                        color: Design.text-primary;
                         font-size: 14px;
                         vertical-alignment: center;
                     }
@@ -285,7 +193,7 @@ export component ShutdownLayer inherits FadeIn {
                         background: ok-touch.has-hover ? #ffffff22 : transparent;
                         Text {
                             text: "确认";
-                            color: #fb7299;
+                            color: Theme.primary;
                             font-size: 14px;
                         }
 

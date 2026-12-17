@@ -2,10 +2,11 @@
 // 与 `RequestUtils.checkCreatedDyn` 的 AlertDialog）。结论与文案在
 // `bili_domain::antifraud`，什么时候弹由 src/antifraud.rs 管，这里只画。
 
-import { Design } from "design.slint";
+import { ScrollView } from "std-widgets.slint";
+import { SharedDialogPanel } from "shared_dialog_panel.slint";
+import { MineToolAction } from "mine_tools_chrome.slint";
+import { Design, Motion, Type } from "design.slint";
 import { Theme } from "theme.slint";
-import { TextButton } from "history_page.slint";
-import { FadeIn } from "pop_in.slint";
 
 export global Antifraud {
     in property <bool> shown;
@@ -21,70 +22,92 @@ export global Antifraud {
 }
 
 export component AntifraudLayer inherits Rectangle {
-    if Antifraud.shown: FadeIn {
-        background: #00000052;
-        TouchArea {
-            clicked => {
-                if Antifraud.manual {
-                    Antifraud.close();
-                }
-            }
+    property <bool> mounted;
+    property <bool> entered;
+    property <bool> shown: Antifraud.shown;
+    property <bool> held-manual;
+    property <bool> held-ban;
+    property <string> held-title;
+    property <string> held-text;
+    changed shown => {
+        if root.shown {
+            root.mounted = true;
+            root.held-title = Antifraud.title;
+            root.held-text = Antifraud.text;
+            root.held-ban = Antifraud.ban;
+            root.held-manual = Antifraud.manual;
         }
-
+    }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: root.mounted && !root.shown;
+        triggered => { root.mounted = false; root.entered = false; }
+    }
+    if root.mounted: FocusScope {
+        opacity: root.shown && root.entered ? 1 : 0;
+        animate opacity { duration: root.shown ? Motion.dialog-enter : Motion.dialog-exit; easing: root.shown ? Motion.enter-ease : Motion.exit-ease; }
+        key-pressed(e) => {
+            if root.shown && root.held-manual && (e.text == Key.Escape || e.text == Key.Back) {
+                Antifraud.close(); return accept;
+            }
+            return reject;
+        }
+        Timer { interval: 1ms; running: root.shown && !root.entered; triggered => { root.entered = true; } }
         Rectangle {
-            width: min(root.width - 48px, 360px);
-            height: min(box.preferred-height, root.height - 96px);
-            border-radius: 24px;
-            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-            background: Design.glass-dialog;
-            border-width: 1px;
-            border-color: Design.glass-edge;
-            drop-shadow-blur: 32px;
-            drop-shadow-offset-y: 12px;
-            drop-shadow-color: #20132240;
-            TouchArea { }
-            box := VerticalLayout {
-                padding: 24px;
-                padding-bottom: 14px;
-                spacing: 16px;
-                HorizontalLayout {
-                    spacing: 6px;
-                    Image {
-                        source: Antifraud.ban ? @image-url("icons/close.svg") : @image-url("icons/check.svg");
-                        width: 22px;
-                        height: 22px;
-                        colorize: Antifraud.ban ? Theme.error : Theme.primary;
-                    }
-
-                    Text {
-                        text: Antifraud.title;
-                        font-size: 20px;
-                        color: Antifraud.ban ? Theme.error : Theme.primary;
-                        vertical-alignment: center;
-                    }
-                }
-
-                Text {
-                    text: Antifraud.text;
-                    font-size: 14px;
-                    color: Theme.on-surface-variant;
-                    wrap: word-wrap;
-                }
-
-                if Antifraud.ban || !Antifraud.manual: HorizontalLayout {
-                    alignment: end;
-                    spacing: 4px;
-                    if Antifraud.ban: TextButton {
-                        text: "申诉";
-                        clicked => {
-                            Antifraud.appeal();
+            background: Design.modal-scrim;
+            TouchArea { clicked => { if root.shown && root.held-manual { Antifraud.close(); } } }
+            panel := SharedDialogPanel {
+                width: max(0px, min(root.width - 24px, 420px));
+                height: min(col.preferred-height, max(0px, root.height - 24px));
+                entered: root.entered;
+                closing: !root.shown;
+                col := VerticalLayout {
+                    padding: Design.content-gap;
+                    spacing: Design.content-gap / 2;
+                    head := HorizontalLayout {
+                        spacing: Design.content-gap / 2;
+                        Image {
+                            source: root.held-ban ? @image-url("icons/close.svg") : @image-url("icons/check.svg");
+                            width: 22px;
+                            height: 22px;
+                            colorize: root.held-ban ? Theme.error : Theme.primary;
+                        }
+                        Text {
+                            text: root.held-title;
+                            font-size: Type.group.size;
+                            font-weight: Type.group.weight;
+                            color: Design.text-primary;
+                            wrap: word-wrap;
                         }
                     }
-                    if !Antifraud.manual: TextButton {
-                        text: "关闭";
-                        tint: Theme.outline;
-                        clicked => {
-                            Antifraud.close();
+                    scroller := ScrollView {
+                        min-height: 0px;
+                        preferred-height: min(message.preferred-height, max(0px, root.height - 24px - head.preferred-height - actions.preferred-height - 3 * Design.content-gap));
+                        vertical-stretch: 1;
+                        content-height: message.preferred-height;
+                        message := Text {
+                            x: 0px;
+                            y: 0px;
+                            width: scroller.visible-width;
+                            text: root.held-text;
+                            font-size: Type.body.size;
+                            color: Design.text-secondary;
+                            wrap: word-wrap;
+                        }
+                    }
+                    actions := HorizontalLayout {
+                        alignment: end;
+                        spacing: Design.content-gap / 2;
+                        if root.held-ban: MineToolAction {
+                            label: "申诉";
+                            active: root.shown;
+                            clicked => { Antifraud.appeal(); }
+                        }
+                        if !root.held-manual: MineToolAction {
+                            label: "关闭";
+                            primary: true;
+                            active: root.shown;
+                            clicked => { Antifraud.close(); }
                         }
                     }
                 }

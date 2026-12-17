@@ -6,7 +6,8 @@
 // 交回去。
 import { Design } from "design.slint";
 import { Theme } from "theme.slint";
-import { ConfirmLayer, TextButton } from "history_page.slint";
+import { TextButton } from "history_page.slint";
+import { MineToolConfirm } from "mine_tools_chrome.slint";
 import { TopBar } from "follow_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { FadeIn } from "pop_in.slint";
@@ -271,10 +272,11 @@ export component DanmakuBlockPage inherits Rectangle {
         }
     }
 
-    if DanmakuBlock.confirm-shown: ConfirmLayer {
+    MineToolConfirm {
+        shown: DanmakuBlock.confirm-shown;
         title: "确定删除该规则？";
         text: "";
-        ok: "确定";
+        confirm: "确定";
         accept => {
             DanmakuBlock.confirm-accept();
         }

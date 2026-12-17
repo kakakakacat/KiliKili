@@ -80,6 +80,14 @@ export global Design {
     out property <length> control-radius: 20px;
     out property <length> content-gap: 16px;
 
+    // 楼中楼线程化视图的缩进线（#1004），按层循环。取基线
+    // `reply_item_grpc.dart` 的 `_colorsLight` / `_colorsDark`（Material 的
+    // redAccent…purpleAccent 与 red.shade900…deepPurple.shade900）：一层一色是
+    // 为了在深层里认出谁跟谁同层，不是装饰，不往强调色上靠。
+    out property <[color]> thread-lines: dark
+        ? [#B71C1C, #E65100, #F9A825, #1B5E20, #006064, #0D47A1, #311B92]
+        : [#FF5252, #FFAB40, #FFEA00, #69F0AE, #18FFFF, #448AFF, #E040FB];
+
     // 视频封面的高宽比（#757 第 20 项）：规格 v1.0 画的是 16:9，所有者嫌矮，
     // 改回基线 `Style.aspectRatio` 与其余列表（`Theme.cover-ratio`）的 16:10。
     out property <float> cover-aspect: 10 / 16;

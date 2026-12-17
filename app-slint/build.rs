@@ -14,11 +14,36 @@ fn main() {
     // 可执行文件加上这一条；开发时这个目录不存在，dyld 直接跳过。
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
-        cc::Build::new()
+        let mut render = cc::Build::new();
+        render
             .file("apple/render.m")
             .flag("-fobjc-arc")
-            .flag("-Wno-deprecated-declarations")
-            .compile("kk_apple_render");
+            .flag("-Wno-deprecated-declarations");
+        render.compile("kk_apple_render");
+        // @available 会调用 Clang 的版本检查；rustc 的 -nodefaultlibs 不会
+        // 带上 compiler-rt。跟随编译 render.m 的工具链，避免写死 Xcode 路径。
+        let resource_dir = render
+            .get_compiler()
+            .to_command()
+            .arg("-print-resource-dir")
+            .output()
+            .expect("无法查询 macOS Clang 运行库目录");
+        assert!(
+            resource_dir.status.success(),
+            "查询 macOS Clang 运行库目录失败：{}",
+            String::from_utf8_lossy(&resource_dir.stderr)
+        );
+        let resource_dir =
+            std::str::from_utf8(&resource_dir.stdout).expect("Clang 运行库目录不是有效 UTF-8");
+        let runtime = std::path::Path::new(resource_dir.trim()).join("lib/darwin");
+        assert!(
+            runtime.join("libclang_rt.osx.a").is_file(),
+            "macOS 工具链缺少 {}",
+            runtime.join("libclang_rt.osx.a").display()
+        );
+        println!("cargo:rustc-link-search=native={}", runtime.display());
+        // 最终链接时选择目标架构，不把 Xcode 的通用归档嵌入 Rust rlib。
+        println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
         println!("cargo:rerun-if-changed=apple/render.m");
         for framework in [
             "AppKit",

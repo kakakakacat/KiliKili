@@ -5,8 +5,9 @@
 //! 按平台 / ABI 从附件里挑安装包。请求与解析在 `bili_api::app_update`；
 //! 这里是「算不算新版本」「给哪些按钮」「挑哪个包」三条规则。
 //!
-//! Slint 安装包的命名还没定（#450），挑包规则只认「名字里含平台标记、以扩展名
-//! 结尾」，平台标记由宿主传入，命名定了改宿主那一个参数即可。
+//! 挑包规则只认「名字里含全部平台标记、以扩展名结尾」。平台标记由宿主给的
+//! 系统名 / CPU 架构 / Android ABI 换算（[`platform_tokens`]），与各平台
+//! workflow 产出的附件名对应；改附件命名时两边一起改。
 
 use serde::Serialize;
 
@@ -94,14 +95,37 @@ pub fn download_choices(os: &str) -> &'static [DownloadChoice] {
     }
 }
 
-/// 挑包时在附件名里找的平台标记：Android 是首选 ABI（`supportedAbis.first`，
-/// 如 `arm64-v8a`），其余平台是系统名。Android 拿不到 ABI 时退回系统名。
+/// 挑包时附件名里必须**同时**含有的标记。
+///
+/// - Android：首选 ABI（`supportedAbis.first`，如 `arm64-v8a`），拿不到时退回系统名。
+/// - macOS（#967）：按芯片拆成两个包，`KiliKili_mac_<版本>_arm64.dmg` 与
+///   `KiliKili_mac_<版本>_x86_64.dmg`（`mac.yml`），所以要同时对上 `_mac_` 与架构后缀。
+///   `arch` 取 Rust `std::env::consts::ARCH` 的写法（`aarch64` / `x86_64`）；
+///   `rosetta` 为真表示这是 Intel 版跑在 M 系列芯片上（Rosetta 转译），此时推荐
+///   arm64 包——原生跑更快，而且用户多半是当初下错了包。认不出的架构照样拼成
+///   标记，对不上任何附件，落到打开 Release 页，由用户自己选。
+///
+///   刻意不再认旧的 `macos` 标记：旧的通用包（`KiliKili_macos_<版本>.dmg`）只出现在
+///   比本版更早的 release 里，而只有更新的 release 才会走到挑包这一步。
+/// - 其余平台：系统名。
 #[must_use]
-pub fn platform_token<'a>(os: &'a str, android_abis: &'a [String]) -> &'a str {
-    if os == "android" {
-        android_abis.first().map_or(os, String::as_str)
-    } else {
-        os
+pub fn platform_tokens(
+    os: &str,
+    arch: &str,
+    rosetta: bool,
+    android_abis: &[String],
+) -> Vec<String> {
+    match os {
+        "android" => vec![android_abis.first().map_or(os, String::as_str).to_owned()],
+        "macos" => {
+            let chip = match arch {
+                "aarch64" => "arm64",
+                "x86_64" if rosetta => "arm64",
+                other => other,
+            };
+            vec!["_mac_".to_owned(), format!("_{chip}.")]
+        }
+        _ => vec![os.to_owned()],
     }
 }
 
@@ -117,16 +141,23 @@ pub enum DownloadTarget {
     Nothing,
 }
 
-/// 按平台标记与扩展名挑安装包：第一个名字里含 `token`、且（扩展名为空或）
-/// 以扩展名结尾的附件。
+/// 按平台标记与扩展名挑安装包：第一个名字里含全部 `tokens`、且（扩展名为空或）
+/// 以扩展名结尾的附件。`tokens` 为空时不限平台（宿主不该这么传）。
 #[must_use]
-pub fn download_target(assets: &[ReleaseAsset], token: &str, ext: Option<&str>) -> DownloadTarget {
+pub fn download_target(
+    assets: &[ReleaseAsset],
+    tokens: &[String],
+    ext: Option<&str>,
+) -> DownloadTarget {
     if assets.is_empty() {
         return DownloadTarget::Nothing;
     }
     assets
         .iter()
-        .find(|a| a.name.contains(token) && ext.is_none_or(|e| e.is_empty() || a.name.ends_with(e)))
+        .find(|a| {
+            tokens.iter().all(|t| a.name.contains(t.as_str()))
+                && ext.is_none_or(|e| e.is_empty() || a.name.ends_with(e))
+        })
         .map_or(DownloadTarget::LatestPage, |a| {
             DownloadTarget::Asset(a.download_url.clone())
         })
@@ -226,12 +257,17 @@ mod tests {
         assert_eq!(labels("android"), [("Github", None)]);
     }
 
+    fn tokens(os: &str, arch: &str, rosetta: bool, abis: &[String]) -> Vec<String> {
+        platform_tokens(os, arch, rosetta, abis)
+    }
+
     #[test]
     fn android_uses_the_first_abi() {
         let abis = vec!["arm64-v8a".to_owned(), "armeabi-v7a".to_owned()];
-        assert_eq!(platform_token("android", &abis), "arm64-v8a");
-        assert_eq!(platform_token("android", &[]), "android");
-        assert_eq!(platform_token("windows", &abis), "windows");
+        assert_eq!(tokens("android", "aarch64", false, &abis), ["arm64-v8a"]);
+        assert_eq!(tokens("android", "aarch64", false, &[]), ["android"]);
+        assert_eq!(tokens("windows", "x86_64", false, &abis), ["windows"]);
+        assert_eq!(tokens("linux", "x86_64", false, &[]), ["linux"]);
     }
 
     #[test]
@@ -245,23 +281,83 @@ mod tests {
                 "KiliKili_linux_0.1.0.tar.gz",
             ],
         );
+        let t = |os, arch| tokens(os, arch, false, &[]);
         assert_eq!(
-            download_target(&r.assets, "windows", Some("exe")),
+            download_target(&r.assets, &t("windows", "x86_64"), Some("exe")),
             DownloadTarget::Asset("https://dl/KiliKili_windows_0.1.0.exe".into())
         );
         assert_eq!(
-            download_target(&r.assets, "arm64-v8a", None),
+            download_target(&r.assets, &["arm64-v8a".to_owned()], None),
             DownloadTarget::Asset("https://dl/KiliKili_android_0.1.0_arm64-v8a.apk".into())
         );
         assert_eq!(
-            download_target(&r.assets, "windows", Some("")),
+            download_target(&r.assets, &t("windows", "x86_64"), Some("")),
             DownloadTarget::Asset("https://dl/KiliKili_windows_0.1.0.zip".into())
         );
         assert_eq!(
-            download_target(&r.assets, "macos", None),
+            download_target(&r.assets, &t("macos", "aarch64"), None),
             DownloadTarget::LatestPage
         );
-        assert_eq!(download_target(&[], "macos", None), DownloadTarget::Nothing);
+        assert_eq!(
+            download_target(&[], &t("macos", "aarch64"), None),
+            DownloadTarget::Nothing
+        );
+    }
+
+    /// #967：macOS 按芯片拆成两个包，按架构挑；对不上就打开 Release 页。
+    #[test]
+    fn macos_picks_by_chip() {
+        let r = release(
+            0,
+            &[
+                // Android 的 arm64 包排在前面，不能被 macOS 的 arm64 误挑中。
+                "KiliKili_android_0.2.2_arm64-v8a.apk",
+                "KiliKili_mac_0.2.2_arm64.dmg",
+                "KiliKili_mac_0.2.2_x86_64.dmg",
+                "KiliKili_linux_0.2.2_x86_64.AppImage",
+            ],
+        );
+        let pick =
+            |arch, rosetta| download_target(&r.assets, &tokens("macos", arch, rosetta, &[]), None);
+
+        assert_eq!(
+            pick("aarch64", false),
+            DownloadTarget::Asset("https://dl/KiliKili_mac_0.2.2_arm64.dmg".into())
+        );
+        assert_eq!(
+            pick("x86_64", false),
+            DownloadTarget::Asset("https://dl/KiliKili_mac_0.2.2_x86_64.dmg".into())
+        );
+        // Intel 版经 Rosetta 跑在 M 系列上：推荐原生的 arm64 包。
+        assert_eq!(
+            pick("x86_64", true),
+            DownloadTarget::Asset("https://dl/KiliKili_mac_0.2.2_arm64.dmg".into())
+        );
+        // 认不出的架构：不猜，打开 Release 页。
+        assert_eq!(pick("powerpc", false), DownloadTarget::LatestPage);
+    }
+
+    #[test]
+    fn macos_without_matching_chip_opens_release_page() {
+        // 只有一种芯片的包，或只有旧的通用包：都打开 Release 页。
+        let only_arm = release(0, &["KiliKili_mac_0.2.2_arm64.dmg"]);
+        assert_eq!(
+            download_target(
+                &only_arm.assets,
+                &tokens("macos", "x86_64", false, &[]),
+                None
+            ),
+            DownloadTarget::LatestPage
+        );
+        let universal = release(0, &["KiliKili_macos_0.2.0.dmg"]);
+        assert_eq!(
+            download_target(
+                &universal.assets,
+                &tokens("macos", "aarch64", false, &[]),
+                None
+            ),
+            DownloadTarget::LatestPage
+        );
     }
 
     #[test]

@@ -272,15 +272,17 @@ Secrets：
 1. 证书导入一个**临时钥匙串**（不碰 `login.keychain`，随 runner 一起消失），
    并设 partition list——不设的话 codesign 会弹 UI 授权框，在无人值守的 runner
    上表现为卡住直到超时；
-2. 构建后**由内向外**签：先签 `Contents/Frameworks` 下随包带的 libmpv 与
+2. 构建后按芯片组装两个 `.app`（#967：arm64 与 x86_64 各一个，libmpv 等框架先用
+   `lipo -thin` 拆出对应架构——**先拆后签**，拆过的二进制原签名作废），每个都
+   **由内向外**签：先签 `Contents/Frameworks` 下随包带的 libmpv 与
    FFmpeg 等 `.framework`，再签 app 本体。不用 `--deep`（Apple 已不推荐，且对
    嵌套代码的处理不可靠）。签名带 `--options runtime`（hardened runtime，公证的
    硬性要求）和 `--timestamp`。Slint 版（#450）不开 App Sandbox，不带
    entitlements；框架都由同一身份重签，hardened runtime 的库校验能过。
    没配证书时整个 app 只做 ad-hoc 签名（Apple Silicon 上不签名的代码加载
    不了），并在运行页留一条「macOS 产物未签名」的警告注解；
-3. dmg 本身也签——Gatekeeper 校验的是用户双击的那个文件；
-4. `notarytool submit --wait` 公证，失败时**把公证日志打出来**（被拒的真正
+3. 两个 dmg 本身也签——Gatekeeper 校验的是用户双击的那个文件；
+4. 两个 dmg 各 `notarytool submit --wait` 公证一次，失败时**把公证日志打出来**（被拒的真正
    原因只在那份日志里，通常是某个嵌套二进制没签、没开 hardened runtime 或
    缺时间戳）；
 5. `stapler staple` 装订，让用户首次打开不需要联网；再用
@@ -412,9 +414,10 @@ Get-AuthenticodeSignature .\KiliKili_windows_*_setup.exe | Format-List
 ```
 
 ```sh
-spctl -a -t open --context context:primary-signature -vv KiliKili_macos_*.dmg
+# 两个包（arm64 / x86_64）各核一遍
+spctl -a -t open --context context:primary-signature -vv KiliKili_mac_*_arm64.dmg KiliKili_mac_*_x86_64.dmg
 codesign --verify --strict --verbose=2 /Applications/KiliKili.app
-xcrun stapler validate KiliKili_macos_*.dmg
+for f in KiliKili_mac_*_arm64.dmg KiliKili_mac_*_x86_64.dmg; do xcrun stapler validate "$f"; done
 ```
 
 ---

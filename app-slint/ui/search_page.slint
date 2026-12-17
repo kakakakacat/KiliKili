@@ -391,6 +391,13 @@ export component SearchPage inherits Rectangle {
         }
     }
 
+    // 新打开搜索页（#969）：清掉上一次的输入与联想词。从结果页返回时不调，
+    // 刚才的词原样留着（页面用 visible 常驻正是为了这个）。
+    public function reset-input() {
+        input.text = "";
+        SearchFeed.edited("");
+    }
+
     // 调试出图用（main.rs 的 KK_SEARCH）：往输入框里填字，像用户打的一样。
     public function type-text(text: string) {
         input.text = text;

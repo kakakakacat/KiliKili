@@ -100,7 +100,7 @@ case "$profile" in
 debug) cargo_profile= ;;
 *) cargo_profile="--profile $profile" ;;
 esac
-cargo rustc --lib --crate-type cdylib --target "$TARGET" $cargo_profile
+cargo rustc --locked --lib --crate-type cdylib --target "$TARGET" $cargo_profile
 
 # 生成的 WryActivity 带一套 Tao 事件循环；我们用手写的那份（见 WryActivity.kt）。
 rm -f "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR/WryActivity.kt"

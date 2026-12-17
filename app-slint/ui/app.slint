@@ -348,7 +348,10 @@ export component AppWindow inherits Window {
     min-height: Theme.touch ? 0px : 480px;
     // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
-    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 ? Design.canvas : Theme.surface;
+    // 搜索页、搜索结果页、问题反馈页自己铺的是 Canvas 底色，而页面树缩在安全区
+    // 里，状态栏那一条露的是这里的窗口底色：不跟着换就是一条颜色不同的带子
+    // （#969，iOS 验收发现；Android 同理）。
+    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 || page == 3 || page == 4 || page == 131 ? Design.canvas : Theme.surface;
     in property <bool> video-layer-alpha: false;
     background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
@@ -383,6 +386,10 @@ export component AppWindow inherits Window {
     // 这一次换页的方向（#769 页面转场）：Rust 在 `set_page` 前给——1 打开二级页、
     // -1 返回、0 切根页 / 回首页（不滑）。
     in-out property <int> nav-dir;
+    // 换到同一页（#969）：详情页常驻，从推荐列表点进另一条视频、再返回上一条，
+    // `page` 一直是 5，`changed page` 不触发，进出都没有转场。Rust 这时改为把它
+    // 加一，按 `nav-dir` 照样滑一次。
+    in-out property <int> page-kick;
     // 内置网页页（#661）正文占位的位置与大小，Rust 据此摆系统 WebView。
     out property <length> web-body-x: web-page.body-x;
     out property <length> web-body-y: web-page.body-y;
@@ -745,12 +752,24 @@ export component AppWindow inherits Window {
             keys.focus();
         }
     }
+    function page-slide() {
+        root.page-dir = root.nav-dir;
+        root.page-jump = root.page-glide + 1;
+        root.page-glide = root.page-glide + 1;
+    }
+    changed page-kick => {
+        // 同一页里换内容：没有封面放大要让，按方向滑一次。
+        if root.nav-dir != 0 {
+            root.page-slide();
+        }
+        root.nav-dir = 0;
+    }
     changed page => {
         root.home-bars-receded = false;
+        // 这次是打开（而不是返回）：下面会把 `nav-dir` 清零，先记下来。
+        let opened = root.nav-dir > 0;
         if root.nav-dir != 0 && !CoverZoom.armed && !(zoom-on && !zoom-back && prev-page == 5) {
-            root.page-dir = root.nav-dir;
-            root.page-jump = root.page-glide + 1;
-            root.page-glide = root.page-glide + 1;
+            root.page-slide();
         }
         root.nav-dir = 0;
         // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
@@ -773,6 +792,10 @@ export component AppWindow inherits Window {
         }
         prev-page = page;
         if page == 3 {
+            // 从首页等入口新打开时清掉上一次的输入（#969），从结果页返回时保留。
+            if opened {
+                search-page.reset-input();
+            }
             search-page.focus-input();
         } else if page == 10 {
             // 打开与从别的页返回都刷新（基线返回本页时 `_autoRefresh`）。

@@ -134,6 +134,11 @@ export global Player {
     callback step-speed(int);
     // 长按画面开始 / 松开（基线 `setLongPressStatus`）；只在播放中生效，Rust 判。
     callback long-press(bool);
+    // 自动续播的提示（#969）：起播时自动跳到了上次观看位置，Rust 写「已跳转到上次
+    // 观看位置 12:34」；空串不显示。画面就绪后显示几秒自己清掉（见 `resume-timer`），
+    // 点「从头播放」也清掉。
+    in-out property <string> resume-hint;
+    callback restart-from-beginning();
     // 播放区的逻辑尺寸；Rust 按窗口当前缩放换成物理像素再分配纹理（#633）。
     callback surface-resized(float, float);
     // 每次开播 Rust 加一，播放区见变就重报一次尺寸与位置（#966）。停播会清掉
@@ -155,8 +160,13 @@ export global Player {
     in property <length> hole-height;
 
     // ---- 触屏手势（#401），只在触屏档发 ----
-    // 手势进行中的提示（横滑的目标时间、音量）；空串不显示。Rust 写入。
+    // 手势进行中的提示（横滑的目标时间）；空串不显示。Rust 写入。
     in property <string> gesture-hint;
+    // 竖滑调音量 / 亮度的竖直胶囊条（#969）：显示与否、是亮度还是音量、当前值 0..1。
+    // 松手只把 `level-visible` 置假，另外两个留着，淡出时图标和长度不跳。
+    in property <bool> level-visible;
+    in property <bool> level-brightness;
+    in property <float> level-value;
     // 坐标都是播放区内的逻辑像素（不带单位）。按下：x, y, 宽, 高。
     callback pan-start(float, float, float, float);
     // 移动：x, y。返回这次按下是否已经算滑动（是就取消长按、不当点按）。
@@ -274,8 +284,8 @@ component TextButton inherits Rectangle {
 
 // 进度条：拖动期间显示手指位置，松手才 seek（基线同样只在松手时 seek）。
 // 进度条。指示器兼做播放 / 暂停键（#757 第 30 项）：圆钮里画播放或暂停图标，
-// 在圆钮上点一下（没拖动）切换暂停；在圆钮上拖、或在轨道别处按下拖动都是
-// 拖进度，松手跳转。
+// 在圆钮中心点一下（没拖动）切换暂停，圆钮边缘与轨道别处点一下都是跳转
+// （#969）；在圆钮上拖、或在轨道别处按下拖动都是拖进度，松手跳转。
 component ProgressBar inherits Rectangle {
     in property <float> progress;
     in property <bool> paused;
@@ -284,8 +294,12 @@ component ProgressBar inherits Rectangle {
     out property <bool> dragging: touch.pressed && (root.moved || !root.on-knob);
     property <float> drag-value: clamp(touch.mouse-x / max(1px, root.width), 0, 1);
     property <float> shown: dragging ? drag-value : progress;
-    // 这次按下落在圆钮上（含 4 px 余量）、之后有没有拖过。
+    // 这次按下落在圆钮中心（见 `knob-hit`）、之后有没有拖过。
     property <bool> on-knob;
+    // 算「点圆钮切暂停」的半径（#969）：只取圆钮中间画图标的那一圈。原先是整个
+    // 圆钮再加 4 px 余量，横向约 36 px 都算点圆钮，想在当前位置附近点一下跳过去
+    // 时常被当成暂停。所有者要求保留圆钮暂停、缩小判定范围；圈外一律跳转。
+    property <length> knob-hit: root.knob * 0.3;
     property <bool> moved;
     property <length> knob: Theme.touch ? 28px : 24px;
     property <length> knob-x: clamp(root.width * root.shown - root.knob / 2, 0px, max(0px, root.width - root.knob));
@@ -337,7 +351,7 @@ component ProgressBar inherits Rectangle {
                 return;
             }
             if e.kind == PointerEventKind.down {
-                root.on-knob = abs(self.mouse-x - (root.knob-x + root.knob / 2)) <= root.knob / 2 + 4px;
+                root.on-knob = abs(self.mouse-x - (root.knob-x + root.knob / 2)) <= root.knob-hit;
                 root.moved = false;
             } else if e.kind == PointerEventKind.up {
                 if root.on-knob && !root.moved {
@@ -386,7 +400,12 @@ export component VideoPlayer inherits Rectangle {
 
     // 控制层离四边要让开的距离（#813）：全屏时画面与黑底铺满整窗，返回键、
     // 进度条、按钮和弹出菜单缩进安全区；非全屏时播放器已在安全区里，全是 0。
-    property <length> edge-top: Player.fullscreen ? Player.safe-top : 0px;
+    // 横屏全屏时顶部不让（#969）：全屏时状态栏已藏起来（iOS `prefersStatusBarHidden`、
+    // Android 藏系统栏），横屏时刘海 / 灵动岛在左右两侧，顶上没有东西要躲；而平台
+    // 报的安全区上边在横屏全屏时仍可能带着状态栏那一截，顶栏按钮就离屏幕顶端
+    // 空出一大段（0.2.1 iOS 验收）。竖屏全屏（竖版视频）灵动岛在顶上，照旧让。
+    property <bool> landscape-fullscreen: Player.fullscreen && root.width > root.height;
+    property <length> edge-top: Player.fullscreen && !self.landscape-fullscreen ? Player.safe-top : 0px;
     property <length> edge-left: Player.fullscreen ? Player.safe-left : 0px;
     property <length> edge-bottom: Player.fullscreen ? Player.safe-bottom : 0px;
     property <length> edge-right: Player.fullscreen ? Player.safe-right : 0px;
@@ -483,12 +502,20 @@ export component VideoPlayer inherits Rectangle {
     // 控件组显隐时顶栏、底栏各朝外让一点（设计稿：上下各 8），只淡入淡出显得
     // 「闪」一下；位移随同一个进度走，打断时从当前位置接着走。
     property <length> controls-shift: (1 - root.controls-opacity) * 8px;
-    // 这次按下已经算长按：松开时恢复倍速，且不再当点按（不切暂停）。
+    // 这次按下已经算长按：抬手不再当点按（不切暂停）。恢复倍速不靠它，见 `area` 的 up。
     property <bool> long-fired;
     // 这次按下已经算滑动（触屏手势）：不再当点按。
     property <bool> panned;
     // 这次按下是双击的第二下（#723）：双击动作已在按下时做了，抬手不再当点按。
     property <bool> double-fired;
+    // 两指触摸（#969）：Slint 在第二根手指按下时给第一根补发一次抬起，两指里先抬
+    // 起一根时再给剩下那根补发一次按下（vendor/i-slint-core/input.rs 的
+    // `TouchState`）。剩下那根被当成新的单指按下，停住 0.5 秒就开了长按倍速、
+    // 挪一挪就调了音量，提示一直挂着。按手指 id 认出这种补发：抬起的手指不是按下
+    // 的那根，说明有第二根手指；之后那次补发的按下不算滑动、长按与点按，直到它抬起。
+    property <int> down-finger;
+    property <bool> multi-touch;
+    property <bool> suppressed;
     // 正在拖进度条：桌面的闲置计时不算这段时间，否则到点时进度条会在指针下
     // 淡出。进度条自己的 TouchArea 抓住了指针，`area.pressed` 看不到这次拖动。
     property <bool> bar-dragging;
@@ -616,6 +643,14 @@ export component VideoPlayer inherits Rectangle {
     }
 
     area := TouchArea {
+        // 手指全部离开（两指同时抬起时 Slint 不补发按下，只发 Exit）：两指操作结束，
+        // 不然下一次单指点按会被当成补发的按下吞掉（#969）。
+        changed has-hover => {
+            if !self.has-hover {
+                root.multi-touch = false;
+                root.suppressed = false;
+            }
+        }
         // 鼠标一动就把控制层叫回来、重新计时。
         changed mouse-x => {
             root.mouse-idle = false;
@@ -630,6 +665,15 @@ export component VideoPlayer inherits Rectangle {
                 root.long-fired = false;
                 root.panned = false;
                 root.double-fired = false;
+                root.down-finger = e.touch-finger-id;
+                // 两指操作剩下那根手指的补发按下：什么都不做，等它抬起。
+                if root.multi-touch {
+                    root.suppressed = true;
+                    tap-timer.running = false;
+                    long-timer.running = false;
+                    return;
+                }
+                root.suppressed = false;
                 // 窗口内第二次按下：算双击，取消待发的单击；这次按下不再判长按 / 滑动。
                 if tap-timer.running {
                     tap-timer.running = false;
@@ -643,9 +687,20 @@ export component VideoPlayer inherits Rectangle {
                 }
             } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
                 long-timer.running = false;
-                if root.long-fired {
-                    Player.long-press(false);
+                // 抬起的不是按下的那根手指（鼠标的 id 恒为 0，不算）：第二根手指按下了。
+                // 补发的抬起之后不再当点按（见 `clicked`）。
+                if e.kind == PointerEventKind.up && root.down-finger != 0 && e.touch-finger-id != 0 && e.touch-finger-id != root.down-finger {
+                    root.multi-touch = true;
+                    root.panned = true;
+                } else if root.suppressed || e.kind == PointerEventKind.cancel {
+                    // 剩下那根也抬起了（或整串被取消）：两指操作结束。
+                    root.multi-touch = false;
+                    root.suppressed = false;
                 }
+                // 不看 `long-fired`，松手 / 取消一律收回长按（#969）：TouchArea 抬手时先发
+                // `clicked` 再发 up，而 `clicked` 里会清掉 `long-fired`，以前在这里判它，
+                // 长按倍速松手就一直不恢复。没在长按时 Rust 那边直接忽略。
+                Player.long-press(false);
                 if Theme.touch {
                     Player.pan-end();
                 }
@@ -653,6 +708,9 @@ export component VideoPlayer inherits Rectangle {
         }
         // 长按已经生效时不再判滑动（基线长按与滑动互斥，先赢的算）。
         moved => {
+            if root.suppressed {
+                return;
+            }
             if Theme.touch && !root.long-fired && !root.panned && Player.pan-move(self.mouse-x / 1px, self.mouse-y / 1px) {
                 root.panned = true;
                 long-timer.running = false;
@@ -662,6 +720,9 @@ export component VideoPlayer inherits Rectangle {
         }
         clicked => {
             keys.focus();
+            if root.suppressed {
+                return;
+            }
             if root.long-fired {
                 root.long-fired = false;
                 return;
@@ -811,6 +872,77 @@ export component VideoPlayer inherits Rectangle {
         height: parent.height - 56px - 80px - root.edge-top - root.edge-bottom;
     }
 
+    // ---- 自动续播提示（#969）----
+    // 进度条上方左侧一个胶囊：「已跳转到上次观看位置 12:34 · 从头播放」。画面
+    // 就绪才开始计时，loading 期间不白白耗掉显示时间；显示 5 秒后淡出。
+    property <bool> resume-showing: Player.resume-hint != "" && Player.phase == PlayerPhase.ready && !Player.pip;
+    resume-timer := Timer {
+        interval: 5s;
+        // 不在 triggered 里写 running：那会断开这条绑定，下一条视频就不再计时。
+        running: root.resume-showing;
+        triggered => {
+            Player.resume-hint = "";
+        }
+    }
+    // 淡出时文字要留着，不然胶囊先变空再消失。
+    property <string> resume-text;
+    changed resume-showing => {
+        if self.resume-showing {
+            self.resume-text = Player.resume-hint;
+        }
+    }
+    property <float> resume-opacity: root.resume-showing ? 1 : 0;
+    animate resume-opacity {
+        duration: root.resume-showing ? Motion.pop-enter : Motion.pop-exit;
+        easing: root.resume-showing ? Motion.enter-ease : Motion.exit-ease;
+    }
+    Rectangle {
+        property <length> pad: self.height / 2;
+        x: 12px + root.edge-left;
+        // 停在底栏（约 80）之上；出现时从下面微微浮上来，消失时沉回去。
+        y: root.height - 80px - root.edge-bottom - self.height + (1 - root.resume-opacity) * self.pad;
+        height: max(resume-label.preferred-height, resume-restart.preferred-height) + 12px;
+        width: min(root.width - self.x - 12px - root.edge-right, resume-row.preferred-width);
+        visible: root.resume-opacity > 0;
+        opacity: root.resume-opacity;
+        border-radius: self.height / 2;
+        background: Design.player-overlay-fill;
+        border-width: 1px;
+        border-color: Design.player-overlay-edge;
+        resume-row := HorizontalLayout {
+            padding-left: parent.pad;
+            padding-right: parent.pad;
+            spacing: parent.pad * 0.6;
+            alignment: start;
+            resume-label := Text {
+                text: root.resume-text;
+                color: Design.on-image;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            resume-restart := Text {
+                text: "从头播放";
+                color: Design.accent;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                TouchArea {
+                    // 点按区比字大一圈，手指好点。
+                    x: -parent.height * 0.4;
+                    y: -parent.height * 0.4;
+                    width: parent.width + parent.height * 0.8;
+                    height: parent.height * 1.8;
+                    enabled: root.resume-showing;
+                    clicked => {
+                        Player.resume-hint = "";
+                        Player.restart-from-beginning();
+                    }
+                }
+            }
+        }
+    }
+
     // 长按倍速提示（基线 view.dart 顶部居中的「x倍速中」）。
     if Player.long-pressing: Rectangle {
         x: (parent.width - self.width) / 2;
@@ -826,7 +958,57 @@ export component VideoPlayer inherits Rectangle {
         }
     }
 
-    // 触屏手势的提示（横滑目标时间、音量），画面正中。
+    // 竖滑调音量 / 亮度（#969）：画面正中一根竖直的胶囊条，不写数字，只用填充
+    // 高度占整根的比例表示当前值；图标在胶囊下面，区分音量 / 亮度。高度随播放区
+    // 高度走（竖屏小窗矮、横屏全屏高），宽度随高度，图标随宽度。
+    property <length> level-track-h: clamp(root.height * 0.36, 64px, 200px);
+    property <length> level-track-w: clamp(self.level-track-h * 0.14, 8px, 14px);
+    property <length> level-pad: self.level-track-w;
+    property <length> level-icon: self.level-track-w * 1.6;
+    property <float> level-opacity: Player.level-visible ? 1 : 0;
+    animate level-opacity {
+        duration: Player.level-visible ? Motion.pop-enter : Motion.pop-exit;
+        easing: Player.level-visible ? Motion.enter-ease : Motion.exit-ease;
+    }
+    Rectangle {
+        width: root.level-track-w + root.level-pad * 2;
+        height: root.level-track-h + root.level-icon + root.level-pad * 3;
+        x: (parent.width - self.width) / 2;
+        // 出现时从下面微微浮上来，消失时沉回去；随同一个进度走，打断时接着走。
+        y: (parent.height - self.height) / 2 + (1 - root.level-opacity) * root.level-pad;
+        visible: root.level-opacity > 0;
+        opacity: root.level-opacity;
+        border-radius: self.width / 2;
+        background: Design.player-overlay-fill;
+        border-width: 1px;
+        border-color: Design.player-overlay-edge;
+        level-track := Rectangle {
+            x: root.level-pad;
+            y: root.level-pad;
+            width: root.level-track-w;
+            height: root.level-track-h;
+            border-radius: self.width / 2;
+            background: #FFFFFF38;
+            clip: true;
+            Rectangle {
+                property <length> fill: parent.height * clamp(Player.level-value, 0, 1);
+                y: parent.height - self.fill;
+                width: parent.width;
+                height: self.fill;
+                background: Design.on-image;
+            }
+        }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: level-track.y + level-track.height + root.level-pad;
+            width: root.level-icon;
+            height: root.level-icon;
+            source: Player.level-brightness ? @image-url("icons/theme_light.svg") : (Player.level-value <= 0 ? @image-url("icons/volume_off.svg") : @image-url("icons/volume.svg"));
+            colorize: Design.on-image;
+        }
+    }
+
+    // 触屏手势的提示（横滑目标时间），画面正中。
     if Player.gesture-hint != "": Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;

@@ -43,6 +43,13 @@ pub fn episode_candidates(
     candidates([arc_pic, first_frame, season_cover])
 }
 
+/// 只有一张封面的条目（播放全部的列表项、番剧分集）的候选，给选集面板用
+/// （#969）：缩成缩略图，空串为空表。
+#[must_use]
+pub fn single_candidate(cover: Option<&str>) -> Vec<String> {
+    candidates([cover])
+}
+
 /// 可见区左右各至少多取几项（滑动时提前补上，避免露出占位底色）。
 const MIN_MARGIN: usize = 6;
 
@@ -138,6 +145,18 @@ pub fn shot_cover_tile(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_candidate_skips_blank() {
+        assert!(single_candidate(None).is_empty());
+        assert!(single_candidate(Some("  ")).is_empty());
+        let one = single_candidate(Some("https://i0.hdslb.com/a.jpg"));
+        assert_eq!(one.len(), 1);
+        assert_eq!(
+            one[0],
+            image_url::thumbnail("https://i0.hdslb.com/a.jpg", image_url::DEFAULT_QUALITY)
+        );
+    }
 
     #[test]
     fn needs_shot_only_without_first_frame() {

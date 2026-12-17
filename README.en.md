@@ -34,11 +34,20 @@ see [Installing](#installing) below.
 | --- | --- |
 | **Goodbye, Flutter** | Rebuilt on Slint + Rust, a modern cross-platform stack; faster and lighter on memory with every release |
 | **Refreshed UI** | Home and video playback pages are redesigned; other pages are being brought over step by step |
-| **GPU interpolation** | 24/30 fps up to 60, even on low-end devices ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
+| **GPU interpolation** | Frame interpolation follows the display refresh rate and falls back to the source frame rate under load ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
 | **Liquid Glass droplet** | Bottom-bar indicator stretches and springs back |
 | **Flexible speed** | Custom playback speed presets |
 | **Rebuilt "Mine" page** | Account card + a single tool capsule |
-| **Nothing extra** | No ads, no splash, no shop, no push SDK |
+| **Nothing extra** | No ads, no shop, no push SDK |
+
+## What’s new in 0.3.0
+
+- Refreshed search, favorites, and activity subpages, plus a new particle transition for the home carousel.
+- Dedicated playback pages for series, films, and courses, plus resume and watch-progress sync for regular online videos.
+- Official live captions on streams that carry them. On touch devices, swipe vertically on the left for brightness or on the right for volume.
+
+See the [0.3.0 release notes](docs/release/RELEASE-NOTES-0.3.0.md) for new features, bug fixes, and installation details.
+[0.3.1](docs/release/RELEASE-NOTES-0.3.1.md) fixes the 0.3.0 build lockfiles without adding app features.
 
 ## Coming next
 
@@ -47,7 +56,6 @@ see [Installing](#installing) below.
 | Search inside a video | [#213](https://github.com/kakakakacat/KiliKili/issues/213) |
 | Smarter danmaku | [#214](https://github.com/kakakakacat/KiliKili/issues/214) |
 | Liquid Glass everywhere | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
-| Real-time upscaling | [#633](https://github.com/kakakakacat/KiliKili/issues/633) |
 | Fancy skins | [#316](https://github.com/kakakakacat/KiliKili/issues/316) |
 
 ## Download
@@ -69,7 +77,11 @@ New versions install over the old one.
 Then trust the developer under Settings → General → VPN & Device Management, and turn on
 Settings → Privacy & Security → Developer Mode. Apps signed with a free Apple ID expire after 7 days; re-sign with the same tool.
 
-**macOS** — open `KiliKili_macos_<version>.dmg` and drag KiliKili into Applications. If the first launch says the developer
+**macOS** — pick the package for your chip: `KiliKili_mac_<version>_arm64.dmg` for Apple silicon (M1, M2, …),
+`KiliKili_mac_<version>_x86_64.dmg` for Intel. Not sure which you have? Open the Apple menu → About This Mac: a
+"Chip" line reading Apple M… means Apple silicon, a "Processor" line reading Intel means Intel. The Intel package also
+runs on Apple silicon through Rosetta, but slower; the Apple silicon package will not open on an Intel Mac.
+Open the dmg and drag KiliKili into Applications. If the first launch says the developer
 cannot be verified, click "Open Anyway" in System Settings → Privacy & Security; if it says the app is damaged, run:
 
 ```sh

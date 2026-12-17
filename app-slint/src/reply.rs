@@ -1392,6 +1392,11 @@ fn row(s: &mut State, r: &ReplyEntity, now: (i64, i64), in_thread: bool) -> Repl
         previews: ModelRc::new(VecModel::from(previews)),
         more: more.into(),
         expanded: false,
+        // 树里的那几项由 `tree_row` 填（#1004）。
+        indent: 0,
+        branch: false,
+        collapsed: 0,
+        reason: SharedString::new(),
     }
 }
 

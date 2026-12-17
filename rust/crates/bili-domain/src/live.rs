@@ -20,6 +20,7 @@
 use serde::Serialize;
 
 use crate::reply_action::ReportReason;
+use crate::video_feed::FeedFilter;
 
 /// 直播分区。
 ///
@@ -506,6 +507,17 @@ pub fn live_feed_reached_end(hint: LiveFeedEndHint, first_page: bool, loaded: us
     }
 }
 
+/// 去掉拉黑主播（按卡片的 `uid`）的直播间卡片，用于首页直播推荐与分区二级
+/// 列表（#999，上游 `2039619c4`：`LiveIndexData` / `LiveSecondData` 解析时跳过）。
+///
+/// 首页的「我的关注」与顶部分区入口不过：前者是用户自己关注的人，后者
+/// 没有主播。这一屏过滤后变空时，宿主的通用分页按到底处理——与上游在解析
+/// 时过滤、随后 `endIfNullOrEmpty` 的行为一致，刻意没为整屏都被拉黑这种
+/// 极端情况多翻一页。
+pub fn retain_unblocked_rooms(cards: &mut Vec<LiveRoomCard>, filter: &FeedFilter) {
+    cards.retain(|c| !filter.blocks_mid(c.uid));
+}
+
 // ------------------------------------------------------------ 举报理由
 
 /// 直播弹幕 / 醒目留言的举报理由表（基线 `ReportOptions.liveDanmakuReport`，
@@ -548,6 +560,33 @@ pub fn live_report_reason_label(code: i64) -> Option<&'static str> {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_streamers_are_dropped() {
+        let room = |uid| LiveRoomCard {
+            roomid: Some(1),
+            uid,
+            uname: None,
+            face: None,
+            cover: None,
+            system_cover: None,
+            title: None,
+            area_name: None,
+            area_v2_id: None,
+            area_v2_parent_id: None,
+            watched_text: None,
+            feedback: Vec::new(),
+        };
+        let filter = FeedFilter::compile(&crate::video_feed::FeedFilterSettings {
+            blocked_mids: vec![2],
+            ..Default::default()
+        })
+        .expect("没有正则");
+        let mut cards = vec![room(Some(1)), room(Some(2)), room(None)];
+        retain_unblocked_rooms(&mut cards, &filter);
+        let uids: Vec<_> = cards.iter().map(|c| c.uid).collect();
+        assert_eq!(uids, [Some(1), None], "没有 uid 的卡不当成被拉黑");
+    }
 
     #[test]
     fn index_end_is_only_judged_on_the_first_page() {

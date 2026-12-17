@@ -509,7 +509,18 @@ impl Settings {
     /// 按**读取**规则收一个值（导入用）：类型不对、枚举越界时不收并返回
     /// `false`；超出设置页范围但类型对的照收——基线导入不校验，存进去的值
     /// 读出来照样用。
+    ///
+    /// 存着 [`table::RETIRED_DEFAULTS`] 里的旧默认值时按「没设置」收：删掉这一项、
+    /// 返回 `true`（不算读不出来）。
     pub fn put_raw(&mut self, key: &str, value: SettingValue) -> bool {
+        if let SettingValue::Str(v) = &value
+            && table::RETIRED_DEFAULTS
+                .iter()
+                .any(|(k, old)| *k == key && v.trim_end_matches('/') == *old)
+        {
+            self.values.remove(key);
+            return true;
+        }
         match spec(key).and_then(|sp| Some((sp, value.coerce(sp.ty)?))) {
             Some((sp, v)) if sp.constraint.readable(&v) => {
                 self.values.insert(sp.key, v);
@@ -971,6 +982,29 @@ mod tests {
             dropped,
             vec!["retryCount", "themeMode", "CDNService", "whatever"]
         );
+    }
+
+    #[test]
+    fn retired_defaults_read_as_unset() {
+        // #997：点过「重置」的人存着空降助手的旧默认地址，读进来回落到新默认。
+        for old in ["https://www.bsbsb.top", "https://www.bsbsb.top/"] {
+            let (s, dropped) = Settings::load(
+                desktop(),
+                [(keys::BLOCK_SERVER, SettingValue::Str(old.into()))],
+            );
+            assert!(dropped.is_empty());
+            assert!(s.stored(keys::BLOCK_SERVER).is_none());
+            assert_eq!(s.string(keys::BLOCK_SERVER), "https://bsb.prts.cc");
+        }
+        // 用户自己填的服务器不动。
+        let (s, _) = Settings::load(
+            desktop(),
+            [(
+                keys::BLOCK_SERVER,
+                SettingValue::Str("https://bsb.example.org".into()),
+            )],
+        );
+        assert_eq!(s.string(keys::BLOCK_SERVER), "https://bsb.example.org");
     }
 
     #[test]

@@ -1,99 +1,41 @@
 # AGENTS.md
 
-给在本仓库工作的 AI 编码助手（Claude Code / Codex / Cursor 等）与新来的人类
-贡献者。**跟仓库走**：换一台机器、换一个工具，读完这份就能接上。
-
-决策与理由在 `docs/`，状态在 GitHub Issues，本文件只放**跨会话不变的工作
-约定**。两者冲突时以 `docs/` 为准。
+本文件只放跨会话的工作约定；决策与理由在 `docs/`，任务状态在 GitHub
+Issues。两者冲突时以 `docs/` 为准。
 
 ---
 
-## 1. 这个仓库在做什么
+## 1. 当前结构
 
-KiliKili 源自 PiliPlus（Flutter/Dart）的分支，已整体迁到 Rust + Slint。
-总方案见 `docs/architecture/RFC-0001-rust-slint-migration.md`，迁移形态见
-`docs/architecture/adr/ADR-011-typed-ffi-direct.md`。
-
-当前形态：宿主是 Slint（`app-slint/`），业务逻辑在 `rust/`。
-
-### Flutter 已删除（#454）
-
-2026-12-04 冻结（#582），2026-12-08 起从 main 上删除：`lib/`、`test/`、
-Flutter 平台外壳、`rust_builder/`、`rust/crates/bridge_flutter`（FRB 桥）及其
-CI 与脚本都已不在仓库里。
-
-- **旧实现只在 tag `v0.1.0` 里**：读源码用 `git show v0.1.0:lib/<路径>`，
-  代码注释里引用旧实现也一律写成 `v0.1.0:lib/<路径>`。
-- **对照基准一律用 GitHub Release `v0.1.0` 的安装包**（Android 装 APK 到测试机，
-  桌面装对应安装包），不在本机编 Flutter。
-- **不考虑从 0.1.0（Flutter 版）升级**：Hive 数据迁移等兼容代码已删，新代码
-  也不为它留分支。应用 ID、AppId 等标识照旧固定，那是为了 Slint 版本之间能
-  原地升级。
+Slint 宿主在 `app-slint/`，Rust 业务层在 `rust/`；架构决策见
+`docs/architecture/`。
 
 ---
 
 ## 2. 架构铁律：宿主是可替换的
 
-**宿主这一层是可以换掉的**（Flutter 已经被 Slint 换掉，以后也可能再换），
-**Rust 这一层不会**。
+**宿主可替换，Rust 业务层保持稳定。** 更换宿主时需要重写的决定，应放 Rust：
+排序、过滤、阈值、名称回退、候选 URL 顺序、CDN 选路、重试降级、去重合并、
+选流选码，以及协议未规定但不同宿主必须一致的规则。具体文案、布局、动画、
+手势和平台 API 调用可留在宿主。
 
-因此判断一段逻辑该放哪边，标准**不是**「它算不算展示规则」，而是：
-
-> 换掉宿主框架时，这段代码要不要重写一遍？要，就说明它放错地方了。
-
-**必须下沉到 Rust**（哪怕它看起来像 UI 的事）：
-
-- 排序规则、过滤规则、阈值判断；
-- 档位/名称的回退链与查表（清晰度名、音质名…）；
-- 候选 URL 的顺序、CDN 选路、重试与降级分支；
-- 去重、合并、选流/选码算法；
-- 任何「协议没规定、但两端必须一致」的决定。
-
-**可以留在宿主**：
-
-- 具体的字符串字面量与 i18n 文案（例：给 AI 配音的标题加「（AI）」后缀）；
-- Widget / 布局 / 动画 / 手势；
-- 平台 API 调用：本地存储、权限、通知、播放后端的具体 SDK。
-
-推论，写代码时会反复用到：
-
-- **Rust 的公开接口保持宿主中立。** 纯数据结构 + 明确的函数，不要把某个
-  宿主框架的类型或习惯泄进 Rust 的签名。
-- **不要把逻辑搬进 Slint 宿主的 Rust 胶水里。** `app-slint/src/*.rs` 只做
-  状态绑定与平台调用；规则写进 `rust/crates/` 里对应的 crate。
-- `bili-core` 的 crate 文档写着「不得依赖 Slint 等 UI 框架的具体
-  类型」——这条铁律就是它的来源，不是随口一句。
+Rust 公开接口使用宿主中立的数据结构和函数。`app-slint/src/*.rs` 只做状态绑定
+与平台调用；业务规则写在 `rust/crates/`。
 
 ### 例外要写下来
 
-确有留在宿主更划算的情况（例：一张十来行的静态枚举表，拔出来要动设置页、
-`Pref` 默认值和一串 `Rxn<T>`）。**允许，但必须在代码注释里写明「为什么留」
-和「随哪个切片删」**，并在对应 issue 里留一条。没写理由的留存，下一个人会
-当成疏漏再迁一次。
+确需留在宿主的业务规则，**在代码注释中写明原因和移除条件**，并在对应
+issue 留言。
 
 ---
 
-## 3. 迁移切片的规矩（ADR-011）
+## 3. Rust 接口与 fixture
 
-- **typed 结果**：Rust 侧 `XxxResult { data, error_kind, error_detail,
-  error_code }`，失败一律**返回值而非异常**。
-- **不留旧实现、不设降级开关**（ADR-011 决策四）。
-- 要对照旧行为，读 `v0.1.0:lib/` 里的原实现，或拿 `v0.1.0` 安装包实测。
-- **golden fixture** 取自真实响应并**脱敏**：CDN 地址、稿件 id、昵称、mid
-  一律替换。
-- 账号选择必须与 `bili_domain::account` 的接口表（基线 `ApiType.apiTypeSet`，
-  #406 下沉）一致（取流 `Accounts.video`、详情 `heartbeat`），迁移时最容易丢。
-- 真机验证与回归统一留到 Phase 2，切片内不做。
-
-### Slint 页面迁移的验证边界
-
-- 迁移任务以代码逻辑尽量与基线（v0.1.0）实现一致、编译通过为交付标准；
-  不按每个 issue 做人工功能验证或对照回归。
-- 需要对照基线时，用 GitHub Release `v0.1.0` 的安装包。
-- Slint 的人工回归由仓库所有者后续统一执行。开发时记录明确知道的差异与
-  未验证路径，不把逐项手测作为关闭迁移 issue 或进入下一模块的前置条件。
-- 自动化格式检查、静态检查、测试与 CI 仍按 §5、§7 执行；这里省去的是
-  逐 issue 的人工回归。
+- Rust 失败通过 `XxxResult { data, error_kind, error_detail, error_code }`
+  等 typed 返回值表达，不抛宿主异常；不留被替代的实现或降级开关。
+- golden fixture 取自真实响应并脱敏：CDN 地址、稿件 id、昵称、mid 均替换。
+- 账号选择遵守 `bili_domain::account` 接口表；接口约定见
+  `docs/architecture/adr/ADR-011-typed-ffi-direct.md`。
 
 ---
 
@@ -101,10 +43,9 @@ CI 与脚本都已不在仓库里。
 
 - 共享的手写模块清单（`bili-domain/src/lib.rs`、`bili-api/src/lib.rs`）
   **只追加自己的行**，冲突时取并集、按字母序排回去。
-- protobuf 描述符来自冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`
-  （原先从 Dart 的 `*.pbjson.dart` 解出，#454 冻结成二进制）。加新消息要用
-  `protoc --descriptor_set_out` 从 `.proto` 产出描述符合进去，再登记
-  `ROOTS` / `KEEP`，跑 `tool/proto-generate.sh`。
+- protobuf 描述符来自冻结的 `tool/proto-generator/inputs/bilibili.fds.pb`。
+  加新消息时用 `protoc --descriptor_set_out` 从 `.proto` 产出描述符并合入，
+  再登记 `ROOTS` / `KEEP`，跑 `tool/proto-generate.sh`。
 
 ---
 
@@ -119,9 +60,7 @@ cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
 
-动了 `tool/proto-generator`（加/改 proto 消息表时一定会动）再补一条。它是
-独立的 cargo 工程，上面那条 `cargo fmt --check` **管不到它**，而 CI 的
-`proto.yml` 会查——#176、#198 两次都是合进 main 之后才红：
+动了 `tool/proto-generator` 再补一条；它是独立的 cargo 工程：
 
 ```sh
 cd rust
@@ -137,25 +76,11 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+### 性能与功耗测试
 
-### 性能与功耗测试不属于「改完要跑什么」
-
-**帧耗时、GPU 占用、内存、启动耗时、温度、功耗这一类测量，只在专门做性能
-优化的时候做，其他任何时候都不要自己加进来。** 即使改动看起来和渲染、
-播放器或列表有关，也不要顺手去量。
-
-理由是成本不对称：这类测量要占用真机、要打 profile 包、要反复安装与长时间
-采样，花的是人的设备和时间，而**绝大多数改动并不需要一个数字才能判断对错**。
-功能是否正确、观感是否符合设计，看一眼就知道；性能基线该不该动，是另一件
-独立的事，有它自己的时机。
-
-碰到确实可能影响性能的改动，正确做法是**把风险写进 issue 或 PR 正文**
-（哪个场景、可能往哪个方向劣化、需要什么设备才能验），标成未验证，
-交给性能优化那一轮统一测，而不是当场自己开一轮。
-
-需要人工确认的性能场景与采样方法本身，记在
-[docs/qa/RELEASE-VALIDATION.md](docs/qa/RELEASE-VALIDATION.md) §4，
-那是给那一轮用的，不是给每个 PR 用的。
+帧耗时、GPU、内存、启动耗时、温度、功耗只在专门的性能优化任务里测。
+其他改动若有性能风险，在 issue 或 PR 写明场景、可能的劣化方向和所需设备，
+标为未验证；采样方法见 [发布验证](docs/qa/RELEASE-VALIDATION.md) §4。
 
 ---
 
@@ -168,7 +93,7 @@ PR**，不要只留在代码和 Issues 里：
 |---|---|
 | `docs/m0/VALIDATION-CAPABILITY.md` | 任何 CI / 验证能力的增减 |
 | `docs/architecture/RFC-0001-rust-slint-migration.md` | 架构、crate 结构、阶段范围变化 |
-| `docs/architecture/adr/ADR-*.md` | 迁移形态、决策及其例外 |
+| `docs/architecture/adr/ADR-*.md` | 架构决策及其例外 |
 | `docs/architecture/protocol-changelog.md` | 只在改**协议实现**（请求面/签名）时记一行，响应解析不算 |
 | `docs/qa/RELEASE-VALIDATION.md` | 新增或删除需要人工验证的路径 |
 
@@ -179,211 +104,53 @@ PR**，不要只留在代码和 Issues 里：
 ## 7. 分支、PR 与 CI
 
 - **动手之前先有 issue，并挂上 milestone。** 不做「顺手改的、没有单子」的
-  改动；PR 正文引用那条 issue。业务层迁移挂 `M2: Rust 业务迁移`。
-
-  这条不是流程洁癖，是补一次真实的窟窿：2026-11-12 复盘时发现
-  `M2` 显示「开 0 关 2」，看起来早已收工，而 EPIC #67 连同 16 个切片、
-  3 份 ADR、取流 #79 等 **27 个 issue 一个都没挂 milestone**——只看
-  milestone 的话整个仓库像是停在 M0/M1。活干了，进度没有任何地方
-  反映得出来（见 issue #102）。
+  改动；PR 正文引用那条 issue。
 
 - **开工前先认领 issue。** 动手的第一步是改 issue 状态：
   `gh issue edit <N> --add-assignee @me`，再发一条认领评论，写明谁（哪个
   工具 / 会话）、在哪个 worktree 与分支上做。开工前也先看一眼 assignee 和
   最新评论，已有人认领就先问仓库所有者，别直接接着做。中途放弃要撤掉
-  指派并留言说明进度。仓库没有「进行中」标签，指派加评论就是唯一的信号。
+  指派并留言说明进度。
 
-  原因：同一时间常有多个会话（Claude Code、Codex 等）在不同 worktree 里
-  并行，不认领就会两边做同一条单（2026-12-04 所有者提出）。
+- **关 issue 前对着它自己写的「范围」逐项核一遍。**
 
-- **关 issue 前对着它自己写的「范围」逐项核一遍。** 别凭「这一片做得
-  差不多了」就按 COMPLETED 关——#66 就是这么关错的：范围里列的
-  `music.dart` / `follow.dart` / `fan.dart` 当时都还在 Dart。
-
-- **PR 正文里要自动关 issue，关键词必须写英文。** GitHub 只认
-  `close` / `closes` / `closed` / `fix` / `fixes` / `fixed` /
-  `resolve` / `resolves` / `resolved` 后面跟 `#N`。本仓库的注释与 PR 正文
-  一律写中文（§9），于是最顺手的「关闭 #58」**不会关**——它只在 issue 里
-  留一条 cross-reference，看起来像是关联上了。
-
-  失败是静默的：#170 就是这样，PR 绿着合了，#58 还开着，最后手动
-  `gh issue close` 补的。代价不只是多一步——milestone 的「开 N 关 M」
-  会跟着失真，那正是 #102 记的那个窟窿。
-
-  写法：正文照旧用中文，只把关键词那一句留成英文，例如
-  `Closes #58`，后面再用中文说明。合并后**顺手确认一眼 issue 真的关了**，
-  别假定关键词生效（见 issue #171）。
+- **PR 正文用英文关键词自动关 issue**，例如 `Closes #58`；正文其余部分
+  用中文。合并后确认 issue 确实关闭，中文「关闭 #58」不会触发自动关闭。
 
 - **合并前要仓库所有者明确许可。**
 - **合并排队，一次只合一个**——生成产物决定了并行合必冲突。
-- **PR 上的回归检查已经恢复**（issue #114）：`ci.yml` 的 `pull_request:`
-  触发于 2026-11-27 恢复，ruleset「main regression gate」于 2026-11-28 改回
-  `active`，`regression gate` 重新是合并到 main 的必需检查。
+- **合并到 main 的必需检查是 `regression gate`**，聚合 rust / proto /
+  app-slint。检查未上报时先排查 CI，不要绕过；故障处理见
+  [CI 操作手册](docs/ci/OPERATIONS.md)。
 
-  **当初是两处一起关的，恢复却必须分两步。** 必需检查一旦生效而
-  `regression gate` 报不上来，PR 会全部卡死在 `BLOCKED` 永久合不进去；所以
-  先恢复触发，在真实 PR 上看到它报过绿（#309 / #310），再开 ruleset。
-
-  **出事时唯一的出路是把 ruleset 关回去**：它的 `bypass_actors` 是空的，
-  仓库所有者也没有豁免。典型触发场景是仓库 Actions 又被停（见下一条）——
-  那时 gate 永远报不上来，所有 PR 都合不进去：
-
-  ```sh
-  gh api -X PUT repos/<owner>/<repo>/rulesets/27013798 -f enforcement=disabled
-  ```
-
-- **仅解决远端 PR 冲突时，不要在本机编译、运行测试或做性能测量**；解决冲突并推送后，由 PR 的必需 CI 检查验证。用户明确要求本机验证时再执行。
-  - **合并前仍然自己在本机验一遍**（至少 `cargo fmt --check` / `cargo clippy` /
-  `cargo test`，动了 `app-slint/` 再跑 §5 里它那三条）。PR 上有必需检查不等于能省掉
-  这一步：Android 那项 11–15 分钟，低级错误在本机挡住比来回推分支快得多。
-  要在开 PR 前先跑一次完整回归：`gh workflow run "Regression CI" --ref <分支>`。
-- 回归触发的地方：PR、合并进 main 的 push、每日 02:17 定时、手动 dispatch。
-  合完仍然顺手看一眼 main 上那次运行——PR 绿只说明合并前那一版是绿的。
-- **那次运行根本没出现时，先怀疑 Actions 被停了，而不是触发条件。**
-  2026-11-26 遇到过一次：`gh workflow run` 返回
-  `HTTP 422: Actions has been disabled for this repository.`，而仓库设置页与
-  `repos/.../actions/permissions` 都显示 `enabled: true`、十个工作流全
-  `active`，逐个调 `PUT .../actions/workflows/<id>/enable` 也全部返回 OK。
-
-  **成因是「本仓库的 workflow 总开关」没开，而这个开关 API 看不见也按不到。**
-  本仓库是 PiliPlus 的 fork，fork 的工作流有一道独立的闸门，开关在**仓库的
-  Actions 标签页**上（页面顶部的横幅与按钮），它与 Settings → Actions 里那组
-  `Allow all actions / Disable actions` 单选**不是同一个东西**：后者是
-  `actions/permissions` 反映的那个，前者不是。所以会出现「API 说开着、派发说
-  关着」。
-
-  **判据：`actions/permissions` 说 `enabled: true` 但派发 422 时，不要再在
-  API 和仓库设置页里找了，直接去 Actions 标签页点那个开关。** 2026-11-26 那次
-  在 API 这边白试了一轮才问出来。
-
-  GitHub 不在别处提示这件事，表现就是 workflow 安静地不跑：那次连着三次合并
-  进 main 都没触发回归也没人发现，是合完去看那次运行才暴露的。
-
-- **先分清是账号级还是仓库级，再去猜成因。** 一条命令就够——看同账号别的
-  仓库最近有没有运行：
-
-  ```sh
-  gh repo list <owner> --limit 200 --json name -q '.[].name'     | xargs -I{} sh -c 'gh api repos/<owner>/{}/actions/runs?per_page=1         -q "\"{} \" + (.workflow_runs[0].created_at // \"无\")"'
-  ```
-
-  别的仓库还在跑 → 仓库级，与账单、额度无关，别去动账号设置。全停 → 才轮到
-  账号级那几种可能。**这一步要在动手之前做**：#279 那次是反过来的，看到
-  产物 4.87 GB、而 Free 账号额度是 500 MB，就认定是存储超额导致账号级停用，
-  据此删光了全部产物——事后一量才发现 public 仓库的 Actions 用量本来免费、
-  那个额度主要约束 private 仓库与 Packages，而且同账号别的仓库当天都在正常
-  跑。**「数字看着超标」不等于「这个数字受那条限制约束」。**
-
-- **别把要长期留的包当产物传。** public 仓库的 Release 附件不计入 Actions
-  存储，产物那份不是。带 `tag` 的发布构建已经把包发到 Release，所以五端
-  workflow 里的 `upload-artifact` 都加了 `if: <tag> == ''`；验证包一律
-  `retention-days: 2`（仓库默认已从 90 天改成 7 天）。量一眼用的是：
-
-  ```sh
-  gh api "repos/<owner>/<repo>/actions/artifacts?per_page=100" -q '.total_count'
-  gh api repos/<owner>/<repo>/actions/permissions/artifact-and-log-retention
-  ```
-
-  缓存（`actions/cache/usage`）另算、不计费，GitHub 按 LRU 自动淘汰到 10 GB，
-  不用管。
-- **`ci.yml` 不调平台打包**（五端打包保持手动 dispatch）。Slint 的
-  安装包进 CI 时（#450）注意下面这条托管 runner 的坑：托管 macOS runner 容量
-  紧张时 job 会在 15 分钟整处被取消——`steps` 为空、日志拉不到、运行注解写着
-  `The job was not acquired by Runner of type hosted even after multiple
-  attempts`。那跟改动无关，重跑即可；旧 gate 曾因此把平台打包的
-  `abandoned` / `cancelled` 放过不判红（issue #181）。
-
-  **写这类判断时别照着运行页抄状态词。** 没抢到 runner 的 job，运行页与
-  Jobs API 显示 `conclusion: cancelled`，而 `needs.<job>.result` 给的是
-  **`abandoned`**——#223 的第一版就是照着页面写了 `cancelled`，合完照旧红。
-  要看 `gate` 日志里那几个 `*_RESULT:` 的实际取值。
-- 必需检查叫 **`regression gate`**（`.github/workflows/ci.yml` 的 `gate` job
-  用 `needs:` 聚合 rust / proto / app-slint 三项）。它只在上面那几种触发下
-  运行。
-- （PR 检查恢复后适用）`mergeable=MERGEABLE` 且 `mergeStateStatus=CLEAN`
-  才能合；`BLOCKED` 通常只是 gate 还没上报。
+- **仅解决远端 PR 冲突时**，解决并推送后由必需 CI 验证，不在本机编译或
+  测试；用户明确要求本机验证时例外。正常改动合并前按 §5 本机验证，
+  开 PR 前运行 `gh workflow run "Regression CI" --ref <分支>`。
+- 合并后确认 main 上的回归运行出现并通过。
+- **回归运行缺席或失败时**，先按 [CI 操作手册](docs/ci/OPERATIONS.md)
+  核对 Actions、runner 和检查结果；不要按产物用量猜原因或直接清空产物。
+- PR 合并条件看 `mergeable=MERGEABLE` 且 `mergeStateStatus=CLEAN`；
+  `BLOCKED` 可能只是必需检查尚未上报。
 - **不要 rebase 已开 PR 的分支**，用 `git merge origin/main` 跟上 main。
 - **堆叠 PR**：`gh pr create --base <上一个分支>`，合并顺序必须从下往上。
   注意上一个分支被删时 GitHub 会把堆在它上面的 PR 一并关掉——先把 base
   改到 `main` 再合，或恢复那个 ref 后重开。
-- 五端 app 构建保持 `workflow_dispatch` 手动触发，**不要提议打开
-  `pull_request` 触发**；需要验证构建时手动 dispatch。
-  - 桌面三端 `win_x64.yml` / `mac.yml` / `linux_x64.yml` 自 #450 起打的是
-    **Slint** 安装包（libmpv 随包，见文件头注释）。直接 dispatch 它们没有
-    `tag` 输入，不会建 Release：`gh workflow run win_x64.yml --ref <分支>`。
-    签名材料缺失时照样出未签名的包，并在运行页留警告注解。
-  - Android 自 #448 起打的是 **Slint** 包（只有 arm64-v8a）：`build.yml` 的
-    `build_android` 调 `app-slint-android.yml`，填 `tag` 时用发布密钥签、
-    应用 ID `io.github.kakacat.kilikili`、进 Release；直接 dispatch
-    `app-slint-android.yml` 出验证包（`io.github.kakacat.kilikili.slint.dev`）。
-  - iOS 自 #449 起打的是 **Slint** 包（`app-slint/ios-build.sh`，未签名 IPA）：
-    直接 dispatch `ios.yml` 或经 `build.yml` 不填 `tag` 时出验证包
-    （`io.github.kakacat.kilikili.slint`），填 `tag` 时用正式 bundle ID
-    `io.github.kakacat.kilikili`、进 Release。`ios-build.sh` 只能在 macOS 上跑，
-    Linux 上连 `cargo check --target aarch64-apple-ios` 都过不了（`ring` 要
-    `xcrun`），iOS 的编译验证只能靠 dispatch `ios.yml`。
-  - 经 `build.yml` dispatch 时把不需要的平台显式置 false，`tag` 留空——填了
-    `tag` 会直接建一个 GitHub Release：
-
-  ```sh
-  gh workflow run build.yml --ref <分支> \
-      -f build_android=true -f build_ios=false -f build_mac=false \
-      -f build_win_x64=false -f build_linux_x64=false -f tag=""
-  ```
-
-- **取 APK 产物不要用 `gh run download`。** `build.yml` 的上传步骤用了
-  `archive: false`，于是：产物名就是**文件名本身**（形如
-  `KiliKili_android_<版本>_arm64-v8a.apk`），
-  `-n Android_arm64-v8a` 这种按平台猜的名字找不到；而且 APK 本身就是 zip，
-  `gh run download` 会把它**当压缩包解开**，把七百来个条目摊进目标目录，
-  还会因 `res/` 下有大小写同名的条目（`2f.xml` 与 `2F.xml`）在 Windows 上
-  中途失败：`error extracting "res/2f.xml": openat 2f.xml: file exists`。
-  正确做法是按 artifact id 取原始字节：
-
-  ```sh
-  gh api repos/<owner>/<repo>/actions/artifacts -q ...   # 或 .../runs/<id>/artifacts
-  gh api repos/<owner>/<repo>/actions/artifacts/<id>/zip > x.apk
-  ```
-
-  核对下载大小与 `size_in_bytes` 一致即可确认拿到的是 APK 原文件，
-  不是再套一层的压缩包。
+- **五端安装包只手动 dispatch**，不接入 PR 回归；`build.yml` 的 `tag`
+  非空会创建 Release。命令、签名身份和 APK 产物下载方法见
+  [CI 操作手册](docs/ci/OPERATIONS.md)。
 
 ---
 
 ## 8. 本地工具链
 
-跨机器可复用的要求（具体安装路径因机器而异，不写在这里）：
+Rust 版本由 `rust/` 和 `app-slint/` 各自的 `rust-toolchain.toml` 决定；
+Windows 用 MinGW-w64 的 MSVCRT 变体。Android 的 NDK 版本及 JDK 要求见
+`app-slint/android-build.sh`，iOS 只能在 macOS 上用 `app-slint/ios-build.sh`
+构建。手工安装 NDK 时还须提供匹配的 `package.xml`。
 
-- Rust 工具链：`rust/` 与 `app-slint/` 各自的 `rust-toolchain.toml` 决定版本。
-  Windows 上 rustup 的宿主工具链是 `x86_64-pc-windows-gnu`，配
-  **MinGW-w64 的 MSVCRT 变体**——混用 UCRT 会出 CRT 不一致。
-- Android：NDK 版本钉在 `app-slint/android-build.sh`，JDK 17+；打包入口就是
-  这个脚本。iOS 只能在 macOS 上用 `app-slint/ios-build.sh` 打。
-- 手工解压安装 Android NDK 时，`source.properties` 之外还必须补与该版本匹配的
-  `package.xml`（#232），否则 Gradle 认不出这版 NDK 已安装。
-- Android 本地签名读 Git 忽略的 `app-slint/android/key.properties` 与其中指定的
-  JKS（`tool/android-signing.py configure --project app-slint/android` 写入）。
-  CI 的验证包使用固定的验证密钥，应用 ID 带 `.dev`；带 `tag` 的发布包使用
-  **另一把**发布密钥，应用 ID 不带后缀。两种密钥各自的后续版本都须沿用
-  原证书，否则不能原地升级。材料与配置见
-  [`docs/release/SIGNING.md`](docs/release/SIGNING.md) §6。
-- #146 的签名工作流在密钥或公开指纹缺失时直接失败，不再回落到 runner
-  临时生成的 debug 签名。**配置好 Actions secrets 与 vars 之前不要触发
-  Android 构建或带 `tag` 发布**；旧 CI APK 的签名身份无法继承。
-- **发布签名的约定在 [`docs/release/SIGNING.md`](docs/release/SIGNING.md)**，
-  五端各一套身份，不共用：Android 的 JKS 只用于 Android，Linux 用 GPG，
-  Apple 与 Windows 各按自己的证书流程来。跨会话不变的几条：
-
-  - **私钥、证书、口令不进仓库**；进仓库的只有公钥与指纹
-    （`app-slint/packaging/linux/signing-key.asc`），CI 每次构建都拿它比对——这是
-    「下一版还是同一个发布者」唯一的锚点，不一致就直接红。
-  - **CI 的 GPG 子钥必须无口令。** rpmsign / debsigs / appimagetool 各自去调
-    gpg，没有统一的口令传递口子，有口令时它们要么卡在 pinentry 上，要么
-    静默产出未签名的包。
-  - **可复用工作流默认拿不到调用方的 secrets**：`build.yml` 调四个平台
-    workflow 时必须带 `secrets: inherit`，少这一行的话 Secrets 配好了签名
-    也照样跳过，而且一声不吭（#146 的形状）。
-  - Android 的签名材料缺失时构建失败；其他平台未配 secret 时仍可产出
-    **未签名**的包，日志里会写明，不能作为正式发布分发。
+**签名材料、私钥和口令不进仓库**；五端各用自己的发布身份，后续版本须沿用。
+具体配置、验证包与发布包的身份区别、`secrets: inherit` 和无口令 GPG
+子钥的要求见 [发布签名](docs/release/SIGNING.md)。
 
 ---
 
@@ -399,15 +166,17 @@ PR**，不要只留在代码和 Issues 里：
   直接用（例：剪贴板和开浏览器，Slint 的 winit 早就带了 `arboard`、
   `webbrowser`，#389 直接复用了它们）。没有现成的，优先选成熟、有人维护的库；
   要自己写，在 PR 里写一句为什么不用现成的。
-- **「不留兼容」只针对代码，不针对用户数据。** 被取代的实现、开关、兼容层
-  照 §2、§3 直接删；但已发布版本写进用户机器的东西（store 键与取值、
-  `credentials.json`、缓存目录格式等）改名或改格式时，必须带读旧写新的迁移，
-  并在 `docs/qa/RELEASE-VALIDATION.md` 加一条「从上个版本升级」的验证。
-  升级后丢设置、丢登录，比留一段迁移代码代价大得多。
-
+- **已发布版本的用户数据必须可升级。** store 键与取值、`credentials.json`、
+  缓存目录等改名或改格式时，带读旧写新的迁移，并在
+  `docs/qa/RELEASE-VALIDATION.md` 增加升级验证。被替代的代码可直接删除。
 
 ---
 
-## UI design and visual verification
+## 10. UI 设计与视觉验证
 
-For any visual change to KiliKili (Slint pages, dialogs, menus, navigation, icons, themes, skins, animations, responsive layouts and shared UI components), read `.agents/skills/kilikili-ui-design/SKILL.md` before editing and follow its design, handoff, implementation and verification workflow. The approved visual direction is documented in `design/ui/DESIGN.md`; do not reopen style selection unless the owner asks. Reuse shared tokens and components, preserve business behavior and existing platform constraints, and capture real screenshots where supported. Report visual deviations and unverified platforms honestly. Do not add mandatory coverage thresholds or permanent visual CI gates without explicit authorization. Pure business-logic changes without visible impact do not require this workflow. All existing issue, milestone, validation, CI, commit and merge authorization rules above remain in force.
+改 Slint 页面、弹窗、导航、图标、主题、动画、响应式布局或共享组件前，
+先读 `.agents/skills/kilikili-ui-design/SKILL.md` 并执行其中的设计、实现与
+验证流程。视觉方向以 `design/ui/DESIGN.md` 为准，未经所有者要求不重选风格。
+复用共享 token 和组件，保留业务行为与平台约束；支持截图的平台要截真实图，
+如实报告视觉差异与未验证平台。未经明确授权，不加硬性覆盖率门槛或永久
+视觉 CI。没有可见影响的纯业务逻辑改动不走此流程；其余约定仍适用。

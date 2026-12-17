@@ -5,7 +5,8 @@
 
 import { BottomSheet } from "bottom_sheet.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
+import { PlayerOverlayStyle } from "player_overlay_style.slint";
 
 export struct EpisodeRow {
     title: string,
@@ -46,6 +47,11 @@ export global Episodes {
 }
 
 component EpisodeList inherits Flickable {
+    in property <bool> themed;
+    property <color> selection: root.themed ? Design.soft-accent : PlayerOverlayStyle.menu-selected;
+    property <color> accent: root.themed ? Design.accent : PlayerOverlayStyle.menu-accent;
+    property <color> body-color: root.themed ? Design.text-primary : PlayerOverlayStyle.menu-text;
+    property <color> meta: root.themed ? Design.text-secondary : PlayerOverlayStyle.menu-secondary;
     // 行高（#969 带封面后从 52 加到 64，与 src/episodes.rs 的 `ROW` 一致）。封面
     // 高度随行高、宽度按封面比例推。
     property <length> row-h: 64px;
@@ -70,9 +76,11 @@ component EpisodeList inherits Flickable {
         }
     }
     // 只摆可见区附近那几行（#938）：合集、播放列表可能上千条。行高固定，位置仍是
-    // 第几行 × 52，「定位到当前集」照旧按下标算。槽位会换上别的条目接着用，高亮与
+    // 第几行 × 64，「定位到当前集」照旧按下标算。槽位会换上别的条目接着用，高亮与
     // 点选一律按 `spot.index`。
     SlotArea {
+        x: 0px;
+        y: 0px;
         width: root.width;
         viewport: {
             x: root.absolute-position.x,
@@ -95,13 +103,15 @@ component EpisodeList inherits Flickable {
             width: root.width;
             height: root.row-h;
             visible: spot.index >= 0;
-            background: row.has-hover ? #ffffff1a : transparent;
+            border-radius: Design.control-radius / 2;
+            background: spot.index == Episodes.current ? root.selection
+                : row.has-hover ? (root.themed ? Design.hover : PlayerOverlayStyle.menu-hover) : transparent;
             Rectangle {
                 x: 0;
                 width: 3px;
                 height: 24px;
                 border-radius: 1.5px;
-                background: #fb7299;
+                background: root.accent;
                 visible: spot.index == Episodes.current;
             }
 
@@ -125,7 +135,7 @@ component EpisodeList inherits Flickable {
                 Rectangle {
                     border-radius: parent.border-radius;
                     border-width: spot.index == Episodes.current ? 2px : 0px;
-                    border-color: #fb7299;
+                    border-color: root.accent;
                 }
             }
 
@@ -136,14 +146,14 @@ component EpisodeList inherits Flickable {
                 spacing: 2px;
                 Text {
                     text: item.title;
-                    color: spot.index == Episodes.current ? #fb7299 : white;
+                    color: spot.index == Episodes.current ? root.accent : root.body-color;
                     font-size: 13px;
                     overflow: elide;
                 }
 
                 if item.sub != "": Text {
                     text: item.sub;
-                    color: #ffffff88;
+                    color: root.meta;
                     font-size: 11px;
                     overflow: elide;
                 }
@@ -160,66 +170,70 @@ component EpisodeList inherits Flickable {
 
 // 右侧的选集列表（基线全屏时从右边滑出的选集面板），点外面关。
 export component EpisodePanel inherits Rectangle {
-    // 全屏时要让开的安全区（#813）：面板贴右缘、铺满整高，底板照旧铺到边，
-    // 内容缩进来，别压在刘海 / Home 条下面。由播放器给。
+    in property <bool> open;
     in property <length> edge-top;
+    in property <length> edge-left;
     in property <length> edge-right;
     in property <length> edge-bottom;
-    background: #00000066;
-    TouchArea {
-        clicked => {
-            Episodes.panel-open = false;
-        }
+    property <float> reveal: root.open ? 1 : 0;
+    animate reveal {
+        duration: root.open ? Motion.enter : Motion.exit;
+        easing: root.open ? Motion.enter-ease : Motion.exit-ease;
     }
+    // 退场结束拆掉虚拟列表；下次打开仍从保存的滚动位置恢复。
+    if root.open || root.reveal > 0.001: Rectangle {
+        background: #000000.with-alpha(0.40 * root.reveal);
+        clip: true;
+        TouchArea { clicked => { Episodes.panel-open = false; } }
+        panel := Rectangle {
+            x: root.width - self.width * root.reveal;
+            property <length> inner-width: max(0px, root.width - root.edge-left - root.edge-right);
+            width: min(self.inner-width * 0.82, clamp(self.inner-width * 0.42, 244px, 360px)) + root.edge-right;
+            height: root.height;
+            background: PlayerOverlayStyle.menu-fill;
+            border-width: 1px;
+            border-color: Design.player-overlay-edge;
+            TouchArea { }
 
-    panel := Rectangle {
-        x: root.width - self.width;
-        width: min(360px, root.width * 0.8) + root.edge-right;
-        height: root.height;
-        background: #000000dd;
-        // 吃掉面板里的空白点击，别穿透到外面关面板。
-        TouchArea { }
-
-        HorizontalLayout {
-            y: root.edge-top;
-            height: 48px;
-            padding-left: 16px;
-            padding-right: 16px + root.edge-right;
             Text {
+                x: PlayerOverlayStyle.inset;
+                y: root.edge-top;
+                width: max(0px, parent.width - root.edge-right - 2 * PlayerOverlayStyle.inset);
+                height: PlayerOverlayStyle.hit;
                 text: Episodes.panel-title;
-                color: white;
+                color: PlayerOverlayStyle.menu-text;
                 font-size: 15px;
                 font-weight: 600;
                 vertical-alignment: center;
                 overflow: elide;
             }
-        }
-
-        EpisodeList {
-            y: 48px + root.edge-top;
-            width: parent.width - root.edge-right;
-            height: max(0px, parent.height - 48px - root.edge-top - root.edge-bottom);
+            EpisodeList {
+                x: 0px;
+                y: root.edge-top + PlayerOverlayStyle.hit;
+                width: max(0px, parent.width - root.edge-right);
+                height: max(0px, parent.height - self.y - root.edge-bottom);
+            }
         }
     }
 }
 
 // 触屏竖屏详情页：弹窗用整页高度，避免只在播放器小窗内展开。
 export component EpisodeBottomSheet inherits BottomSheet {
-    panel-background: #242126;
-    handle-color: #ffffff88;
-    scroll-start: root.handle-height + 48px;
+    panel-background: Design.glass-dialog;
+    handle-color: Design.text-secondary;
+    scroll-start: root.handle-height + PlayerOverlayStyle.hit;
     scroll-height: list.height;
     scroll-content-height: list.content-height;
     scroll-y <=> list.content-y;
     dismiss => { Episodes.panel-open = false; }
 
     Text {
-        x: 16px;
+        x: PlayerOverlayStyle.inset;
         y: 0;
-        width: parent.width - 32px;
-        height: 48px;
+        width: max(0px, parent.width - 2 * PlayerOverlayStyle.inset);
+        height: PlayerOverlayStyle.hit;
         text: Episodes.panel-title;
-        color: white;
+        color: Design.text-primary;
         font-size: 15px;
         font-weight: 600;
         vertical-alignment: center;
@@ -227,9 +241,10 @@ export component EpisodeBottomSheet inherits BottomSheet {
     }
 
     list := EpisodeList {
-        y: 48px;
+        y: PlayerOverlayStyle.hit;
         width: parent.width;
-        height: max(0px, parent.height - 48px);
+        height: max(0px, parent.height - self.y);
+        themed: true;
         mouse-drag-pan-enabled: false;
     }
 }

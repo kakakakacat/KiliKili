@@ -39,6 +39,7 @@ import { PlayAllStrip, PlayAll } from "play_all.slint";
 import { ReplyText, ReplyTextSpan } from "reply_text.slint";
 import { CopyPress, TextCopy } from "text_copy.slint";
 import { PopIn } from "pop_in.slint";
+import { PlayerOverlayStyle } from "player_overlay_style.slint";
 import { PlayerLoading } from "player_loading.slint";
 import { CoinDialog } from "coin_dialog.slint";
 import { SlotArea, SlotRow, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
@@ -351,13 +352,18 @@ component ActionItem inherits Rectangle {
 component ShareRow inherits Rectangle {
     in property <string> text;
     callback clicked();
-    height: 40px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    height: PlayerOverlayStyle.hit;
     background: row.has-hover ? Theme.hover-fill : transparent;
     Text {
         x: 16px;
         text: root.text;
         color: Theme.on-surface;
         font-size: 14px;
+        width: max(0px, parent.width - 2 * PlayerOverlayStyle.inset);
+        overflow: elide;
         vertical-alignment: center;
     }
 
@@ -376,19 +382,33 @@ component ShareButton inherits ActionItem {
     enabled: true;
     clicked => {
         DetailFeed.share-prepare();
+        root.show-menu();
+    }
+    property <bool> closing;
+    function show-menu() {
+        root.closing = false;
         menu.show();
+    }
+    function close-menu() {
+        if Motion.pop-exit == 0ms { menu.close(); } else { root.closing = true; }
+    }
+    Timer {
+        interval: max(1ms, Motion.pop-exit);
+        running: root.closing && menu.is-open;
+        triggered => { menu.close(); root.closing = false; }
     }
     property <int> debug-menu: DetailFeed.debug-share-menu;
-    changed debug-menu => {
-        menu.show();
-    }
+    changed debug-menu => { root.show-menu(); }
 
     menu := PopupWindow {
-        width: 200px;
-        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 2 : 0)) * 40px + 16px;
-        x: root.width - self.width;
+        close-policy: close-on-click-outside;
+        width: PlayerOverlayStyle.menu-width(Design.viewport-width, 246px);
+        height: (2 + (DetailFeed.share-system ? 1 : 0) + (DetailFeed.share-login ? 2 : 0)
+            + (DetailFeed.share-precise ? 1 : 0)) * PlayerOverlayStyle.hit + 2 * PlayerOverlayStyle.gap;
+        x: max(root.width - self.width, Player.safe-left + PlayerOverlayStyle.gap - root.absolute-position.x);
         y: root.height;
         PopIn {
+            closing: root.closing;
             // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
             border-radius: 14px;
             background: Design.glass-surface;
@@ -398,42 +418,40 @@ component ShareButton inherits ActionItem {
             drop-shadow-offset-y: 8px;
             drop-shadow-color: #2013222E;
             clip: true;
+            initial-focus := FocusScope {
+                key-pressed(event) => {
+                    if event.text == Key.Back || event.text == Key.Escape {
+                        root.close-menu();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+            init => { initial-focus.focus(); }
             VerticalLayout {
                 padding-top: 8px;
                 padding-bottom: 8px;
                 ShareRow {
                     text: "复制链接";
                     clicked => {
+                        root.close-menu();
                         DetailFeed.share-run(ShareAction.copy);
                     }
 
-                    // 精确分享：复制带当前播放位置的链接（基线是行尾的计时图标）。
-                    if DetailFeed.share-precise: Rectangle {
-                        x: parent.width - self.width - 8px;
-                        width: 32px;
-                        height: 32px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 16px;
-                        background: precise.has-hover ? Theme.hover-fill : transparent;
-                        Image {
-                            source: @image-url("icons/timer.svg");
-                            colorize: Theme.on-surface-variant;
-                            width: 20px;
-                            height: 20px;
-                        }
+                }
 
-                        precise := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                DetailFeed.share-run(ShareAction.copy-precise);
-                            }
-                        }
+                if DetailFeed.share-precise: ShareRow {
+                    text: "复制当前时间链接";
+                    clicked => {
+                        root.close-menu();
+                        DetailFeed.share-run(ShareAction.copy-precise);
                     }
                 }
 
                 ShareRow {
                     text: "其它app打开";
                     clicked => {
+                        root.close-menu();
                         DetailFeed.share-run(ShareAction.open-external);
                     }
                 }
@@ -441,6 +459,7 @@ component ShareButton inherits ActionItem {
                 if DetailFeed.share-system: ShareRow {
                     text: "分享视频";
                     clicked => {
+                        root.close-menu();
                         DetailFeed.share-run(ShareAction.system);
                     }
                 }
@@ -448,6 +467,7 @@ component ShareButton inherits ActionItem {
                 if DetailFeed.share-login: ShareRow {
                     text: "分享至动态";
                     clicked => {
+                        root.close-menu();
                         DetailFeed.share-run(ShareAction.dynamic);
                     }
                 }
@@ -455,6 +475,7 @@ component ShareButton inherits ActionItem {
                 if DetailFeed.share-login: ShareRow {
                     text: "分享至消息";
                     clicked => {
+                        root.close-menu();
                         DetailFeed.share-run(ShareAction.message);
                     }
                 }
@@ -1373,9 +1394,9 @@ component FollowRow inherits Rectangle {
 
 // 追番按钮（基线 `FilledButton.tonal`）：没追时点了直接追，已追时弹出状态菜单。
 component FollowButton inherits Rectangle {
-    height: 32px;
+    height: PlayerOverlayStyle.hit;
     width: label.preferred-width + 32px;
-    border-radius: 16px;
+    border-radius: self.height / 2;
     background: PgcDetail.followed ? Design.pressed : Design.soft-accent;
     opacity: PgcDetail.follow-enabled ? 1 : 0.5;
     label := Text {
@@ -1451,80 +1472,93 @@ component FollowButton inherits Rectangle {
     }
 }
 
-component PgcInfoCard inherits HorizontalLayout {
+component PgcInfoCard inherits Rectangle {
     in property <bool> compact;
-    spacing: 12px;
-    Rectangle {
-        width: root.compact ? 92px : 104px;
-        height: self.width * 4 / 3;
-        border-radius: 8px;
-        clip: true;
-        background: Design.pressed;
-        Image {
-            width: 100%;
-            height: 100%;
-            source: PgcDetail.cover;
-            image-fit: cover;
-        }
+    min-height: row.preferred-height;
+    border-radius: Design.glass-radius;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    background: Design.glass-surface;
+    row := HorizontalLayout {
+        padding: PlayerOverlayStyle.inset;
+        spacing: PlayerOverlayStyle.inset;
+        Rectangle {
+            width: root.compact ? 74px : 104px;
+            height: self.width * 4 / 3;
+            border-radius: 8px;
+            clip: true;
+            background: Design.pressed;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: PgcDetail.cover;
+                image-fit: cover;
+            }
 
-        if PgcDetail.rating != "": Rectangle {
-            x: parent.width - self.width - 6px;
-            y: parent.height - self.height - 6px;
-            width: rating-text.preferred-width + 10px;
-            height: 18px;
-            border-radius: 4px;
-            background: Design.accent;
-            rating-text := Text {
-                text: PgcDetail.rating;
-                color: Design.on-accent;
-                font-size: 11px;
-                font-weight: 500;
+            if PgcDetail.rating != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: rating-text.preferred-width + 10px;
+                height: 18px;
+                border-radius: 4px;
+                background: Design.accent;
+                rating-text := Text {
+                    text: PgcDetail.rating;
+                    color: Design.on-accent;
+                    font-size: 11px;
+                    font-weight: 500;
+                }
             }
         }
-    }
 
-    VerticalLayout {
-        alignment: start;
-        spacing: 4px;
-        horizontal-stretch: 1;
-        HorizontalLayout {
-            spacing: 12px;
-            Text {
-                text: PgcDetail.title;
-                color: Design.text-primary;
-                font-size: Type.detail-title(root.compact).size;
-                font-weight: Type.detail-title(root.compact).weight;
-                wrap: word-wrap;
-                max-height: 2 * Type.detail-title(root.compact).line + 2px;
+        VerticalLayout {
+            alignment: start;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: PgcDetail.title;
+                    color: Design.text-primary;
+                    font-size: Type.detail-title(root.compact).size;
+                    font-weight: Type.detail-title(root.compact).weight;
+                    wrap: word-wrap;
+                    max-height: 2 * Type.detail-title(root.compact).line + 2px;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                if !root.compact: VerticalLayout {
+                    alignment: start;
+                    FollowButton { }
+                }
+            }
+
+            if PgcDetail.stat != "": Text {
+                text: PgcDetail.stat;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
                 overflow: elide;
-                horizontal-stretch: 1;
             }
 
-            VerticalLayout {
+            if PgcDetail.update != "": Text {
+                text: PgcDetail.update;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
+                overflow: elide;
+            }
+
+            if PgcDetail.area-time != "": Text {
+                text: PgcDetail.area-time;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
+                overflow: elide;
+            }
+            if root.compact: HorizontalLayout {
+                padding-top: PlayerOverlayStyle.gap / 2;
                 alignment: start;
                 FollowButton { }
             }
-        }
-
-        if PgcDetail.stat != "": Text {
-            text: PgcDetail.stat;
-            color: Design.text-secondary;
-            font-size: Type.meta.size;
-            overflow: elide;
-        }
-
-        if PgcDetail.update != "": Text {
-            text: PgcDetail.update;
-            color: Design.text-secondary;
-            font-size: Type.meta.size;
-            overflow: elide;
-        }
-
-        if PgcDetail.area-time != "": Text {
-            text: PgcDetail.area-time;
-            color: Design.text-secondary;
-            font-size: Type.meta.size;
-            overflow: elide;
         }
     }
 }
@@ -2880,26 +2914,42 @@ export component DetailPage inherits Rectangle {
             // 评论写操作的面板（#386）：发评论、菜单、举报，叠在正文最上层。
             if !Player.fullscreen: ReplyWriteLayer {
                 owned: ReplyFeed.host == "video";
+                player-context: true;
                 width: body.width;
                 height: body.height;
             }
 
             // 发弹幕面板（#766）：全屏时也在（基线顶栏的「发弹幕」全屏照样能点）。
-            if DanmakuSend.open: DanmakuSendLayer {
+            DanmakuSendLayer {
+                requested: root.visible && DanmakuSend.open;
+                safe-left: Player.fullscreen ? Player.safe-left : 0px;
+                safe-right: Player.fullscreen ? Player.safe-right : 0px;
+                safe-bottom: Player.fullscreen ? Player.safe-bottom : 0px;
                 width: body.width;
                 height: body.height;
             }
 
             // 收藏面板（#427）。
-            if FavPanel.shown && !Player.fullscreen: FavPanelLayer {
+            if !Player.fullscreen: FavPanelLayer {
                 width: body.width;
                 height: body.height;
+                player-context: true;
+                requested: root.visible && FavPanel.shown;
             }
 
-            // 投币框（#757）。
-            if DetailFeed.coin-open && !Player.fullscreen: CoinDialog {
+            // 投币动作仍按原表演提交；播放器弹层自身可独立按共享时长淡入/退场。
+            property <bool> coin-visible: root.visible && DetailFeed.coin-open && !Player.fullscreen;
+            property <float> coin-reveal: self.coin-visible ? 1 : 0;
+            animate coin-reveal {
+                duration: self.coin-visible ? Motion.dialog-enter : Motion.dialog-exit;
+                easing: self.coin-visible ? Motion.enter-ease : Motion.exit-ease;
+            }
+            if body.coin-visible || body.coin-reveal > 0.001: CoinDialog {
+                opacity: body.coin-reveal;
+                scale: 0.96 + body.coin-reveal * 0.04;
                 width: body.width;
                 height: body.height;
+                player-context: true;
                 single-only: DetailFeed.coin-single-only;
                 paid-one: DetailFeed.coin-paid-one;
                 with-like: DetailFeed.coin-with-like;

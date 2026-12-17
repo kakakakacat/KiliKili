@@ -7,12 +7,14 @@
 // 余额，所以也没有按余额换「硬币不足」图）；文字与箭头、关闭按钮按主题着色
 // （基线是暗底白字）；闪电裁在卡片内。
 
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
+import { PlayerOverlayStyle } from "player_overlay_style.slint";
 import { Theme } from "theme.slint";
 
 // 居中对话框的外壳：半透明底、点空白关（基线 `showDialog`）。
 export component DialogShell inherits Rectangle {
     in property <length> card-width: 280px;
+    in property <float> scale: 1;
     callback dismiss();
     out property <length> card-x: card.x;
     out property <length> card-y: card.y;
@@ -34,6 +36,9 @@ export component DialogShell inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         border-radius: 16px;
+        transform-origin: {x: self.width / 2, y: self.height / 2};
+        transform-scale-x: root.scale;
+        transform-scale-y: root.scale;
         // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
         background: Design.glass-dialog;
         border-width: 1px;
@@ -93,15 +98,23 @@ export component CoinDialog inherits DialogShell {
     in property <bool> paid-one;
     // 「同时点赞」（设置 `coinWithLike`）。
     in property <bool> with-like;
+    in property <bool> player-context;
     callback pay(int);
     callback toggle-like();
     card-width: 320px;
+    // 短横屏把人物与盒子并排，竖屏保留原本上下叠放。不缩命中区。
+    property <bool> low: root.player-context && root.height < 420px;
+    property <length> coin-height: root.low ? clamp(root.height * 0.29, 84px, 112px) : 100px;
+    property <length> character-height: root.low ? root.coin-height : 155px;
     card-height: body.preferred-height;
 
     // 选中第几页（0 一枚、1 两枚）；`page` 是翻页动画里的位置（基线 200ms ease）。
     property <int> index: 0;
     property <float> page: root.index;
-    animate page { duration: 200ms; easing: ease; }
+    animate page {
+        duration: Design.reduce-motion ? 0ms : root.player-context ? Motion.dialog-exit : 200ms;
+        easing: root.player-context ? Motion.enter-ease : ease;
+    }
     property <bool> can-pay: !(root.index == 1 && root.paid-one);
 
     // 打开 / 翻页时 22 娘放大一下再回来（基线 `_scale`，50ms 去 50ms 回）。
@@ -111,7 +124,7 @@ export component CoinDialog inherits DialogShell {
     // 100~300 硬币飞出、300~400 淡出；走完喊 `pay`。
     property <bool> paying;
     property <float> ms: 0;
-    animate ms { duration: 400ms; }
+    animate ms { duration: Design.reduce-motion ? 0ms : 400ms; }
     property <length> jump: root.ms < 50 ? -31px * root.ms / 50 : root.ms < 100 ? -31px * (100 - root.ms) / 50 : 0px;
     property <float> box-t: root.ms < 100 ? 0 : root.ms < 150 ? (root.ms - 100) / 50 : root.ms < 200 ? (200 - root.ms) / 50 : 0;
     property <float> coin-t: root.ms < 100 ? 0 : min(1, (root.ms - 100) / 200);
@@ -129,8 +142,12 @@ export component CoinDialog inherits DialogShell {
         if root.paying || !root.can-pay {
             return;
         }
-        root.paying = true;
-        root.ms = 400;
+        if Design.reduce-motion {
+            root.pay(root.index + 1);
+        } else {
+            root.paying = true;
+            root.ms = 400;
+        }
     }
 
     init => {
@@ -179,124 +196,152 @@ export component CoinDialog inherits DialogShell {
         y: root.card-y;
         width: root.card-w;
         height: root.card-h;
+        transform-origin: {x: self.width / 2, y: self.height / 2};
+        transform-scale-x: root.scale;
+        transform-scale-y: root.scale;
         padding: 16px;
         padding-bottom: 14px;
-        spacing: 12px;
+        spacing: root.player-context ? PlayerOverlayStyle.gap : 12px;
+        if root.player-context: Text {
+            text: "投币";
+            font-size: 17px;
+            font-weight: 650;
+            color: Design.text-primary;
+            height: 25px;
+            vertical-alignment: center;
+        }
 
         // 投币盒一排：自制两页左右翻（基线 `PageView` 每页占 30%），非自制只有一枚。
-        coins := Rectangle {
-            height: 100px;
-            property <length> strip: self.width - 56px;
-            property <length> page-w: self.strip * 0.3;
-            for i in (root.single-only ? 1 : 2): CoinBox {
-                coins: i + 1;
-                factor: root.single-only ? 1 : max(0, 1 - abs(root.page - i));
-                x: 28px + coins.strip / 2 + (i - root.page) * coins.page-w - self.width / 2;
-                y: 0;
-                visible: !root.paying || i == root.index;
-                dimmed: i == 1 && root.paid-one;
-                box-lift: -0.2 * self.box * root.box-t;
-                coin-lift: -2 * self.coin * root.coin-t;
-                coin-opacity: root.coin-fade;
-            }
+        stage := Rectangle {
+            height: root.low ? max(root.coin-height, root.character-height) : root.coin-height + root.character-height;
+            coins := Rectangle {
+                height: root.coin-height;
+                width: root.low ? parent.width * 0.58 : parent.width;
+                x: 0px;
+                y: 0px;
+                property <length> strip: self.width - 56px;
+                property <length> page-w: self.strip * 0.3;
+                for i in (root.single-only ? 1 : 2): CoinBox {
+                    coins: i + 1;
+                    factor: root.single-only ? 1 : max(0, 1 - abs(root.page - i));
+                    x: 28px + coins.strip / 2 + (i - root.page) * coins.page-w - self.width / 2;
+                    y: (coins.height - self.height) / 2;
+                    visible: !root.paying || i == root.index;
+                    dimmed: i == 1 && root.paid-one;
+                    box-lift: -0.2 * self.box * root.box-t;
+                    coin-lift: -2 * self.coin * root.coin-t;
+                    coin-opacity: root.coin-fade;
+                }
 
-            // 横划翻页（基线 PageView 的滑动）。
-            swipe := TouchArea {
-                enabled: !root.single-only && !root.paying;
-                property <bool> decided;
-                pointer-event(e) => {
-                    if e.kind == PointerEventKind.down {
-                        self.decided = false;
+                // 横划翻页（基线 PageView 的滑动）。
+                swipe := TouchArea {
+                    enabled: !root.single-only && !root.paying;
+                    property <bool> decided;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            self.decided = false;
+                        }
+                    }
+                    moved => {
+                        if self.decided || abs(self.mouse-x - self.pressed-x) < 20px {
+                            return;
+                        }
+                        self.decided = true;
+                        root.select(self.mouse-x > self.pressed-x ? 0 : 1);
                     }
                 }
-                moved => {
-                    if self.decided || abs(self.mouse-x - self.pressed-x) < 20px {
-                        return;
+
+                if !root.single-only && !root.paying: TouchArea {
+                    x: 0;
+                    width: PlayerOverlayStyle.hit;
+                    mouse-cursor: root.index == 0 ? default : pointer;
+                    clicked => {
+                        root.select(0);
                     }
-                    self.decided = true;
-                    root.select(self.mouse-x > self.pressed-x ? 0 : 1);
+                    Image {
+                        x: 12px;
+                        width: 16px;
+                        height: 28px;
+                        source: @image-url("icons/paycoins/ic_left.png");
+                        colorize: root.index == 0 ? Theme.outline-variant : Theme.on-surface-variant;
+                    }
+                }
+
+                if !root.single-only && !root.paying: TouchArea {
+                    x: parent.width - self.width;
+                    width: PlayerOverlayStyle.hit;
+                    mouse-cursor: root.index == 1 ? default : pointer;
+                    clicked => {
+                        root.select(1);
+                    }
+                    Image {
+                        x: parent.width - self.width - 12px;
+                        width: 16px;
+                        height: 28px;
+                        source: @image-url("icons/paycoins/ic_right.png");
+                        colorize: root.index == 1 ? Theme.outline-variant : Theme.on-surface-variant;
+                    }
                 }
             }
 
-            if !root.single-only && !root.paying: TouchArea {
-                x: 0;
-                width: 40px;
-                mouse-cursor: root.index == 0 ? default : pointer;
-                clicked => {
-                    root.select(0);
+            // 22 / 33 娘：点按或上划投币，自制时横划也能翻页（基线 `_build22`）。
+            Rectangle {
+                height: root.character-height;
+                width: root.low ? parent.width - coins.width : parent.width;
+                x: root.low ? coins.width : 0px;
+                y: root.low ? 0px : root.coin-height;
+                girl := Image {
+                    property <float> scale: root.pulsing && !Design.reduce-motion ? 1.1 : 1;
+                    animate scale { duration: Design.reduce-motion ? 0ms : 50ms; }
+                    height: parent.height * self.scale;
+                    width: min(parent.width, self.height * 110 / 155);
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2 + root.jump;
+                    image-fit: contain;
+                    source: !root.can-pay ? @image-url("icons/paycoins/ic_22_not_enough_pay.png") : root.index == 0 ? @image-url("icons/paycoins/ic_22_mario.png") : @image-url("icons/paycoins/ic_22_gun_sister.png");
                 }
-                Image {
-                    x: 12px;
-                    width: 16px;
-                    height: 28px;
-                    source: @image-url("icons/paycoins/ic_left.png");
-                    colorize: root.index == 0 ? Theme.outline-variant : Theme.on-surface-variant;
+
+                TouchArea {
+                    enabled: !root.paying;
+                    mouse-cursor: root.can-pay ? pointer : default;
+                    property <bool> decided;
+                    property <bool> on-girl: abs(self.pressed-x - self.width / 2) <= 55px;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down {
+                            self.decided = false;
+                        }
+                    }
+                    moved => {
+                        if self.decided {
+                            return;
+                        }
+                        let dx = self.mouse-x - self.pressed-x;
+                        let dy = self.mouse-y - self.pressed-y;
+                        if !root.single-only && abs(dx) >= 20px && abs(dx) >= abs(dy) {
+                            self.decided = true;
+                            root.select(dx > 0 ? 0 : 1);
+                        } else if self.on-girl && dy <= -20px {
+                            self.decided = true;
+                            root.start-pay();
+                        }
+                    }
+                    clicked => {
+                        if !self.decided && self.on-girl {
+                            root.start-pay();
+                        }
+                    }
                 }
             }
 
-            if !root.single-only && !root.paying: TouchArea {
-                x: parent.width - self.width;
-                width: 40px;
-                mouse-cursor: root.index == 1 ? default : pointer;
-                clicked => {
-                    root.select(1);
-                }
-                Image {
-                    x: parent.width - self.width - 12px;
-                    width: 16px;
-                    height: 28px;
-                    source: @image-url("icons/paycoins/ic_right.png");
-                    colorize: root.index == 1 ? Theme.outline-variant : Theme.on-surface-variant;
-                }
-            }
         }
 
-        // 22 / 33 娘：点按或上划投币，自制时横划也能翻页（基线 `_build22`）。
-        Rectangle {
-            height: 155px;
-            girl := Image {
-                property <float> scale: root.pulsing ? 1.1 : 1;
-                animate scale { duration: 50ms; }
-                width: 110px * self.scale;
-                height: 155px * self.scale;
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2 + root.jump;
-                image-fit: contain;
-                source: !root.can-pay ? @image-url("icons/paycoins/ic_22_not_enough_pay.png") : root.index == 0 ? @image-url("icons/paycoins/ic_22_mario.png") : @image-url("icons/paycoins/ic_22_gun_sister.png");
-            }
-
-            TouchArea {
-                enabled: !root.paying;
-                mouse-cursor: root.can-pay ? pointer : default;
-                property <bool> decided;
-                property <bool> on-girl: abs(self.pressed-x - self.width / 2) <= 55px;
-                pointer-event(e) => {
-                    if e.kind == PointerEventKind.down {
-                        self.decided = false;
-                    }
-                }
-                moved => {
-                    if self.decided {
-                        return;
-                    }
-                    let dx = self.mouse-x - self.pressed-x;
-                    let dy = self.mouse-y - self.pressed-y;
-                    if !root.single-only && abs(dx) >= 20px && abs(dx) >= abs(dy) {
-                        self.decided = true;
-                        root.select(dx > 0 ? 0 : 1);
-                    } else if self.on-girl && dy <= -20px {
-                        self.decided = true;
-                        root.start-pay();
-                    }
-                }
-                clicked => {
-                    if !self.decided && self.on-girl {
-                        root.start-pay();
-                    }
-                }
-            }
+        if root.player-context: Text {
+            text: root.index == 0 ? "1 枚" : root.paid-one ? "2 枚 · 不可投" : "2 枚";
+            font-size: 14px;
+            font-weight: 600;
+            color: root.can-pay ? Design.accent : Design.text-secondary;
+            horizontal-alignment: center;
         }
-
         if root.paid-one: Text {
             text: "已投1枚硬币";
             font-size: 13px;
@@ -306,7 +351,7 @@ export component CoinDialog inherits DialogShell {
 
         // 同时点赞（左）与关闭（中）。
         Rectangle {
-            height: 30px;
+            height: root.player-context ? PlayerOverlayStyle.hit : 30px;
             like-row := HorizontalLayout {
                 x: 0;
                 width: self.preferred-width;
@@ -348,8 +393,8 @@ export component CoinDialog inherits DialogShell {
             }
 
             TouchArea {
-                x: (parent.width - self.width) / 2;
-                width: 30px;
+                x: root.player-context ? parent.width - self.width : (parent.width - self.width) / 2;
+                width: root.player-context ? PlayerOverlayStyle.hit : 30px;
                 enabled: !root.paying;
                 mouse-cursor: pointer;
                 clicked => {

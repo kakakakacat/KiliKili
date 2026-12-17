@@ -117,6 +117,7 @@ pub mod api {
     // 直播观看心跳（#1005，「记录观看」槽位），上游 `Api.liveTraceE` / `liveTraceX`。
     pub const LIVE_TRACE_E: &str =
         "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/E";
+    #[allow(dead_code)] // 与 `LIVE_TRACE_E` 同槽位、共用上下文，只在测试里钉住
     pub const LIVE_TRACE_X: &str =
         "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X";
     // 直播间贡献榜（#570，主账号），基线 `Api.liveContributionRank`。

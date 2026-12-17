@@ -237,6 +237,21 @@ pub fn open_video(bvid: &str) {
     crate::detail::open(bvid);
 }
 
+/// 评论入口只在这次打开时定位，返回旧视频不会重复消费锚点。
+pub fn open_video_comment(
+    bvid: &str,
+    resume: Option<crate::detail::Resume>,
+    jump: bili_domain::reply_jump::ReplyJump,
+) {
+    if bvid.is_empty() {
+        return;
+    }
+    leave_play_all_unless_on_detail();
+    push(Entry::Video(bvid.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::detail::open_comment(bvid, resume, jump);
+}
+
 /// 打开一条视频并从观看记录的位置续播（#422）。返回栈里只记 BV 号：
 /// 返回到这一条时按普通打开处理。
 pub fn open_video_at(bvid: &str, resume: crate::detail::Resume) {

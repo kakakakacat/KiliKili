@@ -75,6 +75,7 @@ pub mod reply;
 pub mod reply_action;
 pub mod reply_filter;
 pub mod reply_grpc;
+pub mod reply_jump;
 pub mod reply_richtext;
 pub mod reply_thread;
 pub mod scroll_gesture;

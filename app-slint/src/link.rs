@@ -193,8 +193,16 @@ fn open(target: LinkTarget) {
             cid,
             part,
             progress_ms,
-            ..
-        } => open_video(aid, bvid.as_deref(), cid, part, progress_ms),
+            root_rpid,
+            second_rpid,
+        } => open_video(
+            aid,
+            bvid.as_deref(),
+            cid,
+            part,
+            progress_ms,
+            bili_domain::reply_jump::ReplyJump::new(root_rpid, second_rpid),
+        ),
         // 番剧 / 影视详情播放页（#903，基线 `viewPgc`）。季 id 在链接里是字符串。
         LinkTarget::Pgc {
             season_id,
@@ -239,7 +247,7 @@ fn open(target: LinkTarget) {
             }
         }
         // 播放列表（倒序、连播）还没迁：先进这条视频。
-        LinkTarget::Playlist { bvid, .. } => open_video(None, Some(&bvid), None, None, None),
+        LinkTarget::Playlist { bvid, .. } => open_video(None, Some(&bvid), None, None, None, None),
         LinkTarget::Topic { id } => crate::topic::open(&id, ""),
         LinkTarget::History => open_page(crate::history::HISTORY_PAGE),
         LinkTarget::Favorite { tab } => {
@@ -294,13 +302,14 @@ fn open_page(page: i32) {
 }
 
 /// 视频页。bvid 链接里的大小写不一定规整，交给 `bvid` 换一遍；只有 aid 时换成
-/// BV 号。链接带了 cid / 分 P / 起播位置就按续播打开。评论定位 Slint 还不支持。
+/// BV 号。起播位置和评论锚点是独立的意图。
 fn open_video(
     aid: Option<i64>,
     bvid: Option<&str>,
     cid: Option<i64>,
     part: Option<i64>,
     progress_ms: Option<i64>,
+    jump: Option<bili_domain::reply_jump::ReplyJump>,
 ) {
     let bvid = bvid
         .and_then(bili_protocol::bvid::video_bvid_from_input)
@@ -308,7 +317,16 @@ fn open_video(
     let Some(bvid) = bvid else {
         return;
     };
-    if cid.is_none() && part.is_none() && progress_ms.is_none() {
+    if let Some(jump) = jump {
+        let resume = (cid.is_some() || part.is_some() || progress_ms.is_some()).then_some(
+            crate::detail::Resume {
+                cid,
+                page: part,
+                start_ms: progress_ms,
+            },
+        );
+        crate::nav::open_video_comment(&bvid, resume, jump);
+    } else if cid.is_none() && part.is_none() && progress_ms.is_none() {
         crate::nav::open_video(&bvid);
     } else {
         crate::nav::open_video_at(

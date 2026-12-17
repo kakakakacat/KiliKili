@@ -40,6 +40,7 @@ use bili_api::transport_reqwest::ReqwestTransport;
 use bili_core::{display_format, image_url};
 use bili_domain::reply_filter::ReplyFilter;
 use bili_domain::reply_grpc::{ReplyDetailPage, ReplyEntity, ReplyMainPage};
+use bili_domain::reply_jump::{self, ReplyJump};
 use bili_domain::reply_richtext::{
     self, ReplyRichTextInput, ReplyRichTextSettings, ReplySegment, ReplySegmentKind, ReplyTapAction,
 };
@@ -125,6 +126,8 @@ struct State {
     started: bool,
     generation: u64,
     main: Paging,
+    jump: Option<ReplyJump>,
+    thread_jump: Option<i64>,
     items: Rc<SlotList<ReplyRow>>,
     /// 与 `items` 一一对应的评论本身（rpid `int` 装不下；写操作要原样的
     /// 实体改计数、重排一行，#386）。
@@ -220,6 +223,8 @@ pub fn install(app: &AppWindow, rt: Handle, covers: Arc<Covers>, session: Arc<Se
         started: false,
         generation: 0,
         main: Paging::default(),
+        jump: None,
+        thread_jump: None,
         items,
         ents: Vec::new(),
         thread: None,
@@ -248,13 +253,36 @@ pub fn open(
     count: &str,
     active: bool,
 ) {
+    open_impl(target, up_mid, duration_ms, intro, count, active, None);
+}
+
+pub fn open_jump(
+    target: Target,
+    up_mid: i64,
+    duration_ms: Option<i64>,
+    intro: Option<String>,
+    count: &str,
+    jump: ReplyJump,
+) {
+    open_impl(target, up_mid, duration_ms, intro, count, true, Some(jump));
+}
+
+fn open_impl(
+    target: Target,
+    up_mid: i64,
+    duration_ms: Option<i64>,
+    intro: Option<String>,
+    count: &str,
+    active: bool,
+    jump: Option<ReplyJump>,
+) {
     let active = with_state(|s| {
         if let Some(app) = s.window.upgrade() {
             let ui = app.global::<ReplyFeed>();
             ui.set_count(count.into());
             ui.set_active(active);
         }
-        if s.target == target {
+        if s.target == target && jump.is_none() {
             // 同一个评论区：露出来时还没取过就取（`activate` 同款）。
             if active && !s.started && s.target.oid != 0 {
                 s.started = true;
@@ -273,6 +301,7 @@ pub fn open(
             app.global::<ReplyFeed>().set_hot(s.mode == ReplyMode::Hot);
         }
         reset_main(s);
+        s.jump = jump;
         // 评论这一栏正露着（从一条视频的评论区点进另一条）：直接取。
         if active {
             s.started = true;
@@ -295,7 +324,25 @@ fn sort_mode(index: i64) -> ReplyMode {
     }
 }
 
+/// 没完成的锚点不得移到下一条视频或返回后的旧页面（包括同一 BV 再打开）。
+pub fn cancel_jump() {
+    with_state(|s| {
+        if let Some(app) = s.window.upgrade() {
+            let ui = app.global::<ReplyFeed>();
+            ui.set_jump_pending(false);
+            ui.set_thread_jump_pending(false);
+        }
+        if s.jump.is_some() {
+            reset_main(s);
+            s.started = false;
+        } else if s.thread_jump.is_some() {
+            close_thread_in(s);
+        }
+    });
+}
+
 fn reset_main(s: &mut State) {
+    s.jump = None;
     let settings = crate::store::current_settings();
     s.word_re = settings.bool("enableWordRe");
     s.generation += 1;
@@ -309,6 +356,7 @@ fn reset_main(s: &mut State) {
         let ui = app.global::<ReplyFeed>();
         ui.set_phase(FeedPhase::Loading);
         ui.set_footer(FooterPhase::Idle);
+        ui.set_jump_pending(false);
         ui.set_scroll_token(ui.get_scroll_token().wrapping_add(1));
         let lines = settings.reply_length_limit().unwrap_or(0);
         ui.set_max_lines(i32::try_from(lines).unwrap_or(i32::MAX));
@@ -447,6 +495,7 @@ fn load_main(first: bool) {
             s.target,
             s.mode,
             offset,
+            if first { s.jump } else { None },
             s.intro.clone(),
             s.rt.clone(),
             s.session.clone(),
@@ -455,24 +504,38 @@ fn load_main(first: bool) {
     .flatten() else {
         return;
     };
-    let (generation, target, mode, offset, intro, rt, session) = job;
+    let (generation, target, mode, offset, jump, intro, rt, session) = job;
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
             let ctx = session.grpc_context(&anon);
             let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-            grpc_reply::fetch_main_list(
-                &transport,
-                &ctx,
-                &filter(intro).map_err(|e| (e, None))?,
-                target.oid,
-                target.kind,
-                None,
-                mode,
-                offset.as_deref(),
-                offset.is_none(),
-            )
-            .await
+            let filter = filter(intro).map_err(|e| (e, None))?;
+            if let Some(jump) = jump {
+                grpc_reply::fetch_main_jump(
+                    &transport,
+                    &ctx,
+                    &filter,
+                    target.oid,
+                    target.kind,
+                    jump.root,
+                    mode,
+                )
+                .await
+            } else {
+                grpc_reply::fetch_main_list(
+                    &transport,
+                    &ctx,
+                    &filter,
+                    target.oid,
+                    target.kind,
+                    None,
+                    mode,
+                    offset.as_deref(),
+                    offset.is_none(),
+                )
+                .await
+            }
             .map_err(|e| (e.to_string(), e.code()))
         }
         .await;
@@ -481,14 +544,12 @@ fn load_main(first: bool) {
 }
 
 fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, (String, Option<i64>)>) {
-    with_state(|s| {
+    let thread = with_state(|s| {
         if generation != s.generation {
-            return;
+            return None;
         }
         s.main.loading = false;
-        let Some(app) = s.window.upgrade() else {
-            return;
-        };
+        let app = s.window.upgrade()?;
         let ui = app.global::<ReplyFeed>();
         let page = match result {
             Ok(page) => page,
@@ -502,7 +563,7 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, (Stri
                     ui.set_footer(FooterPhase::Error);
                     ui.set_footer_error(e.into());
                 }
-                return;
+                return None;
             }
         };
         s.main.next = page.next_offset;
@@ -528,7 +589,24 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, (Stri
             .collect();
         load_faces(s, false, &faces);
         load_images(s, page.replies.iter());
-    });
+        let jump = s.jump.take()?;
+        if !ui.get_active() || app.get_page() != crate::nav::VIDEO_PAGE {
+            return None;
+        }
+        if let Some(index) = reply_jump::position(&s.ents, jump.root) {
+            ui.set_jump_offset(s.items.placement(index));
+            ui.set_jump_pending(true);
+            jump.child
+                .and_then(|child| i32::try_from(index).ok().map(|i| (i, child)))
+        } else {
+            crate::toast::show(&app, "未能定位目标评论，可能已删除或不可见", false);
+            None
+        }
+    })
+    .flatten();
+    if let Some((index, child)) = thread {
+        open_thread_with(index, Some(child));
+    }
     // 调试出图：`KK_REPLY_THREAD=n` 首屏回来后打开第 n 楼。
     if first
         && let Some(n) = std::env::var("KK_REPLY_THREAD")
@@ -543,6 +621,10 @@ fn main_loaded(generation: u64, first: bool, result: Result<ReplyMainPage, (Stri
 
 /// 打开第 `index` 楼；`index < 0` = 重试当前这一楼的首屏。
 fn open_thread(index: i32) {
+    open_thread_with(index, None);
+}
+
+fn open_thread_with(index: i32, child: Option<i64>) {
     if index < 0 {
         if with_state(|s| s.thread.is_some()).unwrap_or(false) {
             load_thread(true);
@@ -553,6 +635,7 @@ fn open_thread(index: i32) {
         let ent = s.ents.get(usize::try_from(index).ok()?)?.clone();
         let root = s.items.row_data(usize::try_from(index).ok()?)?;
         s.thread = Some(ent.id);
+        s.thread_jump = child;
         s.thread_root = Some(ent);
         s.thread_mode = sort_mode(crate::store::current_settings().int("reply2SortType"));
         s.thread_ents.clear();
@@ -592,13 +675,16 @@ pub fn close_top() -> bool {
 
 fn close_thread_in(s: &mut State) {
     s.thread = None;
+    s.thread_jump = None;
     s.thread_generation += 1;
     s.thread_paging = Paging::default();
     s.thread_items.clear();
     s.thread_ents.clear();
     s.thread_root = None;
     if let Some(app) = s.window.upgrade() {
-        app.global::<ReplyFeed>().set_thread_open(false);
+        let ui = app.global::<ReplyFeed>();
+        ui.set_thread_jump_pending(false);
+        ui.set_thread_open(false);
     }
 }
 
@@ -627,6 +713,7 @@ fn load_thread(first: bool) {
             root,
             s.thread_mode,
             offset,
+            if first { s.thread_jump } else { None },
             s.intro.clone(),
             s.rt.clone(),
             s.session.clone(),
@@ -635,32 +722,50 @@ fn load_thread(first: bool) {
     .flatten() else {
         return;
     };
-    let (generation, target, root, mode, offset, intro, rt, session) = job;
+    let (generation, target, root, mode, offset, child, intro, rt, session) = job;
     rt.spawn(async move {
         let result = async {
             let anon = session.get().await;
             let ctx = session.grpc_context(&anon);
             let transport = ReqwestTransport::new(bili_api::http::TransportConfig::default());
-            grpc_reply::fetch_detail_list(
-                &transport,
-                &ctx,
-                &filter(intro)?,
-                target.oid,
-                target.kind,
-                root,
-                0,
-                mode,
-                offset.as_deref(),
-            )
-            .await
-            .map_err(|e| e.to_string())
+            let filter = filter(intro)?;
+            let result = if let Some(child) = child {
+                grpc_reply::fetch_thread_jump(
+                    &transport,
+                    &ctx,
+                    &filter,
+                    target.oid,
+                    target.kind,
+                    root,
+                    child,
+                    mode,
+                )
+                .await
+            } else {
+                grpc_reply::fetch_detail_list(
+                    &transport,
+                    &ctx,
+                    &filter,
+                    target.oid,
+                    target.kind,
+                    root,
+                    0,
+                    mode,
+                    offset.as_deref(),
+                )
+                .await
+            };
+            if child.is_some() && result.as_ref().is_err_and(reply_jump::unavailable) {
+                return Ok(None);
+            }
+            result.map(Some).map_err(|e| e.to_string())
         }
         .await;
         let _ = slint::invoke_from_event_loop(move || thread_loaded(generation, first, result));
     });
 }
 
-fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, String>) {
+fn thread_loaded(generation: u64, first: bool, result: Result<Option<ReplyDetailPage>, String>) {
     with_state(|s| {
         if generation != s.thread_generation {
             return;
@@ -671,7 +776,12 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
         };
         let ui = app.global::<ReplyFeed>();
         let page = match result {
-            Ok(page) => page,
+            Ok(Some(page)) if s.thread_jump.is_none() || Some(page.root.id) == s.thread => page,
+            Ok(_) => {
+                close_thread_in(s);
+                crate::toast::show(&app, "目标主评论已不可用", false);
+                return;
+            }
             Err(e) => {
                 eprintln!("[reply] 取楼中楼失败：{e}");
                 if first {
@@ -718,6 +828,14 @@ fn thread_loaded(generation: u64, first: bool, result: Result<ReplyDetailPage, S
         load_faces(s, true, &faces);
         let roots = first.then_some(&page.root);
         load_images(s, roots.into_iter().chain(page.replies.iter()));
+        if let Some(child) = s.thread_jump.take() {
+            if let Some(index) = reply_jump::position(&s.thread_ents, child) {
+                ui.set_thread_jump_offset(s.thread_items.placement(index));
+                ui.set_thread_jump_pending(true);
+            } else {
+                crate::toast::show(&app, "未能定位目标回复，已显示主评论", false);
+            }
+        }
     });
 }
 

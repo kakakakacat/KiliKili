@@ -360,3 +360,18 @@ UP 身份标识」时多带 `checkbox_type=4`（基线有参数、没有调用�
 不在账号表里，落主账号。fixture 是手写的形状样例（`tests/fixtures/pgc/episode_community.*`），
 没有登录态真机验证。番剧页的三连同时补上基线的 origin / `bangumi/play/ss…` referer /
 桌面 UA 三个头（`bili_api::video_write::pgc_triple_request` 本身不变）。
+
+
+## 2026-12-17：粉丝勋章管理与直播间自动佩戴（#1006）
+
+上游 PiliPlus `6a1090102` 新增的七条直播域接口加到 `bili_api::fans_medal`：
+`fansMedal/panel`（`page` / `page_size`，`room_id` / `target_id` 给了才带）、
+`fansMedal/user_medal_info`（`uid` / `up_uid`）、`labs/ConfigPlugs` 三条 GET，
+`fansMedal/wear`（`medal_id`、`target_id=0`、`room_id=0`）、`fansMedal/take_off`、
+`fansMedal/web_room/del_medal`（`medal_id`）、`labs/EditPlugs`（`key` / `status`）四条表单写，
+都带 `csrf_token` + `csrf`（`CsrfIn::BodyWithToken`）。删除定为 `Unsafe`、其余写为
+`Idempotent`。都不在账号表里，落主账号。fixture 是按上游模型手写的形状样例
+（`tests/fixtures/fans_medal/`），请求面由 `tests/fans_medal_golden.rs` 的记录传输桩钉住；
+没有登录态真机验证。与上游的一处差别：进直播间判断自动佩戴取的是主账号的
+`user_medal_info`，不是「记录观看」槽位的 `getInfoByUser`（理由见
+`app-slint/src/live_room/medal.rs`）。

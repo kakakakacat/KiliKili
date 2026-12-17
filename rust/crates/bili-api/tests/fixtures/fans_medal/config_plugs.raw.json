@@ -1,0 +1,17 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "configs": {
+      "close_space_medal": {
+        "key": "close_space_medal",
+        "status": 0
+      },
+      "only_show_wearing": {
+        "key": "only_show_wearing",
+        "status": 1
+      }
+    }
+  }
+}

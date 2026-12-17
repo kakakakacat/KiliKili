@@ -1,0 +1,12 @@
+{
+  "code": 0,
+  "message": "0",
+  "ttl": 1,
+  "data": {
+    "has_fans_medal": false,
+    "curr_show": null,
+    "curr_weared_v2": null,
+    "lookup_v2": null,
+    "up_medal": null
+  }
+}

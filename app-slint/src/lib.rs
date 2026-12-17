@@ -97,6 +97,9 @@
 //!   点在线第 n 行的「移除」，`blacklist-local-remove=n` 长按本地第 n 个，
 //!   `blacklist-ok` 点确认框的「确定」，`blacklist-add` 弹输入框、
 //!   `blacklist-add=<mid>` 直接添加（#431）。
+//!   `fansmedal` 打开粉丝勋章页，`fansmedal-wear=n` / `-takeoff=n` / `-del=n` 点第 n 行的按钮，
+//!   `fansmedal-del-check` / `-del-ok` 删除须知，`fansmedal-setting[=k]` 展示设置，
+//!   `fansmedal-picker` / `-pick=n` 直播间勋章选择框，`fansmedal-close` 关最上面的框（#1006）。
 //!   `my-reply` 打开我的评论，`my-reply-export=clip|<文件>`、
 //!   `my-reply-import=clip|<文件>`（给路径时跳过文件对话框）、`my-reply-open=n`、
 //!   `my-reply-more=n`、`my-reply-menu=export|import`、`my-reply-choose=n`、
@@ -210,6 +213,7 @@ mod dyn_up;
 mod dyn_vote;
 mod episodes;
 mod error_log;
+mod fans_medal;
 mod fav;
 mod fav_detail;
 mod fav_edit;
@@ -512,6 +516,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     space_web::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_rank::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     medal_wall::install(&app, rt.handle().clone(), covers.clone(), session.clone());
+    // 粉丝勋章管理页与直播间勋章选择框（#1006）。
+    fans_medal::install(&app, rt.handle().clone(), session.clone());
     follow_type::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     profile_edit::install(&app, rt.handle().clone(), covers.clone(), session.clone());
     space_search::install(&app, rt.handle().clone(), covers.clone(), session.clone());
@@ -923,6 +929,12 @@ fn schedule_nav(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     follow::debug_run(&app, rest);
                 }
+            } else if let Some(rest) = action
+                .strip_prefix("fansmedal")
+                .filter(|r| r.is_empty() || r.starts_with('-'))
+            {
+                // 粉丝勋章（#1006），见 `fans_medal::debug_run`。
+                fans_medal::debug_run(rest);
             } else if let Some(rest) = action
                 .strip_prefix("fans")
                 .filter(|r| r.is_empty() || r.starts_with(['-', '=']))

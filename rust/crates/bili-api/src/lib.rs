@@ -40,6 +40,7 @@ pub mod dyn_publish;
 pub mod dyn_read;
 pub mod dynamic;
 pub mod envelope;
+pub mod fans_medal;
 pub mod fav;
 pub mod feedback;
 pub mod follow;

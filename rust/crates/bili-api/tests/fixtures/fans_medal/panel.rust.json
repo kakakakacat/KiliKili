@@ -1,0 +1,54 @@
+{
+  "has_more": false,
+  "list": [
+    {
+      "anchor_name": "示例主播甲",
+      "day_limit": 1500,
+      "intimacy": 1520,
+      "medal": {
+        "color_start": "#1A544B99",
+        "color_text": "#FFFFFF",
+        "id": 900001,
+        "level": 21,
+        "name": "示例牌",
+        "ruid": 800000101
+      },
+      "next_intimacy": 20000,
+      "today_feed": 300,
+      "wearing": true
+    },
+    {
+      "anchor_name": "示例主播乙",
+      "day_limit": 1500,
+      "intimacy": 88,
+      "medal": {
+        "color_start": "#5866C799",
+        "color_text": "#FFFFFF",
+        "id": 900002,
+        "level": 5,
+        "name": "样例",
+        "ruid": 800000102
+      },
+      "next_intimacy": 900,
+      "today_feed": 0,
+      "wearing": false
+    },
+    {
+      "anchor_name": "示例主播丙",
+      "day_limit": 1500,
+      "intimacy": 0,
+      "medal": {
+        "color_start": "#5762A799",
+        "color_text": "#FFFFFF",
+        "id": 900003,
+        "level": 1,
+        "name": "占位",
+        "ruid": 800000103
+      },
+      "next_intimacy": 201,
+      "today_feed": 0,
+      "wearing": false
+    }
+  ],
+  "total": 3
+}

@@ -14,6 +14,7 @@
 //! - 启用键盘控制：启动时与改了之后摆到播放器上（`player::apply_settings`）。
 //! - 视频页显示相关视频、显示视频警告/争议信息：打开详情页时读（`detail.rs`）。
 //! - SuperChat 显示类型：进直播间时读（`live_room.rs`）。
+//! - 自动佩戴直播间粉丝牌：进直播间时读（`live_room/medal.rs`，#1006）。
 //! - 播放顺序：改了立刻换（`play_all::reload_repeat`），与播放列表面板里切的是
 //!   同一项。
 //!
@@ -208,6 +209,7 @@ pub fn items() -> Vec<Item> {
     }
     out.extend([
         switch("启用键盘控制", "keyboardControl").on_change(crate::player::apply_settings),
+        switch("自动佩戴直播间粉丝牌", "autoWearMedal"),
         Item::new(
             "SuperChat (醒目留言) 显示类型",
             Kind::Popup {
@@ -500,6 +502,7 @@ mod tests {
         }
         want.extend([
             "启用键盘控制",
+            "自动佩戴直播间粉丝牌",
             "SuperChat (醒目留言) 显示类型",
             "全屏 SuperChat 设置",
             "竖屏扩大展示",

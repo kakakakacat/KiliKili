@@ -700,11 +700,12 @@ fn empty_row(kind: i32, gap: f32) -> ArticleRow {
 }
 
 /// 作者给的颜色：在浅 / 深两种底色上分别判看不看得清，看不清就用默认色。
+/// 深色主题优先用作者给的深色配色（`dark_color`，#1002），没给再用浅色那个。
 fn node_style(n: &ArticleNode) -> SpanStyle {
-    let pick = |surface| n.color.filter(|c| article::color_readable(*c, surface));
+    let pick = |c: Option<u32>, surface| c.filter(|c| article::color_readable(*c, surface));
     SpanStyle {
-        color: pick(SURFACE_LIGHT),
-        dark_color: pick(SURFACE_DARK),
+        color: pick(n.color, SURFACE_LIGHT),
+        dark_color: pick(n.dark_color.or(n.color), SURFACE_DARK),
         italic: n.italic,
         strike: n.strikethrough,
     }

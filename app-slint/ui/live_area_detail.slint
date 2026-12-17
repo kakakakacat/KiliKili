@@ -3,8 +3,8 @@
 //
 // - 顶栏是父分区名，右边搜索（进直播搜索，#574）；
 // - 同一父分区下的子分区取到时：一排可横向拖动的子分区标签（初始选中点进来
-//   的那个），右边「封面 / 首帧」切换与「显示菜单」（全屏面板，图标 45 +
-//   名字 12 号的宫格，点一格切过去）；没取到或取失败时只有点进来那个分区，
+//   的那个），右边「封面 / 首帧」切换与「显示菜单」（全屏面板，图标和
+//   名字对应原服务端数据，图标改到名字左边 #991，点一格切过去）；没取到或取失败时只有点进来那个分区，
 //   没有这一排（基线同样）；
 // - 每个子分区：首屏成功且服务端给了排序标签时上方一排排序标签，下面是直播
 //   卡片网格（沿用首页直播卡），点卡片进直播间。
@@ -14,6 +14,8 @@
 import { BottomSheet } from "bottom_sheet.slint";
 import { Theme } from "theme.slint";
 import { Tab } from "history_page.slint";
+import { Design, Type } from "design.slint";
+import { LiveLabel, LiveLabelMetrics } from "live_label.slint";
 import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { VideoCard } from "cover_card.slint";
@@ -72,46 +74,6 @@ export global LiveAreaDetail {
     callback tap-card(int);
     callback load-more();
     callback retry();
-}
-
-// 宫格里的一格（基线 `_tagItem`）。
-component AreaCell inherits Rectangle {
-    in property <LiveAreaCell> item;
-    callback clicked();
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-
-    VerticalLayout {
-        alignment: center;
-        spacing: 4px;
-        HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: 45px;
-                height: 45px;
-                border-radius: 4px;
-                clip: true;
-                Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.item.icon;
-                    image-fit: contain;
-                }
-            }
-        }
-
-        Text {
-            text: root.item.name;
-            font-size: 12px;
-            color: Theme.on-surface;
-            overflow: elide;
-            horizontal-alignment: center;
-        }
-    }
 }
 
 export component LiveAreaDetailPage inherits Rectangle {
@@ -220,13 +182,13 @@ export component LiveAreaDetailPage inherits Rectangle {
     }
 
     // 基线分区菜单从全屏打开，下拉到列表顶部后可以关闭。
-    if LiveAreaDetail.menu-open: BottomSheet {
+    if LiveAreaDetail.menu-open: sheet := BottomSheet {
         initial-height: self.height;
         panel-width-limit: self.width;
         handle-height: 0px;
         drag-header-height: 52px;
         corner-radius: 0px;
-        panel-background: Theme.surface;
+        panel-background: Design.canvas;
         scroll-start: 52px;
         scroll-height: grid.visible-height;
         scroll-content-height: grid.content-height;
@@ -242,8 +204,8 @@ export component LiveAreaDetailPage inherits Rectangle {
                 padding-right: 12px;
                 Text {
                     text: LiveAreaDetail.title;
-                    font-size: 18px;
-                    color: Theme.on-surface;
+                    font-size: Type.group.size;
+                    color: Design.text-primary;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;
@@ -253,43 +215,41 @@ export component LiveAreaDetailPage inherits Rectangle {
                 IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/close.svg");
-                    clicked => {
-                        LiveAreaDetail.menu-open = false;
-                    }
+                    clicked => { sheet.close(); }
                 }
             }
 
             grid := ScrollView {
-                // SliverGridDelegateWithMaxCrossAxisExtent：列数 ceil(宽 / (100 + 10))。
-                property <int> cols: max(1, ceil(self.visible-width / 110px));
-                property <length> cell-w: (self.visible-width - (cols - 1) * 10px) / cols;
+                property <int> cols: LiveLabelMetrics.lanes(self.visible-width - 2 * LiveLabelMetrics.inset, Design.compact(root.width));
                 property <int> rows: ceil(LiveAreaDetail.cells.length / cols);
-                // 上 12、下 100（基线 padding）。
-                content-height: 12px + max(0, rows * 90px - 10px) + 100px;
+                // 保留原全屏选择器的底部导航 / 触摸留白。
+                content-height: Design.content-gap / 2
+                    + max(0px, rows * (LiveLabelMetrics.row-height + LiveLabelMetrics.grid-gap) - LiveLabelMetrics.grid-gap) + 100px;
                 content-width: self.visible-width;
-                // 只摆可见区附近的几格（#938）；格距 10 固定，在 Rust 的排法里。
                 SlotArea {
-                    x: 0;
-                    y: 12px;
-                    width: grid.visible-width;
+                    x: LiveLabelMetrics.inset;
+                    y: Design.content-gap / 2;
+                    width: max(0px, grid.visible-width - 2 * LiveLabelMetrics.inset);
                     viewport: MediaAnimation.clip-area(root.visible, grid.absolute-position.x, grid.absolute-position.y, grid.visible-width, grid.visible-height);
                     extent: LiveAreaDetail.cell-extent;
                     lanes: grid.cols;
-                    fixed-size: 80px;
+                    fixed-size: LiveLabelMetrics.row-height;
                     arrange(view, fresh) => {
                         return LiveAreaDetail.arrange-cells(view, fresh);
                     }
                     moved(distance) => {
                         grid.content-y -= distance;
                     }
-                    for item[i] in LiveAreaDetail.cell-slots: AreaCell {
+                    for item[i] in LiveAreaDetail.cell-slots: LiveLabel {
                         property <SlotSpot> spot: LiveAreaDetail.cell-spots[i];
                         x: spot.cross;
                         y: spot.main;
                         width: spot.cross-size;
-                        height: 80px;
+                        height: LiveLabelMetrics.row-height;
                         visible: spot.index >= 0;
-                        item: item;
+                        name: item.name;
+                        icon: item.icon;
+                        selected: spot.index == LiveAreaDetail.current-tab;
                         clicked => {
                             LiveAreaDetail.pick-cell(spot.index);
                         }

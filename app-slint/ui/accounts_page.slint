@@ -4,9 +4,11 @@
 // `_logoutDialog`）与「添加账号」（进登录页）。分配立即生效并落盘，规则与
 // 存储在 Rust（src/accounts.rs → `bili_domain::account` / `bili-store`）。
 // 入口是顶栏头像，**随模块 5「我的」/ 设置页（#351）挪过去**。
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
 import { Theme } from "theme.slint";
-import { SubPageBar } from "popular_page.slint";
+import { ScrollView } from "std-widgets.slint";
+import { AccountAction, AccountHeader, AccountDialogCard } from "account_security_style.slint";
+import { SettingsSubpageStyle, SettingsSubpagePanel } from "settings_subpage_style.slint";
 
 export struct AccountEntry {
     mid: string,
@@ -38,331 +40,304 @@ export global Accounts {
     callback add-account();
 }
 
-component Chip inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: 32px;
-    width: text.preferred-width + 28px;
-    border-radius: 8px;
-    background: selected ? Theme.secondary-container
-        : touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
-    border-width: selected ? 0px : 1px;
-    border-color: Theme.outline;
-    text := Text {
-        text: label;
-        color: selected ? Theme.on-secondary-container : Theme.on-surface;
-        font-size: 14px;
-        vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
+component AccountCopy inherits Text {
+    font-size: 13px;
+    color: Design.text-secondary;
+    wrap: word-wrap;
 }
 
-component TextButton inherits Rectangle {
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <bool> filled;
-    in property <brush> fg: Theme.primary;
-    callback clicked();
-    height: 36px;
-    width: t.preferred-width + 32px;
-    border-radius: 18px;
-    background: filled ? (enabled ? Theme.primary : Theme.on-surface.with-alpha(0.12))
-        : touch.has-hover && enabled ? Theme.on-surface.with-alpha(0.08) : transparent;
-    t := Text {
-        text: label;
-        color: !enabled ? Theme.on-surface.with-alpha(0.38) : filled ? Theme.on-primary : fg;
-        font-size: 14px;
-        vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => {
-            root.clicked();
-        }
-    }
+component CardTitle inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+    color: Design.text-primary;
+    wrap: word-wrap;
 }
 
-// 一行：左边标题，右边一排可换行的选项（未登录 + 各账号）。
 component SlotRow inherits VerticalLayout {
     in property <string> title;
-    // 选中第几个账号；-1 未登录，-2 都不选（「全部」各槽位不一致时）。
+    in property <string> detail;
+    // -1 为未登录；-2 为「全部」当前分配未统一，不选中任何项。
     in property <int> choice;
     callback pick(int);
-    spacing: 6px;
+    // 桌面满足三个可读槽位再排三列；长编号仍可分两行。
+    property <int> columns: self.width >= 3 * SettingsSubpageStyle.hit * 2.5 ? 3 : 2;
+    spacing: SettingsSubpageStyle.group-gap / 2;
     Text {
-        text: title;
-        color: Theme.on-surface-variant;
-        font-size: 13px;
+        text: root.title;
+        font-size: 14px;
+        font-weight: 600;
+        color: Design.text-primary;
+        wrap: word-wrap;
     }
-
-    HorizontalLayout {
-        alignment: start;
-        spacing: 8px;
-        Chip {
-            label: "未登录";
-            selected: choice == -1;
-            clicked => {
-                root.pick(-1);
+    AccountCopy { text: root.detail; }
+    // 按列分行，而不是把任意数量的账号挤进固定横排；尾行保留等宽位置。
+    for r in ceil((Accounts.entries.length + 1) / root.columns): HorizontalLayout {
+        spacing: SettingsSubpageStyle.group-gap / 2;
+        for c in root.columns: Rectangle {
+            property <int> index: r * root.columns + c - 1;
+            horizontal-stretch: 1;
+            height: index < Accounts.entries.length ? option.height : SettingsSubpageStyle.hit;
+            option := AccountAction {
+                x: 0px;
+                width: parent.width;
+                height: SettingsSubpageStyle.hit;
+                visible: parent.index < Accounts.entries.length;
+                label: parent.index == -1 ? "未登录"
+                    : parent.index < Accounts.entries.length ? Accounts.entries[parent.index].mid : "";
+                selected: root.choice == parent.index;
+                enabled: !Accounts.confirming && self.visible;
+                break-long: true;
+                activate => { root.pick(parent.index); }
             }
         }
+    }
+}
 
-        for e[i] in Accounts.entries: Chip {
-            label: e.mid;
-            selected: choice == i;
-            clicked => {
-                root.pick(i);
+component IdentityRow inherits Rectangle {
+    in property <AccountEntry> entry;
+    callback toggle();
+    property <bool> interactive: !Accounts.busy && !Accounts.confirming;
+    height: max(SettingsSubpageStyle.min-row, copy.preferred-height);
+    border-radius: Design.cover-radius;
+    background: mouse.pressed ? Design.pressed : mouse.has-hover ? Design.hover : transparent;
+    border-width: key.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    animate background { duration: Motion.press; }
+    accessible-role: checkbox;
+    accessible-label: "uid " + root.entry.mid;
+    accessible-checked: root.entry.selected;
+    accessible-enabled: root.interactive;
+    accessible-action-default => { if root.interactive { root.toggle(); } }
+    forward-focus: key;
+    copy := HorizontalLayout {
+        padding: SettingsSubpageStyle.group-gap / 2;
+        spacing: SettingsSubpageStyle.group-gap;
+        Rectangle {
+            width: Design.content-gap;
+            height: self.width;
+            border-radius: Design.cover-radius / 3;
+            border-width: 1px;
+            border-color: root.entry.selected ? Theme.primary : Design.text-secondary;
+            background: root.entry.selected ? Theme.primary : transparent;
+            if root.entry.selected: Image {
+                width: parent.width;
+                height: parent.height;
+                source: @image-url("icons/check.svg");
+                colorize: Theme.on-primary;
             }
         }
+        VerticalLayout {
+            spacing: SettingsSubpageStyle.group-gap / 3;
+            Text {
+                text: "uid " + root.entry.mid;
+                color: Design.text-primary;
+                font-size: 14px;
+                wrap: char-wrap;
+            }
+            if root.entry.tags != "": AccountCopy { text: root.entry.tags; }
+        }
+    }
+    key := FocusScope {
+        enabled: root.interactive;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.toggle(); return accept; }
+            return reject;
+        }
+    }
+    mouse := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => { key.focus(); root.toggle(); }
     }
 }
 
 export component AccountsPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    // 四个槽位一致时，「全部」那一行选中它。
+    background: SettingsSubpageStyle.background;
     property <int> quick: Accounts.slots[0] == Accounts.slots[1] && Accounts.slots[1] == Accounts.slots[2] && Accounts.slots[2] == Accounts.slots[3] ? Accounts.slots[0] : -2;
-
-    bar := SubPageBar {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        title: "账号管理";
-        back => {
-            root.back();
-        }
-        refresh => {
-            Accounts.open();
+    property <bool> requested: Accounts.confirming;
+    property <bool> mounted;
+    property <bool> dialog-entered: Design.reduce-motion;
+    function sync-dialog() {
+        if root.requested { root.mounted = true; }
+        else {
+            if Design.reduce-motion { root.finish-dialog(); }
         }
     }
+    function finish-dialog() {
+        root.mounted = false;
+        root.dialog-entered = Design.reduce-motion;
+        if logout-trigger.enabled { logout-trigger.focus-key(); }
+    }
+    init => { root.sync-dialog(); }
+    changed requested => { root.sync-dialog(); }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: root.mounted && !root.requested;
+        triggered => { if !root.requested { root.finish-dialog(); } }
+    }
 
-    flick := Flickable {
-        x: 0;
-        y: bar.height;
-        width: parent.width;
-        height: parent.height - bar.height;
-        content-height: body.preferred-height;
-        body := VerticalLayout {
-            width: flick.width;
-            alignment: start;
-            padding-left: 20px;
-            padding-right: 20px;
-            padding-top: 8px;
-            padding-bottom: 24px;
-            spacing: 14px;
-            Text {
-                text: "账号分配";
-                font-size: 16px;
-                color: Theme.on-surface;
-            }
-
-            Text {
-                text: "各类请求用哪个账号；选「未登录」时以匿名身份请求。改动立即生效。";
-                font-size: 12px;
-                color: Theme.on-surface-variant;
-                wrap: word-wrap;
-            }
-
-            SlotRow {
-                title: "全部（快速）";
-                choice: quick;
-                pick(i) => {
-                    Accounts.assign(-1, i);
-                }
-            }
-
-            SlotRow {
-                title: "主账号";
-                choice: Accounts.slots[0];
-                pick(i) => {
-                    Accounts.assign(0, i);
-                }
-            }
-
-            SlotRow {
-                title: "记录观看";
-                choice: Accounts.slots[1];
-                pick(i) => {
-                    Accounts.assign(1, i);
-                }
-            }
-
-            SlotRow {
-                title: "推荐";
-                choice: Accounts.slots[2];
-                pick(i) => {
-                    Accounts.assign(2, i);
-                }
-            }
-
-            SlotRow {
-                title: "视频取流";
-                choice: Accounts.slots[3];
-                pick(i) => {
-                    Accounts.assign(3, i);
-                }
-            }
-
-            Rectangle {
-                height: 1px;
-                background: Theme.outline.with-alpha(0.3);
-            }
-
-            Text {
-                text: "已登录账号";
-                font-size: 16px;
-                color: Theme.on-surface;
-            }
-
-            if Accounts.entries.length == 0: Text {
-                text: "还没有登录任何账号";
-                color: Theme.on-surface-variant;
-            }
-            for e[i] in Accounts.entries: Rectangle {
-                height: 48px;
-                border-radius: 8px;
-                background: row-touch.has-hover ? Theme.on-surface.with-alpha(0.06) : transparent;
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 12px;
-                    Rectangle {
-                        width: 20px;
-                        height: 20px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        border-width: e.selected ? 0px : 2px;
-                        border-color: Theme.on-surface-variant;
-                        background: e.selected ? Theme.primary : transparent;
-                        if e.selected: Image {
-                            source: @image-url("icons/check.svg");
-                            colorize: Theme.on-primary;
-                            width: 16px;
-                            height: 16px;
+    VerticalLayout {
+        AccountHeader {
+            title: "账号管理";
+            enabled: !root.mounted;
+            back => { root.back(); }
+            refresh => { Accounts.open(); }
+        }
+        scroll := ScrollView {
+            content-height: stage.height + SettingsSubpageStyle.inset + SettingsSubpageStyle.group-gap;
+            stage := Rectangle {
+                x: (scroll.visible-width - self.width) / 2;
+                y: SettingsSubpageStyle.group-gap;
+                width: SettingsSubpageStyle.column(scroll.visible-width);
+                property <bool> compact: Design.compact(self.width);
+                height: (self.compact ? identities.y + identities.height : max(assignment.height, identities.height));
+                assignment := SettingsSubpagePanel {
+                    x: 0px;
+                    y: 0px;
+                    width: stage.compact ? stage.width : (stage.width - SettingsSubpageStyle.group-gap) * 0.56;
+                    height: slot-layout.preferred-height;
+                    slot-layout := VerticalLayout {
+                        padding: SettingsSubpageStyle.group-gap;
+                        spacing: SettingsSubpageStyle.group-gap;
+                        CardTitle { text: "账号分配"; }
+                        AccountCopy { text: "各类请求选择后立即生效。「未登录」仅对该类请求使用匿名身份，不会退出账号。"; }
+                        SlotRow {
+                            title: "全部（快速）";
+                            detail: root.quick == -2 ? "各项未统一" : root.quick == -1 ? "全部使用匿名身份" : "当前使用同一账号";
+                            choice: root.quick;
+                            pick(i) => { Accounts.assign(-1, i); }
+                        }
+                        SlotRow {
+                            title: "主账号"; detail: "应用主要身份"; choice: Accounts.slots[0];
+                            pick(i) => { Accounts.assign(0, i); }
+                        }
+                        SlotRow {
+                            title: "记录观看"; detail: "观看历史与进度"; choice: Accounts.slots[1];
+                            pick(i) => { Accounts.assign(1, i); }
+                        }
+                        SlotRow {
+                            title: "推荐"; detail: "获取推荐内容"; choice: Accounts.slots[2];
+                            pick(i) => { Accounts.assign(2, i); }
+                        }
+                        SlotRow {
+                            title: "视频取流"; detail: "请求播放地址"; choice: Accounts.slots[3];
+                            pick(i) => { Accounts.assign(3, i); }
                         }
                     }
-
-                    Text {
-                        text: "uid " + e.mid;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                    }
-
-                    Text {
-                        horizontal-stretch: 1;
-                        text: e.tags;
-                        font-size: 12px;
-                        color: Theme.on-surface-variant;
-                        vertical-alignment: center;
-                        horizontal-alignment: right;
-                        overflow: elide;
-                    }
                 }
-
-                row-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        Accounts.toggle(i);
-                    }
-                }
-            }
-            HorizontalLayout {
-                alignment: start;
-                spacing: 8px;
-                TextButton {
-                    label: "添加账号";
-                    filled: true;
-                    clicked => {
-                        Accounts.add-account();
-                    }
-                }
-
-                TextButton {
-                    label: Accounts.busy ? "正在登出…" : "登出所选";
-                    enabled: Accounts.any-selected && !Accounts.busy;
-                    fg: Theme.error;
-                    clicked => {
-                        Accounts.ask-logout();
+                identities := SettingsSubpagePanel {
+                    x: stage.compact ? 0px : assignment.width + SettingsSubpageStyle.group-gap;
+                    y: stage.compact ? assignment.height + SettingsSubpageStyle.group-gap : 0px;
+                    width: stage.width - self.x;
+                    height: identity-layout.preferred-height;
+                    identity-layout := VerticalLayout {
+                        padding: SettingsSubpageStyle.group-gap;
+                        spacing: SettingsSubpageStyle.group-gap;
+                        CardTitle { text: "已登录账号"; }
+                        if Accounts.entries.length == 0: AccountCopy { text: "还没有登录任何账号"; }
+                        if Accounts.entries.length > 0: AccountCopy { text: "勾选仅用于登出，不会切换账号分配。"; }
+                        for e[i] in Accounts.entries: IdentityRow { entry: e; toggle => { Accounts.toggle(i); } }
+                        HorizontalLayout {
+                            spacing: SettingsSubpageStyle.group-gap / 2;
+                            AccountAction {
+                                label: "添加账号";
+                                accent: true;
+                                enabled: !Accounts.confirming;
+                                activate => { Accounts.add-account(); }
+                            }
+                            logout-trigger := AccountAction {
+                                label: Accounts.busy ? "正在登出…" : "登出所选";
+                                enabled: Accounts.any-selected && !Accounts.busy && !Accounts.confirming;
+                                danger: true;
+                                activate => { Accounts.ask-logout(); }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    // 登出确认（基线：点错了 / 仅登出 / 确认）。吞掉底下的点击。
-    if Accounts.confirming: Rectangle {
-        background: #00000066;
+    if root.mounted: Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Design.modal-scrim;
+        opacity: root.requested && root.dialog-entered ? 1 : 0;
+        animate opacity { duration: root.requested ? Motion.dialog-enter : Motion.dialog-exit; easing: root.requested ? Motion.enter-ease : Motion.exit-ease; }
         TouchArea {
-            clicked => {
-                Accounts.confirming = false;
-            }
+            clicked => { if root.requested { Accounts.confirming = false; } }
         }
 
-        Rectangle {
-            width: min(parent.width - 48px, 360px);
-            height: dialog.preferred-height;
-            border-radius: 16px;
-            // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-            background: Design.glass-dialog;
-            border-width: 1px;
-            border-color: Design.glass-edge;
-            drop-shadow-blur: 32px;
-            drop-shadow-offset-y: 12px;
-            drop-shadow-color: #20132240;
+        AccountDialogCard {
+            // 对话框利用可用视口而非完整正文的首选高度，短横屏动作仍可达。
+            width: min(SettingsSubpageStyle.column(parent.width), SettingsSubpageStyle.max-column-width * 0.64);
+            height: min(max(1px, parent.height - SettingsSubpageStyle.group-gap), actions.height + title.height + content.preferred-height);
+            y: (parent.height - self.height) / 2;
+            transform-scale-x: (root.requested && root.dialog-entered) || Design.reduce-motion ? 1 : 0.96;
+            transform-scale-y: self.transform-scale-x;
+            transform-origin: {x: self.width / 2, y: self.height / 2};
+            animate transform-scale-x, transform-scale-y {
+                duration: root.requested ? Motion.dialog-enter : Motion.dialog-exit;
+                easing: root.requested ? Motion.enter-ease : Motion.exit-ease;
+            }
             TouchArea { }
-
-            dialog := VerticalLayout {
-                padding: 20px;
-                spacing: 12px;
-                Text {
-                    text: "提示";
-                    font-size: 18px;
-                    color: Theme.on-surface;
+            title := CardTitle {
+                x: SettingsSubpageStyle.group-gap;
+                y: 0px;
+                width: parent.width - 2 * self.x;
+                height: max(SettingsSubpageStyle.hit, self.preferred-height);
+                text: "确认登出";
+                vertical-alignment: center;
+            }
+            ScrollView {
+                y: title.height;
+                height: parent.height - title.height - actions.height;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: parent.visible-width;
+                    height: self.preferred-height;
+                    padding: SettingsSubpageStyle.group-gap;
+                    spacing: SettingsSubpageStyle.group-gap / 2;
+                    AccountCopy { text: Accounts.confirm-text; wrap: char-wrap; }
+                    AccountCopy { text: "仅登出：只移除本机凭证。\n确认：同时请求服务端登出。"; }
                 }
-
-                Text {
-                    text: Accounts.confirm-text;
-                    color: Theme.on-surface;
-                    wrap: word-wrap;
+            }
+            FocusScope {
+                key-pressed(e) => {
+                    if e.text == Key.Escape && root.requested { Accounts.confirming = false; return accept; }
+                    return reject;
                 }
-
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 4px;
-                    TextButton {
+                actions := HorizontalLayout {
+                    y: parent.height - self.height;
+                    height: self.preferred-height;
+                    padding: SettingsSubpageStyle.group-gap;
+                    spacing: SettingsSubpageStyle.group-gap / 2;
+                    safe := AccountAction {
                         label: "点错了";
-                        fg: Theme.outline;
-                        clicked => {
-                            Accounts.confirming = false;
-                        }
+                        enabled: root.requested;
+                        activate => { Accounts.confirming = false; }
                     }
-
-                    TextButton {
+                    AccountAction {
                         label: "仅登出";
-                        fg: Theme.error;
-                        clicked => {
-                            Accounts.confirming = false;
-                            Accounts.logout(false);
-                        }
+                        enabled: root.requested;
+                        danger: true;
+                        activate => { Accounts.confirming = false; Accounts.logout(false); }
                     }
-
-                    TextButton {
+                    AccountAction {
                         label: "确认";
-                        clicked => {
-                            Accounts.confirming = false;
-                            Accounts.logout(true);
-                        }
+                        enabled: root.requested;
+                        danger: true;
+                        activate => { Accounts.confirming = false; Accounts.logout(true); }
                     }
                 }
             }
+            Timer {
+                interval: 1ms;
+                running: root.requested && !root.dialog-entered;
+                triggered => { root.dialog-entered = true; safe.focus-key(); }
+            }
+            init => { if Design.reduce-motion { safe.focus-key(); } }
         }
     }
 }

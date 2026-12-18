@@ -8,6 +8,7 @@ use bili_api::request::PlayUrlParams;
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_domain::play_failure::{self, PlayFailure};
 use bili_domain::playurl::PlayUrl;
+use bili_domain::sponsor_block::SkipSegment;
 use bili_domain::video::VideoType;
 use bili_protocol::risk::SystemEntropy;
 
@@ -26,6 +27,8 @@ pub struct Fetched {
     pub upower_exclusive: Option<bool>,
     /// 取流带了番剧 / 影视分集 id（#867 / #888）：这条按番剧算，不是充电专属。
     pub pgc_episode: bool,
+    /// 番剧官方片头片尾，不走第三方取片段。
+    pub official_clips: Vec<SkipSegment>,
 }
 
 /// 详情页登记的取流线索（见 `player::note_detail`）。
@@ -131,8 +134,7 @@ pub async fn fetch(
         // 课程按 aid 取（基线 `viewPugv` 进页带的是 aid）。
         avid: pugv_aid.filter(|_| pgc_direct),
         bvid: Some(bvid.to_owned()),
-        // 番剧 / 影视的一集（#867）：UGC 接口拒绝时改按 PGC 取（基线这类稿件
-        // 在详情页直接跳 PGC 页，Slint 的番剧播放页还没迁）。
+        // 详情入口只拿到分集 id 时，UGC 接口拒绝后也会改按 PGC 取（#867）。
         ep_id,
         season_id: season_id.filter(|_| pgc_direct),
         cid,
@@ -170,6 +172,14 @@ pub async fn fetch(
         },
         true,
     ))?;
+    let official_clips = if ep_id.is_some() && pugv_aid.is_none() {
+        bili_core::playback::pgc_clip_segments(
+            play.clip_info_list.as_deref().unwrap_or_default(),
+            play.time_length,
+        )
+    } else {
+        Vec::new()
+    };
     Ok(Fetched {
         title,
         cid,
@@ -177,5 +187,6 @@ pub async fn fetch(
         play_logged_in,
         upower_exclusive,
         pgc_episode: ep_id.is_some(),
+        official_clips,
     })
 }

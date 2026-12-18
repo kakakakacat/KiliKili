@@ -266,7 +266,7 @@ fn play_index(i: usize) {
         &info.bvid,
         cid,
         Some(info.total_time_milli),
-        offline::skip_segments(info),
+        &offline::skip_segments(info),
     );
     let titles: Vec<String> =
         with_state(|s| s.subtitles.iter().map(|x| x.title.clone()).collect()).unwrap_or_default();

@@ -19,7 +19,7 @@
 
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::sponsor_block::submit::NewSegment;
-use bili_domain::sponsor_block::{SkipSegment, SponsorUserInfo};
+use bili_domain::sponsor_block::{SegmentSource, SkipSegment, SponsorUserInfo};
 use serde::Deserialize;
 
 use crate::http::{HttpGet, HttpPost, HttpTransport, Idempotency, PostBody, RequestContext};
@@ -520,6 +520,7 @@ impl SegmentDto {
         let (start, end) = (*segment.first()?, *segment.get(1)?);
 
         Some(SkipSegment {
+            source: SegmentSource::SponsorBlock,
             uuid: self.uuid?,
             category: self.category?,
             action_type: self.action_type,

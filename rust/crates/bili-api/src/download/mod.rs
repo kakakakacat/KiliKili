@@ -32,7 +32,7 @@ use bili_core::quality::video_quality_label;
 use bili_domain::download as rules;
 use bili_domain::download_task::{DOWNLOAD_REFERER, DOWNLOAD_USER_AGENT};
 use bili_domain::playurl::{PlayUrl, Volume};
-use bili_domain::sponsor_block::SkipSegment;
+use bili_domain::sponsor_block::{SegmentSource, SkipSegment};
 use bili_store::download::{
     EntryInfo, EpInfo, MediaInfo, PageInfo, SeasonInfo, SourceInfo, Type1, Type1PlayerCodecConfig,
     Type1Segment, Type2, Type2File,
@@ -277,6 +277,9 @@ pub fn local_segments(entry: &EntryInfo) -> Option<Vec<LocalSegment>> {
     )
 }
 
+// 数字毫秒和基线字段不变；只为官方片段增写可忽略的来源标记。
+const PGC_CLIP_KEY: &str = "kilikiliPgcClip";
+
 /// 片段写进 `entry.json` 的形状（基线 `SegmentItemModel.toJson`：可空的键
 /// 没值时省略）。
 #[must_use]
@@ -295,6 +298,9 @@ pub fn segments_json(segments: &[SkipSegment]) -> Value {
                 }
                 m.insert("segment".into(), json!([s.start_ms, s.end_ms]));
                 m.insert("UUID".into(), json!(s.uuid));
+                if s.source == SegmentSource::PgcClip {
+                    m.insert(PGC_CLIP_KEY.into(), Value::Bool(true));
+                }
                 if let Some(d) = s.video_duration_ms {
                     m.insert("videoDuration".into(), json!(d));
                 }
@@ -701,8 +707,85 @@ mod tests {
     }
 
     #[test]
+    fn offline_episode_uses_official_clips_from_old_and_new_cache() -> Result<(), String> {
+        use bili_domain::settings::{HostPlatform, Settings};
+        use bili_domain::sponsor_block::skip::{SkipMode, plan_segments};
+
+        let mut entry = pgc_entry(
+            pgc_seed(None),
+            QualityChoice {
+                video: 80,
+                audio: None,
+            },
+            0,
+        );
+        let body = r#"{"code":0,"data":{
+             "video_info":{"quality":80},
+             "video_extra":{"clip_info":[
+                 {"clip_type":1,"start":0,"end":25},
+                 {"clip_type":2,"start":1400,"end":1430}]}}}"#;
+        let crate::playurl::Outcome::Ready(play) =
+            crate::playurl::parse(body, bili_domain::video::VideoType::Pgc, false)
+                .map_err(|err| format!("解析番剧取流失败：{err}"))?
+        else {
+            return Err("番剧应取流成功".to_owned());
+        };
+        apply_play_extras(&mut entry, &play);
+        let Some(Value::Array(mut mixed)) = entry.segments.take() else {
+            return Err("未写入官方片头和片尾".to_owned());
+        };
+        assert_eq!(mixed[0][PGC_CLIP_KEY], true);
+        mixed
+            .get_mut(1)
+            .and_then(Value::as_object_mut)
+            .ok_or("缺少缓存中的片尾对象")?
+            .remove(PGC_CLIP_KEY);
+        mixed.push(json!({"category":"intro", "UUID":"sponsor-id", "segment":[0, 1200]}));
+        mixed.push(json!({"category":"sponsor", "UUID":"", "segment":[50_000, 55_000]}));
+        entry.segments = Some(Value::Array(mixed));
+        let stored =
+            serde_json::to_string(&entry).map_err(|err| format!("写入离线条目失败：{err}"))?;
+        let restored =
+            serde_json::from_str(&stored).map_err(|err| format!("读取离线条目失败：{err}"))?;
+        let raw = offline::skip_segments(&restored);
+        assert_eq!(
+            raw.iter().map(|s| s.source).collect::<Vec<_>>(),
+            [
+                SegmentSource::PgcClip,
+                SegmentSource::PgcClip,
+                SegmentSource::SponsorBlock,
+                SegmentSource::PgcClip,
+            ],
+        );
+
+        let settings = Settings::new(HostPlatform::current());
+        let plan = plan_segments(&raw, &settings.sponsor_skip_rules());
+        assert_eq!(plan.len(), 2, "空降助手默认关闭，不影响两条官方片段");
+        assert_eq!((plan[0].end_ms, plan[0].mode), (25_000, SkipMode::SkipOnce));
+        assert_eq!(plan[1].start_ms, 1_400_000);
+
+        let choice = QualityChoice {
+            video: 80,
+            audio: None,
+        };
+        for mut other in [
+            ugc_entry(ugc_seed(), choice, 0),
+            pgc_entry(pgc_seed(Some("pugv")), choice, 0),
+        ] {
+            other.segments.clone_from(&entry.segments);
+            assert!(
+                offline::skip_segments(&other)
+                    .iter()
+                    .all(|s| s.source == SegmentSource::SponsorBlock),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn segments_and_volume_keep_baseline_keys() {
         let seg = SkipSegment {
+            source: SegmentSource::SponsorBlock,
             uuid: String::new(),
             category: "intro".to_owned(),
             action_type: None,

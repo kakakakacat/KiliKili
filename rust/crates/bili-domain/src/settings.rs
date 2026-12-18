@@ -738,7 +738,7 @@ impl Settings {
         }
     }
 
-    /// 空降助手的跳过规则（基线 `Pref.blockSettings` + `Pref.blockLimit`）。
+    /// 空降助手与番剧官方片段的规则（两个来源的设置相互独立）。
     ///
     /// `blockSettings` 没存过、或比分类表还长（基线判为坏数据）时全部「跳过
     /// 一次」；短了的话缺的分类也是「跳过一次」。下标认不出的分类按「跳过
@@ -759,9 +759,12 @@ impl Settings {
         #[allow(clippy::cast_possible_truncation)] // 秒数的设置值，远在 i64 内
         let min_length_ms = (self.double(keys::BLOCK_LIMIT) * 1000.0).round() as i64;
         SkipRules {
+            sponsor_enabled: self.bool(keys::ENABLE_SPONSOR_BLOCK),
             categories,
             min_length_ms,
-            uniform_mode: None,
+            pgc_mode: u8::try_from(self.int("pgcSkipType"))
+                .ok()
+                .and_then(SkipMode::from_code),
         }
     }
 }
@@ -1088,7 +1091,11 @@ mod tests {
         assert_eq!(r.categories.len(), 12);
         assert!(r.categories.iter().all(|(_, m)| *m == SkipMode::SkipOnce));
         assert_eq!(r.min_length_ms, 0);
+        assert!(!r.sponsor_enabled);
+        assert_eq!(r.pgc_mode, Some(SkipMode::SkipOnce));
 
+        s.set(keys::ENABLE_SPONSOR_BLOCK, true).unwrap();
+        s.set("pgcSkipType", 4_i64).unwrap();
         s.set("blockSettings", vec![0_i64, 4, 9]).unwrap();
         s.set("blockLimit", 1.5).unwrap();
         let r = s.sponsor_skip_rules();
@@ -1102,6 +1109,8 @@ mod tests {
             ("exclusive_access".to_owned(), SkipMode::SkipOnce)
         );
         assert_eq!(r.min_length_ms, 1500);
+        assert!(r.sponsor_enabled);
+        assert_eq!(r.pgc_mode, None);
 
         s.set("blockSettings", vec![0_i64; 13]).unwrap();
         assert!(

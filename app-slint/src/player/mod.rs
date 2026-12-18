@@ -1215,7 +1215,12 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
             Ok(plan) => {
                 crate::danmaku::open(fetched.cid);
                 if let Some((bvid, _)) = &c.target {
-                    crate::sponsor::open(bvid, fetched.cid, fetched.play.time_length);
+                    crate::sponsor::open_with_official(
+                        bvid,
+                        fetched.cid,
+                        fetched.play.time_length,
+                        &fetched.official_clips,
+                    );
                     // 在线 CC / AI 字幕（#822）。
                     online_subtitle::open(&c.rt, c.session.clone(), bvid.clone(), fetched.cid);
                 }

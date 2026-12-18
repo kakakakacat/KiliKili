@@ -8,7 +8,7 @@
 //! 行为逐条照搬基线，包括几处看起来像疏漏的地方（下面各函数注明），因为
 //! 用户已经习惯了它们，而且这次迁移不是改行为的时机。
 
-use super::SkipSegment;
+use super::{SegmentSource, SkipSegment};
 
 /// 一条片段的跳过方式。
 ///
@@ -55,20 +55,22 @@ impl SkipMode {
 /// 宿主传进来的跳过设置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkipRules {
+    /// 只控制来自空降助手的片段，不影响番剧官方片段。
+    pub sponsor_enabled: bool,
     /// 启用的分类及其跳过方式（基线 `Pref.blockSettings` 去掉「禁用」的那些）。
     /// 不在表里的分类——包括服务端新加、客户端还不认识的——一律丢弃。
     pub categories: Vec<(String, SkipMode)>,
     /// 短于这个时长的片段只显示不跳（基线 `Pref.blockLimit`，秒 → 毫秒）。
     pub min_length_ms: i64,
-    /// 设了就**所有**片段都用这个方式，忽略 `categories` 里的方式与
-    /// `min_length_ms`。对应基线 `isBlock == false` 的分支：番剧影视的片头
-    /// 片尾跳过（`Pref.pgcSkipType`）。
-    pub uniform_mode: Option<SkipMode>,
+    /// 番剧官方片头片尾的方式（`Pref.pgcSkipType`）。禁用时不给片段，
+    /// 否则不看空降助手分类与最短时长。
+    pub pgc_mode: Option<SkipMode>,
 }
 
 /// 生效的一条片段。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlannedSegment {
+    pub source: SegmentSource,
     pub uuid: String,
     pub category: String,
     pub start_ms: i64,
@@ -77,6 +79,13 @@ pub struct PlannedSegment {
 }
 
 impl PlannedSegment {
+    /// 官方片段没有第三方 UUID，不能参与空降助手投票或上报。
+    #[must_use]
+    pub fn sponsor_uuid(&self) -> Option<&str> {
+        (self.source == SegmentSource::SponsorBlock && !self.uuid.is_empty())
+            .then_some(self.uuid.as_str())
+    }
+
     /// 起止相同（`(0, 0)`）表示「整个视频都属于这一类」，例如整片恰饭。基线
     /// 把这种片段的分类名拼进视频标签，进度条上不画、也不跳。
     #[must_use]
@@ -87,32 +96,31 @@ impl PlannedSegment {
 
 /// 按设置筛出生效的片段并定下每条的跳过方式。顺序保持接口返回的顺序。
 ///
-/// 照搬基线 `handleSBData` + `SegmentModel.fromItemModel`：
-///
-/// - 分类不在启用表里、或终点早于起点的丢弃。`uniform_mode` 生效时**同样**
-///   按启用表过滤——基线就是这样，番剧片头片尾也受 SponsorBlock 分类开关
-///   连带（#278 记的就是这件事，修它是那一单的事）。
-/// - 不是「仅显示」的片段，若起止相同或短于 `min_length_ms`，降为「仅显示」。
+/// - 终点早于起点时丢弃。官方片头片尾只看番剧设置（#278）。
+/// - 空降助手照旧按启用表过滤；起止相同或短于最短时长时只显示。
 #[must_use]
 pub fn plan_segments(raw: &[SkipSegment], rules: &SkipRules) -> Vec<PlannedSegment> {
     raw.iter()
         .filter(|s| s.end_ms >= s.start_ms)
         .filter_map(|s| {
-            let configured = rules
-                .categories
-                .iter()
-                .find(|(c, _)| *c == s.category)
-                .map(|(_, m)| *m)?;
-            let mode = match rules.uniform_mode {
-                Some(mode) => mode,
-                None if configured != SkipMode::ShowOnly
-                    && (s.start_ms == s.end_ms || s.end_ms - s.start_ms < rules.min_length_ms) =>
-                {
-                    SkipMode::ShowOnly
+            let mode = match s.source {
+                SegmentSource::PgcClip if matches!(s.category.as_str(), "intro" | "outro") => {
+                    rules.pgc_mode?
                 }
-                None => configured,
+                SegmentSource::SponsorBlock if rules.sponsor_enabled => {
+                    let (_, mode) = rules.categories.iter().find(|(c, _)| *c == s.category)?;
+                    if s.start_ms == s.end_ms
+                        || s.end_ms.saturating_sub(s.start_ms) < rules.min_length_ms
+                    {
+                        SkipMode::ShowOnly
+                    } else {
+                        *mode
+                    }
+                }
+                _ => return None,
             };
             Some(PlannedSegment {
+                source: s.source,
                 uuid: s.uuid.clone(),
                 category: s.category.clone(),
                 start_ms: s.start_ms,
@@ -280,6 +288,7 @@ mod tests {
 
     fn raw(category: &str, start_ms: i64, end_ms: i64) -> SkipSegment {
         SkipSegment {
+            source: SegmentSource::SponsorBlock,
             uuid: format!("{category}-{start_ms}"),
             category: category.to_owned(),
             action_type: Some("skip".to_owned()),
@@ -293,17 +302,19 @@ mod tests {
 
     fn rules(categories: &[(&str, SkipMode)]) -> SkipRules {
         SkipRules {
+            sponsor_enabled: true,
             categories: categories
                 .iter()
                 .map(|(c, m)| ((*c).to_owned(), *m))
                 .collect(),
             min_length_ms: 0,
-            uniform_mode: None,
+            pgc_mode: None,
         }
     }
 
     fn seg(start_ms: i64, end_ms: i64, mode: SkipMode) -> PlannedSegment {
         PlannedSegment {
+            source: SegmentSource::SponsorBlock,
             uuid: String::new(),
             category: "sponsor".to_owned(),
             start_ms,
@@ -349,18 +360,55 @@ mod tests {
     }
 
     #[test]
-    fn uniform_mode_overrides_but_still_filters_by_category() {
-        let raw = [raw("intro", 0, 500), raw("outro", 1_000, 2_000)];
-        let mut r = rules(&[("intro", SkipMode::ShowOnly)]);
+    fn official_clips_use_the_episode_setting_independently() {
+        let official = |category, start, end| SkipSegment {
+            source: SegmentSource::PgcClip,
+            ..raw(category, start, end)
+        };
+        let raw = [
+            raw("intro", 0, 500),
+            official("intro", 0, 500),
+            raw("outro", 1_000, 2_000),
+            official("outro", 1_000, 2_000),
+            official("sponsor", 4_000, 6_000),
+            official("intro", 6_000, 4_000),
+        ];
+        let mut r = rules(&[("outro", SkipMode::AlwaysSkip)]);
         r.min_length_ms = 10_000;
-        r.uniform_mode = Some(SkipMode::SkipOnce);
+        r.pgc_mode = Some(SkipMode::SkipOnce);
         let planned = plan_segments(&raw, &r);
         assert_eq!(
-            planned.len(),
-            1,
-            "outro 不在启用表里，番剧也一样被滤掉（#278）"
+            planned.iter().map(|p| p.mode).collect::<Vec<_>>(),
+            [SkipMode::SkipOnce, SkipMode::ShowOnly, SkipMode::SkipOnce],
         );
-        assert_eq!(planned[0].mode, SkipMode::SkipOnce, "不受最短时长影响");
+        assert_eq!(planned[0].sponsor_uuid(), None);
+        assert!(planned[1].sponsor_uuid().is_some());
+        assert_eq!(planned[2].sponsor_uuid(), None);
+
+        r.sponsor_enabled = false;
+        let mut planned = plan_segments(&raw, &r);
+        assert_eq!(planned.len(), 2);
+        let mut tracker = SkipTracker::default();
+        assert_eq!(tracker.first_segment(&mut planned, 0).0, Some(500));
+        assert_eq!(
+            tracker.on_position(&planned, 1_100),
+            PositionAction::Skip(1)
+        );
+        assert_eq!(tracker.on_position(&planned, 600), PositionAction::None);
+        assert_eq!(tracker.on_position(&planned, 1_100), PositionAction::None);
+
+        r.pgc_mode = Some(SkipMode::SkipManually);
+        let planned = plan_segments(&raw, &r);
+        assert_eq!(
+            SkipTracker::default().on_position(&planned, 1_100),
+            PositionAction::Prompt(1),
+        );
+
+        r.pgc_mode = None;
+        r.sponsor_enabled = true;
+        let planned = plan_segments(&raw, &r);
+        assert_eq!(planned.len(), 1);
+        assert_eq!(planned[0].source, SegmentSource::SponsorBlock);
     }
 
     #[test]

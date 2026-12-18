@@ -779,7 +779,17 @@ export component AppWindow inherits Window {
         }
         root.nav-dir = 0;
     }
+    // #987：离线页面首次访问再创建，之后保留滚动、多选等页面状态。
+    // 不把这些只在离线入口使用的组件放进 AppWindow 的启动构造。
+    property <bool> offline-cache-opened;
+    property <bool> downloading-opened;
+    property <bool> offline-season-opened;
+    property <bool> offline-entries-opened;
     changed page => {
+        if page == 90 { root.offline-cache-opened = true; }
+        if page == 91 { root.downloading-opened = true; }
+        if page == 96 { root.offline-season-opened = true; }
+        if page == 97 { root.offline-entries-opened = true; }
         SettingsChoice.open = false;
         SettingsChoice.return-row = -1;
         root.home-bars-receded = false;
@@ -2018,20 +2028,20 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // 离线缓存、正在缓存与离线缓存搜索（#650）：常驻，从别的页返回时
-            // 多选与搜索结果都还在。
-            OfflineCachePage {
+            // 离线列表首访再装载，回到同页时不用重置其滚动位置。
+            if page == 90 || offline-cache-opened: OfflineCachePage {
                 visible: page == 90;
                 back => {
                     root.back();
                 }
             }
-            DownloadingPage {
+            if page == 91 || downloading-opened: DownloadingPage {
                 visible: page == 91;
                 back => {
                     root.back();
                 }
             }
+            // 搜索输入框仍常驻，由 changed page 负责交接输入焦点。
             offline-search-page := OfflineSearchPage {
                 visible: page == 92;
                 back => {
@@ -2039,13 +2049,13 @@ export component AppWindow inherits Window {
                 }
             }
             // 合集分 P 页、条目页（#651）：内容由 Rust 在打开前写好。
-            OfflineSeasonPage {
+            if page == 96 || offline-season-opened: OfflineSeasonPage {
                 visible: page == 96;
                 back => {
                     root.back();
                 }
             }
-            OfflineEntriesPage {
+            if page == 97 || offline-entries-opened: OfflineEntriesPage {
                 visible: page == 97;
                 back => {
                     root.back();

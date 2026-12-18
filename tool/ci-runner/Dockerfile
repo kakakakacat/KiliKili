@@ -28,5 +28,6 @@ ENV RUNNER_ALLOW_RUNASROOT=1 CARGO_INCREMENTAL=1 \
     RUSTUP_HOME=/cache/rustup CARGO_HOME=/cache/cargo PATH=/cache/cargo/bin:$PATH \
     ANDROID_HOME=/cache/android-sdk ANDROID_SDK_ROOT=/cache/android-sdk \
     KK_PERSIST_DIR=/runner/persist TZ=Asia/Shanghai
+COPY rustc-gate.sh /opt/rustc-gate.sh
 COPY entrypoint.sh /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]

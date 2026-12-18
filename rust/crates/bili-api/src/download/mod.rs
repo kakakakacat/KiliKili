@@ -707,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn offline_episode_uses_official_clips_from_old_and_new_cache() {
+    fn offline_episode_uses_official_clips_from_old_and_new_cache() -> Result<(), String> {
         use bili_domain::settings::{HostPlatform, Settings};
         use bili_domain::sponsor_block::skip::{SkipMode, plan_segments};
 
@@ -725,21 +725,29 @@ mod tests {
                  {"clip_type":1,"start":0,"end":25},
                  {"clip_type":2,"start":1400,"end":1430}]}}}"#;
         let crate::playurl::Outcome::Ready(play) =
-            crate::playurl::parse(body, bili_domain::video::VideoType::Pgc, false).unwrap()
+            crate::playurl::parse(body, bili_domain::video::VideoType::Pgc, false)
+                .map_err(|err| format!("解析番剧取流失败：{err}"))?
         else {
-            panic!("番剧应取流成功");
+            return Err("番剧应取流成功".to_owned());
         };
         apply_play_extras(&mut entry, &play);
         let Some(Value::Array(mut mixed)) = entry.segments.take() else {
-            panic!("未写入官方片头和片尾");
+            return Err("未写入官方片头和片尾".to_owned());
         };
         assert_eq!(mixed[0][PGC_CLIP_KEY], true);
-        mixed[1].as_object_mut().unwrap().remove(PGC_CLIP_KEY);
+        mixed
+            .get_mut(1)
+            .and_then(Value::as_object_mut)
+            .ok_or("缺少缓存中的片尾对象")?
+            .remove(PGC_CLIP_KEY);
         mixed.push(json!({"category":"intro", "UUID":"sponsor-id", "segment":[0, 1200]}));
         mixed.push(json!({"category":"sponsor", "UUID":"", "segment":[50_000, 55_000]}));
         entry.segments = Some(Value::Array(mixed));
-        let stored = serde_json::to_string(&entry).unwrap();
-        let raw = offline::skip_segments(&serde_json::from_str(&stored).unwrap());
+        let stored =
+            serde_json::to_string(&entry).map_err(|err| format!("写入离线条目失败：{err}"))?;
+        let restored =
+            serde_json::from_str(&stored).map_err(|err| format!("读取离线条目失败：{err}"))?;
+        let raw = offline::skip_segments(&restored);
         assert_eq!(
             raw.iter().map(|s| s.source).collect::<Vec<_>>(),
             [
@@ -771,6 +779,7 @@ mod tests {
                     .all(|s| s.source == SegmentSource::SponsorBlock),
             );
         }
+        Ok(())
     }
 
     #[test]

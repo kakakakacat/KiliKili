@@ -25,6 +25,10 @@ mkdir -p /runner /cache
     echo "$tools_ver" > "$ANDROID_HOME/cmdline-tools/latest/.kk-version"
     rm -rf "$tmp"
   fi
+  # kilikili_slint 编译排队（见 rustc-gate.sh）：每次启动都覆盖，改脚本后重建镜像即生效。
+  mkdir -p /cache/bin
+  install -m 755 /opt/rustc-gate.sh /cache/bin/rustc-gate
+  printf '[build]\nrustc-wrapper = "/cache/bin/rustc-gate"\n' > /cache/cargo/config.toml
 ) 9>/cache/.init.lock
 
 cd /runner

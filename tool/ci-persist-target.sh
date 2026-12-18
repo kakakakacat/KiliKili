@@ -21,6 +21,22 @@ fi
 root="${KK_PERSIST_DIR:?自托管 runner 镜像应设置 KK_PERSIST_DIR}"
 dest="$root/target/$crate"
 mkdir -p "$dest"
+
+# 常驻目录不清理会一直涨：每换一个分支、依赖或 rustflags，增量编译就多一个
+# incremental/<crate>-<hash> 目录，2026-12-18 时每个实例 430G、三个实例吃掉 1.3T。
+# 先删 KK_PERSIST_STALE_DAYS 天没动过的增量目录，还超过 KK_PERSIST_MAX_GB 就整个
+# 清掉，下一次冷编译。
+stale_days="${KK_PERSIST_STALE_DAYS:-3}"
+max_gb="${KK_PERSIST_MAX_GB:-150}"
+find "$dest" -mindepth 3 -maxdepth 4 -type d -path '*/incremental/*' -prune \
+  -mtime +"$stale_days" -print0 | xargs -0 -r rm -rf
+size_gb="$(du -s --block-size=1G "$dest" | cut -f1)"
+if [ "$size_gb" -gt "$max_gb" ]; then
+  printf '%s 有 %sG，超过 %sG，清空后冷编译\n' "$dest" "$size_gb" "$max_gb"
+  find "$dest" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+  size_gb=0
+fi
+
 rm -rf "$crate/target"
 ln -s "$dest" "$crate/target"
-printf '%s/target -> %s（已有 %s）\n' "$crate" "$dest" "$(du -sh "$dest" | cut -f1)"
+printf '%s/target -> %s（已有 %sG）\n' "$crate" "$dest" "$size_gb"

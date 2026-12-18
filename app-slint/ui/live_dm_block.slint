@@ -1,3 +1,5 @@
+import { FadeIn } from "pop_in.slint";
+import { DiscoveryBar, DiscoveryStyle, DiscoveryTab } from "discovery_style.slint";
 // 直播弹幕屏蔽页（#571，EPIC #355 模块 9）。照基线 `LiveDmBlockPage`：两个标签
 // 「关键词」「用户」，各是一串可点的条目（基线 `SearchText` 的 Wrap，间距 12），点一条
 // 弹「确定删除该规则？」；右下角「添加」弹输入框。
@@ -6,8 +8,7 @@
 // 摆放、把点击交回去。
 import { Design } from "design.slint";
 import { Theme } from "theme.slint";
-import { ConfirmLayer, Tab, TextButton } from "history_page.slint";
-import { TopBar } from "follow_page.slint";
+import { ConfirmLayer, TextButton } from "history_page.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export global LiveDmBlock {
@@ -33,14 +34,22 @@ export global LiveDmBlock {
 component RuleChip inherits Rectangle {
     in property <string> text;
     callback clicked();
-    height: label.preferred-height + 10px;
-    width: label.preferred-width + 22px;
-    border-radius: 6px;
-    background: touch.has-hover ? Theme.surface-container-highest : Theme.surface-container-low;
+    height: DiscoveryStyle.hit;
+    width: min(max(DiscoveryStyle.hit, label.preferred-width + DiscoveryStyle.gap * 3), max(DiscoveryStyle.hit, Design.viewport-width - 2 * DiscoveryStyle.inset));
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: DiscoveryStyle.edge;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : Design.glass-surface;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
     label := Text {
         text: root.text;
         font-size: 14px;
-        color: Theme.on-surface-variant;
+        color: Design.text-primary;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     touch := TouchArea {
@@ -63,9 +72,9 @@ component RuleList inherits Rectangle {
         // 底下给右下角的按钮让位（基线 bottom: padding.bottom + 100）。
         content-height: flow.preferred-height + 12px + 100px;
         flow := FlexboxLayout {
-            x: 12px;
-            y: 12px;
-            width: root.width - 24px;
+            x: DiscoveryStyle.inset;
+            y: DiscoveryStyle.gap;
+            width: max(1px, root.width - 2 * DiscoveryStyle.inset);
             height: self.preferred-height;
             max-width: 100000px;
             spacing: 12px;
@@ -81,8 +90,8 @@ component RuleList inherits Rectangle {
 }
 
 // 「关键词屏蔽」/「用户屏蔽」输入框（基线 `_addShieldKeyword`）。
-component PromptBox inherits Rectangle {
-    background: #00000052;
+component PromptBox inherits FadeIn {
+    background: Design.modal-scrim;
     init => {
         input.focus();
     }
@@ -93,16 +102,16 @@ component PromptBox inherits Rectangle {
     }
 
     Rectangle {
-        width: min(root.width - 48px, 340px);
+        width: min(max(1px, root.width - 2 * DiscoveryStyle.inset), 380px);
         height: box.preferred-height;
-        border-radius: 24px;
+        border-radius: Design.glass-radius;
         // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
         background: Design.glass-dialog;
         border-width: 1px;
         border-color: Design.glass-edge;
         drop-shadow-blur: 32px;
         drop-shadow-offset-y: 12px;
-        drop-shadow-color: #20132240;
+        drop-shadow-color: Design.glass-shadow;
         TouchArea { }
         box := VerticalLayout {
             padding: 24px;
@@ -116,7 +125,8 @@ component PromptBox inherits Rectangle {
 
             Rectangle {
                 height: 52px;
-                border-radius: 4px;
+                border-radius: Design.control-radius;
+                background: Design.glass-surface;
                 border-width: input.has-focus ? 2px : 1px;
                 border-color: input.has-focus ? Theme.primary : Theme.outline;
                 Text {
@@ -163,10 +173,11 @@ component PromptBox inherits Rectangle {
 
 export component LiveDmBlockPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
+    property <length> segment-w: min(384px, max(1px, root.width - 2 * DiscoveryStyle.inset));
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: "弹幕屏蔽";
             back => {
                 root.back();
@@ -175,10 +186,10 @@ export component LiveDmBlockPage inherits Rectangle {
 
         Rectangle {
             height: 47px;
-            for t[i] in ["关键词", "用户"]: Tab {
-                x: i * parent.width / 2;
+            for t[i] in ["关键词", "用户"]: DiscoveryTab {
+                x: (parent.width - root.segment-w) / 2 + i * root.segment-w / 2;
                 y: 0;
-                width: parent.width / 2;
+                width: root.segment-w / 2;
                 text: t;
                 selected: i == LiveDmBlock.current-tab;
                 clicked => {
@@ -209,8 +220,8 @@ export component LiveDmBlockPage inherits Rectangle {
 
     // 右下角「添加」（基线 FloatingActionButton）。
     Rectangle {
-        x: parent.width - self.width - 16px;
-        y: parent.height - self.height - 16px;
+        x: parent.width - self.width - DiscoveryStyle.inset;
+        y: parent.height - self.height - DiscoveryStyle.inset;
         width: 56px;
         height: 56px;
         border-radius: 16px;

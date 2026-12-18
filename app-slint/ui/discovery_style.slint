@@ -1,0 +1,118 @@
+// #991 发现频道二级页：保留宿主的加载、滚动和动作，只统一显示用令牌。
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+
+export global DiscoveryStyle {
+    out property <length> gap: Design.content-gap / 2;
+    out property <length> inset: Design.fluid(0.035, 12px, 28px);
+    out property <length> hit: 44px;
+    out property <color> canvas: Theme.surface.mix(Design.canvas, 0.88);
+    out property <color> selected: Design.soft-accent.mix(Theme.primary, 0.88);
+    out property <color> edge: Design.border-subtle;
+}
+
+export component DiscoveryIcon inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+    width: DiscoveryStyle.hit;
+    height: DiscoveryStyle.hit;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: keys.has-focus ? Theme.primary : DiscoveryStyle.edge;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : Design.glass-surface;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        source: root.icon;
+        width: DiscoveryStyle.hit / 2;
+        height: self.width;
+        colorize: Design.text-primary;
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component DiscoveryBar inherits HorizontalLayout {
+    in property <string> title;
+    callback back();
+    height: DiscoveryStyle.hit + DiscoveryStyle.gap * 2;
+    spacing: DiscoveryStyle.gap;
+    padding-left: DiscoveryStyle.inset;
+    padding-right: DiscoveryStyle.inset;
+    DiscoveryIcon {
+        label: "返回";
+        icon: @image-url("icons/back.svg");
+        clicked => { root.back(); }
+    }
+    Text {
+        text: root.title;
+        font-size: Design.compact(Design.viewport-width) ? Type.group.size : Type.page-title(false).size;
+        font-weight: 700;
+        color: Design.text-primary;
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    @children
+}
+
+export component DiscoveryTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    in property <bool> underline;
+    callback clicked();
+    min-width: label.preferred-width + DiscoveryStyle.gap * 3;
+    preferred-width: self.min-width;
+    height: DiscoveryStyle.hit;
+    border-radius: self.height / 2;
+    border-width: keys.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    background: root.selected && !root.underline ? DiscoveryStyle.selected : touch.has-hover ? Design.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Motion.press; }
+    if root.underline && root.selected: Rectangle {
+        width: 16px;
+        height: 2px;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 2px;
+        border-radius: self.height / 2;
+        background: Theme.primary;
+    }
+    label := Text {
+        text: root.text;
+        font-size: Type.tab.size;
+        font-weight: root.selected ? 700 : 500;
+        color: root.selected ? Theme.primary : Design.text-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

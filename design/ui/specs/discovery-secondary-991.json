@@ -1,0 +1,274 @@
+{
+  "schema": "kilikili.design-review.v1",
+  "issue": 991,
+  "issue_url": "https://github.com/kakakakacat/KiliKili/issues/991",
+  "title": "发现频道二级页",
+  "source_commit": "01207f38c79a32069762296cfd6b6379682e0a24",
+  "summary": "直播分区标签已由 #1011 落地，本轮不重审。只审分区详情房间列表、直播搜索与关注、直播弹幕屏蔽、番剧影视索引和点评、热门与部落。名称和图标使用 B 站下发值，缺图不造图。",
+  "sizing": {
+    "provenance": "Derived/mockup values, not production pixels; app content area, safe insets platform-owned",
+    "narrow_samples": [
+      360,
+      402,
+      440
+    ],
+    "desktop_samples": [
+      1280,
+      1512,
+      1536
+    ],
+    "compact_breakpoint": "reuse Design.compact and current wide layout rules",
+    "touch_target_logical_min": 44,
+    "cover": "16:10 for video; square music, existing source aspect for native media"
+  },
+  "colors": {
+    "provenance": "Inherited from KiliKili semantic skin tokens. Browser computed style is available from selected layer; illustrative values do not override skins.",
+    "files": [
+      "app-slint/ui/design.slint",
+      "app-slint/ui/theme.slint"
+    ],
+    "header": "same canvas as content",
+    "glass": "translucent fill + thin rim, opaque fallback, no scrolling/video-wide live blur",
+    "accent": "KiliKili accent; text+2px short underline for inline tabs, not circular backing"
+  },
+  "references": [
+    "https://github.com/kakakakacat/KiliKili/pull/1011",
+    "https://github.com/kakakakacat/KiliKili/pull/808"
+  ],
+  "skill": ".agents/skills/kilikili-ui-design/SKILL.md",
+  "status": "owner-approved; implemented; real device acceptance pending",
+  "scope": {
+    "source_files": [
+      "app-slint/ui/live_area_detail.slint",
+      "app-slint/ui/live_search.slint",
+      "app-slint/ui/live_follow.slint",
+      "app-slint/ui/live_dm_block.slint",
+      "app-slint/ui/pgc_index.slint",
+      "app-slint/ui/pgc_review.slint",
+      "app-slint/ui/popular_page.slint",
+      "app-slint/ui/match_bubble.slint",
+      "app-slint/ui/discovery_style.slint"
+    ],
+    "out_of_scope": [
+      "#1011 直播分区标签的正式名称、排序和原图",
+      "#808 首页及直播间",
+      "#831 全站搜索"
+    ]
+  },
+  "states": [
+    {
+      "id": "live-area-detail",
+      "title": "直播分区详情",
+      "kind": "list",
+      "description": "同屏看见分区、排序与封面来源。空时不造推荐。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 排序只替换当前列表，不重新挂全页。",
+      "verify": "只改直播子页，不调整 #808 已做好的首页直播频道/直播间，不复用全站搜索。 区分顶栏分组 vs 排序标签；切换封面和首帧不丢当前分区。"
+    },
+    {
+      "id": "live-search-idle",
+      "title": "直播搜索 · 输入",
+      "kind": "list",
+      "description": "空白与真正的空结果分开，说明房间号的直接进入规则。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。",
+      "verify": "纯数字进入原房间路由；非数字才发两类请求，输入被清空时收起旧结果。"
+    },
+    {
+      "id": "live-search-rooms",
+      "title": "直播搜索 · 正在直播",
+      "kind": "list",
+      "description": "结果是直播间网格；这不是全站搜索页。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "切标签、返回直播间、滚动到底；标题的计数仅上游有值时显示。"
+    },
+    {
+      "id": "live-search-empty",
+      "title": "直播搜索 · 无结果",
+      "kind": "list",
+      "description": "本次查询的直播间结果为空，主播结果仍保持各自状态。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "切标签、返回直播间、滚动到底；标题的计数仅上游有值时显示。"
+    },
+    {
+      "id": "live-search-error",
+      "title": "直播搜索 · 加载失败",
+      "kind": "list",
+      "description": "失败不清空关键词，也不影响主播标签；保留该类结果的原重试。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "切标签、返回直播间、滚动到底；标题的计数仅上游有值时显示。"
+    },
+    {
+      "id": "live-search-hosts",
+      "title": "直播搜索 · 主播",
+      "kind": "list",
+      "description": "主播用人物行，不把主播结果误画成正在直播的房间卡。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "流量失败可重试、未播状态准确；切回房间保留原分页、入房间返回不清关键词。"
+    },
+    {
+      "id": "live-follow",
+      "title": "关注直播",
+      "kind": "list",
+      "description": "标题在账号接口给 live_count 时显示「N人正在直播」，否则「关注直播」。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。",
+      "verify": "现有登录边界和标题人数由上游结果决定；不渲染离线跟随对象为直播，保持原刷新与分页。"
+    },
+    {
+      "id": "live-filter",
+      "title": "直播弹幕屏蔽",
+      "kind": "settings",
+      "description": "关键词和用户仍是独立规则列表，这里展示删除确认，保留现有触发与取消。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 当前状态触发浅遮罩与卡片 0.96→1、透明度 0→1（Motion.dialog-enter 220ms）；Motion.dialog-exit 150ms，反向从当前帧接续。减弱动效为 0ms；焦点按现有返回层级归还。",
+      "verify": "新增关键词/数字 UID、删除取消及确认、退回直播后旧规则交回原流程。"
+    },
+    {
+      "id": "live-filter-ready",
+      "title": "直播弹幕屏蔽 · 规则",
+      "kind": "settings",
+      "description": "以关键词与用户原入口查看规则；点规则进入删除确认，添加走同一既有入口。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 当前状态触发浅遮罩与卡片 0.96→1、透明度 0→1（Motion.dialog-enter 220ms）；Motion.dialog-exit 150ms，反向从当前帧接续。减弱动效为 0ms；焦点按现有返回层级归还。",
+      "verify": "新增关键词/数字 UID、删除取消及确认、退回直播后旧规则交回原流程。"
+    },
+    {
+      "id": "live-filter-prompt",
+      "title": "直播弹幕屏蔽 · 添加 UID",
+      "kind": "settings",
+      "description": "用户规则使用数字 UID，保留现有确认、取消和校验。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 当前状态触发浅遮罩与卡片 0.96→1、透明度 0→1（Motion.dialog-enter 220ms）；Motion.dialog-exit 150ms，反向从当前帧接续。减弱动效为 0ms；焦点按现有返回层级归还。",
+      "verify": "关键词与用户分开，不改输入校验；取消时不写入规则。"
+    },
+    {
+      "id": "anime-index",
+      "title": "番剧索引",
+      "kind": "list",
+      "description": "番剧是不带影视标签的一份索引；现有条件和结果保持。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。 条件展开沿原触发，无新提交按钮。",
+      "verify": "条件失败与结果失败分开重试；接着分页；点详情回来保留选择与滚动。"
+    },
+    {
+      "id": "anime-index-expanded",
+      "title": "番剧索引 · 展开筛选",
+      "kind": "list",
+      "description": "只展示服务端原已有各组；展开控制不重建结果区。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。 条件展开沿原触发，无新提交按钮。",
+      "verify": "仅在上游允许折叠时出现展开／收起；选择条件依然按组和项目回传，不改排序和分页。"
+    },
+    {
+      "id": "cinema-index",
+      "title": "影视索引",
+      "kind": "list",
+      "description": "影视才有五种内容标签；合成标题/海报不意味着上游来源。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "串行切三种标签再返回；筛选/排序后仍验证每个标签的页码与网格状态。"
+    },
+    {
+      "id": "cinema-index-error",
+      "title": "影视索引 · 条件加载失败",
+      "kind": "list",
+      "description": "整页条件错误与结果列表错误分开显示。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "仍在同一影视类型，重试条件接口；条件没取到时不展示捏造的条件或结果。"
+    },
+    {
+      "id": "pgc-review-short",
+      "title": "番剧点评 · 短评",
+      "kind": "list",
+      "description": "保留短评的评分、正文与原有点赞/点踩和长按菜单。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 菜单 Motion.pop-enter 160ms / pop-exit 110ms；删除框 当前状态触发浅遮罩与卡片 0.96→1、透明度 0→1（Motion.dialog-enter 220ms）；Motion.dialog-exit 150ms，反向从当前帧接续。减弱动效为 0ms；焦点按现有返回层级归还。",
+      "verify": "短评赞踩与长按菜单仅在原能力可用时显示；删除保留“同时删除评分？”提醒。写点评仍先选择类型。"
+    },
+    {
+      "id": "pgc-review-long",
+      "title": "番剧点评 · 长评",
+      "kind": "list",
+      "description": "整条进入专栏；长评的赞只读，无短评长按菜单。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "长评没有点踩或短评操作；进入专栏和系统浏览器须保持原路由，返回保留位置。"
+    },
+    {
+      "id": "pgc-review-write",
+      "title": "番剧点评 · 写点评入口",
+      "kind": "list",
+      "description": "沿用短评和长评两个选择：短评开现有编辑面板，长评仍交给系统浏览器。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。",
+      "verify": "两个入口都保留原登录前置检查；取消不改变滚动。"
+    },
+    {
+      "id": "pgc-review-compose",
+      "title": "写短评",
+      "kind": "detail",
+      "description": "评分、编辑字段、字数与可选分享到动态分层，不改原计算和限制。",
+      "motion": "底部面板沿用现有 Motion.enter/exit（280/180ms），遮罩跟随；拖动评分 1:1。减弱动效直切，快速返回不提交。",
+      "verify": "原档位/分值折算、限制、编辑已有短评与新建有无分享到动态分别验。"
+    },
+    {
+      "id": "weekly",
+      "title": "每周必看",
+      "kind": "list",
+      "description": "期号和提醒单独一行；榜单仅展示该期实际接口结果，不加入新的筛选。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。 期号菜单 160/110ms，不让菜单切走结果焦点。",
+      "verify": "快速切两期只展示最后所选，提醒不截断关键字，错误重试保留期号。"
+    },
+    {
+      "id": "weekly-error",
+      "title": "每周必看 · 加载失败",
+      "kind": "list",
+      "description": "仅当期期号下的内容失败，保留期号、刷新与重试。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。 期号菜单 160/110ms，不让菜单切走结果焦点。",
+      "verify": "快速切两期只展示最后所选，提醒不截断关键字，错误重试保留期号。"
+    },
+    {
+      "id": "weekly-picker",
+      "title": "每周必看 · 选期",
+      "kind": "detail",
+      "description": "当前期选中明确，期号顺序仍由接口决定。",
+      "motion": "保留从既有期号入口打开；用 Motion.pop-enter 160ms / pop-exit 110ms 淡入和缩放，减弱动效直切。返回恢复原焦点。",
+      "verify": "选已有期号和取消各一次；返回保留实际可用期数。"
+    },
+    {
+      "id": "precious",
+      "title": "入站必刷",
+      "kind": "list",
+      "description": "与每周必看不同，不展示期号，保持独立固定入口。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。",
+      "verify": "没有期号选择或直播状态；下拉及原失败重试、打开视频后返回。"
+    },
+    {
+      "id": "match",
+      "title": "比赛详情",
+      "kind": "detail",
+      "description": "只有数据与双方队伍齐全才画赛事卡；评论独立加载。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。",
+      "verify": "未开赛/直播/回放按现有行为显示按钮；数据欠缺不得虚构比分；评论失败不伪造赛事失败。"
+    },
+    {
+      "id": "match-incomplete",
+      "title": "比赛详情 · 对阵资料未齐",
+      "kind": "detail",
+      "description": "不绘制比分与队徽；评论仍使用自己的状态。",
+      "motion": "沿用现有二级页进退：Motion.enter 280ms / Motion.exit 180ms；快速返回承接当前进度；减弱动效为 0ms。",
+      "verify": "未开赛/直播/回放按现有行为显示按钮；数据欠缺不得虚构比分；评论失败不伪造赛事失败。"
+    },
+    {
+      "id": "bubble",
+      "title": "部落小站",
+      "kind": "list",
+      "description": "只有「全部」分类显示排序；题名和时间保持原列表，点击仍进动态。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 排序弹层 160/110ms，外点和返回遵守原层级。",
+      "verify": "非全部不出现排序；切换时分类 ID 与原接口一致，阅读后返回仍保留位置。"
+    },
+    {
+      "id": "bubble-category",
+      "title": "部落小站 · 子类别",
+      "kind": "list",
+      "description": "非全部时不展示排序，仍读取对应分类和该分类的分页。",
+      "motion": "标签位置与滑动 1:1；让可横滚内容先拿到手势，按主轴判定；松手按速度和位移落位 Motion.settle 120–300ms。减弱动效直接定位。 排序弹层 160/110ms，外点和返回遵守原层级。",
+      "verify": "非全部不出现排序；切换时分类 ID 与原接口一致，阅读后返回仍保留位置。"
+    }
+  ],
+  "motion_implementation": {
+    "page": "reuse existing application navigation transition, global Motion tokens",
+    "dialogs": "reuse FadeIn and PopIn where applicable; dismissal and scroll/gesture ownership unchanged",
+    "reduced_motion": "Design.reduce-motion",
+    "layout": "No realtime blur or extra motion runtime"
+  }
+}

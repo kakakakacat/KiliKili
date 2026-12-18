@@ -170,11 +170,14 @@ component EpisodeList inherits Flickable {
 
 // 右侧的选集列表（基线全屏时从右边滑出的选集面板），点外面关。
 export component EpisodePanel inherits Rectangle {
-    in property <bool> open;
+    // 按需创建时等同已打开；常驻播放器显式传入 open 以保留退场动画。
+    in property <bool> open: true;
     in property <length> edge-top;
     in property <length> edge-left;
     in property <length> edge-right;
     in property <length> edge-bottom;
+    // 标题行保持原有 48px，避免改写选集列表的可见区和当前集定位。
+    property <length> header-height: PlayerOverlayStyle.hit + 4px;
     property <float> reveal: root.open ? 1 : 0;
     animate reveal {
         duration: root.open ? Motion.enter : Motion.exit;
@@ -188,7 +191,8 @@ export component EpisodePanel inherits Rectangle {
         panel := Rectangle {
             x: root.width - self.width * root.reveal;
             property <length> inner-width: max(0px, root.width - root.edge-left - root.edge-right);
-            width: min(self.inner-width * 0.82, clamp(self.inner-width * 0.42, 244px, 360px)) + root.edge-right;
+            // 窄播放器优先保住封面与集名的旧内容宽，极窄时仍给画面留出点按关闭区。
+            width: min(self.inner-width * 0.82, clamp(self.inner-width * 0.42, 320px, 360px)) + root.edge-right;
             height: root.height;
             background: PlayerOverlayStyle.menu-fill;
             border-width: 1px;
@@ -199,7 +203,7 @@ export component EpisodePanel inherits Rectangle {
                 x: PlayerOverlayStyle.inset;
                 y: root.edge-top;
                 width: max(0px, parent.width - root.edge-right - 2 * PlayerOverlayStyle.inset);
-                height: PlayerOverlayStyle.hit;
+                height: root.header-height;
                 text: Episodes.panel-title;
                 color: PlayerOverlayStyle.menu-text;
                 font-size: 15px;
@@ -209,7 +213,7 @@ export component EpisodePanel inherits Rectangle {
             }
             EpisodeList {
                 x: 0px;
-                y: root.edge-top + PlayerOverlayStyle.hit;
+                y: root.edge-top + root.header-height;
                 width: max(0px, parent.width - root.edge-right);
                 height: max(0px, parent.height - self.y - root.edge-bottom);
             }

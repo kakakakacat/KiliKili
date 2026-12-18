@@ -578,7 +578,8 @@ export component DanmakuSendLayer inherits Rectangle {
     in property <length> safe-left;
     in property <length> safe-right;
     in property <length> safe-bottom;
-    in property <bool> requested: DanmakuSend.open;
+    // 外层按需创建时等同已打开；常驻详情页显式传入 requested 以保留退场动画。
+    in property <bool> requested: true;
     property <length> usable-width: max(0px, root.width - root.safe-left - root.safe-right);
     property <float> reveal: root.requested ? 1 : 0;
     animate reveal {

@@ -10,6 +10,7 @@
 <br/>
 <img src="assets/screenshots/kilikili-ios-home.png" width="24%" alt="iOS home" />
 <img src="assets/screenshots/kilikili-ios-video.png" width="24%" alt="iOS player" />
+<p><sub>Screenshots from an earlier version show the home and player screens on macOS and iOS.</sub></p>
 
 </div>
 
@@ -17,13 +18,15 @@
 
 ## Platforms
 
-| Platform | Minimum OS |
-| --- | --- |
-| Android | 7.0 (API 24) |
-| iOS / iPadOS | 16.0 |
-| macOS | 11 Big Sur |
-| Windows | 10 (64-bit) |
-| Linux | glibc 2.39+ (experimental, never run on real hardware) |
+| Platform | Minimum OS | Architecture |
+| --- | --- | --- |
+| Android | 7.0 (API 24) | arm64-v8a |
+| iOS / iPadOS | 16.0 | arm64 |
+| macOS | 11 Big Sur | Apple silicon / Intel |
+| Windows | 10 (64-bit) | x64 |
+| Linux | glibc 2.39+ (experimental, not tested on real hardware) | x86_64 |
+
+Only 64-bit builds are provided. There are no packages for 32-bit systems or 32-bit Android devices (armeabi-v7a).
 
 Every build except Android is unsigned, so you have to get past the OS warning first;
 see [Installing](#installing) below.
@@ -32,9 +35,9 @@ see [Installing](#installing) below.
 
 | | |
 | --- | --- |
-| **Goodbye, Flutter** | Rebuilt on Slint + Rust, a modern cross-platform stack; faster and lighter on memory with every release |
-| **Refreshed UI** | Home and video playback pages are redesigned; other pages are being brought over step by step |
-| **GPU interpolation** | Frame interpolation follows the display refresh rate and falls back to the source frame rate under load ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
+| **Rust core + Slint UI** | All five platforms share the same Rust application core and use Slint for the interface |
+| **Refreshed UI** | Redesigned home, player, search, favorites, and activity subpages |
+| **GPU interpolation** | 24/30 fps videos can follow the display refresh rate and fall back to the source frame rate under load ([measured](docs/m0/spikes/2026-11-24-interp-218.md)) |
 | **Liquid Glass droplet** | Bottom-bar indicator stretches and springs back |
 | **Flexible speed** | Custom playback speed presets |
 | **Rebuilt "Mine" page** | Account card + a single tool capsule |
@@ -44,10 +47,23 @@ see [Installing](#installing) below.
 
 - Refreshed search, favorites, and activity subpages, plus a new particle transition for the home carousel.
 - Dedicated playback pages for series, films, and courses, plus resume and watch-progress sync for regular online videos.
-- Official live captions on streams that carry them. On touch devices, swipe vertically on the left for brightness or on the right for volume.
+- Official live captions on streams that carry them. On phones, swipe vertically on the left for brightness or on the right for volume.
 
 See the [0.3.0 release notes](docs/release/RELEASE-NOTES-0.3.0.md) for new features, bug fixes, and installation details.
 [0.3.1](docs/release/RELEASE-NOTES-0.3.1.md) fixes the 0.3.0 build lockfiles without adding app features.
+The v0.3.1 tag points to `2f3eaed`; the two macOS DMGs added later to [that release](https://github.com/kakakakacat/KiliKili/releases/tag/v0.3.1) were built from `319e0e6`, not from the tag.
+
+## UI changes on `main` (unreleased)
+
+These redesigns have merged into `main` and are not included in the v0.3.1 packages:
+
+- [Offline cache and downloads](https://github.com/kakakakacat/KiliKili/issues/987) and [player overlays](https://github.com/kakakakacat/KiliKili/issues/988).
+- [Creator profiles and following](https://github.com/kakakakacat/KiliKili/issues/989), [accounts and security](https://github.com/kakakakacat/KiliKili/issues/990), and [Discover subpages](https://github.com/kakakakacat/KiliKili/issues/991).
+- [Audio and music](https://github.com/kakakakacat/KiliKili/issues/992), plus [shared overlays and common UI states](https://github.com/kakakakacat/KiliKili/issues/993).
+
+Build commit [`ea7e19e5816e`](https://github.com/kakakakacat/KiliKili/commit/ea7e19e5816e7f47beec5f3d41706ae028d6f87a) to try these changes.
+[Regression CI](https://github.com/kakakakacat/KiliKili/actions/runs/50294676652) passed for that commit; it neither produces packages nor replaces testing on real devices.
+To make a test package, pick the target platforms as described in [Manual builds](docs/ci/OPERATIONS.md#手动构建) and leave `tag` blank so no Release is created.
 
 ## Coming next
 
@@ -55,7 +71,7 @@ See the [0.3.0 release notes](docs/release/RELEASE-NOTES-0.3.0.md) for new featu
 | --- | --- |
 | Search inside a video | [#213](https://github.com/kakakakacat/KiliKili/issues/213) |
 | Smarter danmaku | [#214](https://github.com/kakakakacat/KiliKili/issues/214) |
-| Liquid Glass everywhere | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
+| Expanded Liquid Glass components | [#224](https://github.com/kakakakacat/KiliKili/issues/224) |
 | Fancy skins | [#316](https://github.com/kakakakacat/KiliKili/issues/316) |
 
 ## Download

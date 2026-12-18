@@ -19,6 +19,8 @@ export struct SponsorItem {
     mode: string,
     // 终点为 0 的片段（整片类）不给跳转按钮（基线同）。
     can-jump: bool,
+    // 官方片头片尾没有第三方 UUID，不提供投票入口。
+    can-vote: bool,
     // 「仅显示」的片段按钮是「跳至此片段」，其余是「跳过此片段」。
     show-only: bool,
 }
@@ -297,7 +299,7 @@ export component SponsorList inherits Rectangle {
                     }
 
                     // 投票 / 更改类别（#388）。
-                    Rectangle {
+                    if item.can-vote: Rectangle {
                         y: (parent.height - self.height) / 2;
                         width: 36px;
                         height: 36px;

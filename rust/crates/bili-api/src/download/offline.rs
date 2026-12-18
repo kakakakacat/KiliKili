@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use bili_domain::download::{self as rules, EntryFacts};
 use bili_domain::playurl::Volume;
-use bili_domain::sponsor_block::SkipSegment;
+use bili_domain::sponsor_block::{SegmentSource, SkipSegment};
 use bili_domain::subtitle::SubtitleCue;
 use bili_store::download::EntryInfo;
 use serde_json::Value;
@@ -87,18 +87,39 @@ pub fn skip_segments(info: &EntryInfo) -> Vec<SkipSegment> {
     let Some(list) = info.segments.as_ref().and_then(Value::as_array) else {
         return Vec::new();
     };
+    let pgc_episode =
+        info.page_data.is_none() && info.ep.as_ref().is_some_and(|ep| ep.from != "pugv");
     list.iter()
-        .map(skip_segment)
+        .map(|v| skip_segment(v, pgc_episode))
         .collect::<Option<Vec<_>>>()
         .unwrap_or_default()
 }
 
-fn skip_segment(v: &Value) -> Option<SkipSegment> {
+fn skip_segment(v: &Value, pgc_episode: bool) -> Option<SkipSegment> {
     let seg = v.get("segment")?.as_array()?;
     let opt_str = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let uuid = v.get("UUID")?.as_str()?;
+    let category = v.get("category")?.as_str()?;
+    // 旧版官方条目不存 UUID、动作、票数或 cid；未知片段映射成 sponsor，
+    // 识别来源后仍不跳该段。普通稿件和课程的同名分类不走番剧设置。
+    let legacy_pgc = uuid.is_empty()
+        && matches!(category, "intro" | "outro" | "sponsor")
+        && ["actionType", "votes", "cid"]
+            .into_iter()
+            .all(|key| v.get(key).is_none_or(Value::is_null));
+    let source = if pgc_episode
+        && v.get(super::PGC_CLIP_KEY)
+            .and_then(Value::as_bool)
+            .unwrap_or(legacy_pgc)
+    {
+        SegmentSource::PgcClip
+    } else {
+        SegmentSource::SponsorBlock
+    };
     Some(SkipSegment {
-        uuid: v.get("UUID")?.as_str()?.to_owned(),
-        category: v.get("category")?.as_str()?.to_owned(),
+        source,
+        uuid: uuid.to_owned(),
+        category: category.to_owned(),
         action_type: opt_str("actionType"),
         start_ms: seg.first()?.as_i64()?,
         end_ms: seg.get(1)?.as_i64()?,
@@ -281,6 +302,7 @@ mod tests {
         assert_eq!(segs[0].video_duration_ms, Some(60_000.0));
         assert_eq!(segs[0].cid.as_deref(), Some("11"));
         assert_eq!(segs[1].action_type.as_deref(), Some("skip"));
+        assert_eq!(segs[1].source, SegmentSource::SponsorBlock);
 
         // 有一条坏的：整份当没有（基线 `fromCache` 吞异常返回 null）。
         let mut v = base();

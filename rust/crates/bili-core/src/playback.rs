@@ -7,7 +7,7 @@
 //! 所以放在应用层，宿主只负责调用。
 
 use bili_domain::playurl::{ClipInfo, ClipKind, MediaStream, Volume};
-use bili_domain::sponsor_block::SkipSegment;
+use bili_domain::sponsor_block::{SegmentSource, SkipSegment};
 
 /// 低于最高档、但 DASH 里没给出的最高一档清晰度；没有可补的则返回 `None`。
 ///
@@ -215,6 +215,7 @@ pub fn pgc_clip_segments(clips: &[ClipInfo], time_length_ms: Option<i64>) -> Vec
         .filter_map(|clip| {
             let (start, end) = (clip.start?, clip.end?);
             Some(SkipSegment {
+                source: SegmentSource::PgcClip,
                 uuid: String::new(),
                 category: match clip.kind {
                     ClipKind::Opening => "intro".to_owned(),

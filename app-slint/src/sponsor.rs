@@ -19,6 +19,7 @@
 //! 服务器发任何请求。开关在「其它设置」（#624），其余设置项在空降助手设置页
 //! （`settings::sponsor_set`，#625）：
 //!
+//! - 番剧官方片段来自播放响应，与空降助手的开关独立（#278）。
 //! - 开关、各分类的跳过方式与最短时长（`Settings::sponsor_skip_rules`）、颜色
 //!   （`Settings::sponsor_colors`）：每次开视频时读（基线 `BlockConfigMixin` 随
 //!   播放控制器建一次）；
@@ -52,8 +53,6 @@ use crate::{
     SponsorPrompt,
 };
 
-/// 空降助手开关（基线 `Pref.enableSponsorBlock`）。
-const KEY_ENABLED: &str = bili_domain::settings::keys::ENABLE_SPONSOR_BLOCK;
 /// 本地 SponsorBlock 用户 ID（基线 `Pref.blockUserID`），第一次用到时生成。
 const KEY_USER_ID: &str = bili_domain::settings::keys::BLOCK_USER_ID;
 /// 「跳过计数上报」开关（基线 `Pref.blockTrack`）。
@@ -196,9 +195,7 @@ struct State {
     app: slint::Weak<AppWindow>,
     rt: tokio::runtime::Handle,
     store: Rc<Store>,
-    enabled: bool,
-    /// 跳过规则（各分类的跳过方式、最短时长），开视频时按设置读。只做 UGC，
-    /// `uniform_mode` 不设。
+    /// 两种来源的跳过规则，开视频时按设置读。
     rules: SkipRules,
     /// 开一次视频加一；在途的片段响应据此认出自己是不是过期的。
     generation: u64,
@@ -222,9 +219,6 @@ struct State {
     prompt_timer: slint::Timer,
     /// 搬运视频同步（#531）：查绑定中或确认框开着时的那条链接。
     port: Option<PendingPort>,
-    /// 离线播放（#652）：条目里缓存的片段，不去服务器取（基线
-    /// `_initLocalSkipIfNeeded`）。
-    local: Option<Vec<SkipSegment>>,
 }
 
 /// 一次「搬运视频同步」：点的链接、要绑定的稿件与 YouTube 视频。
@@ -253,16 +247,14 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
     let settings = store.settings();
-    let enabled = settings.bool(KEY_ENABLED);
     let rules = settings.sponsor_skip_rules();
     COLORS.set(settings.sponsor_colors());
-    app.global::<Sponsor>().set_enabled(enabled);
+    app.global::<Sponsor>().set_enabled(rules.sponsor_enabled);
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
             app: app.as_weak(),
             rt,
             store,
-            enabled,
             rules,
             generation: 0,
             target: None,
@@ -278,7 +270,6 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, store: Rc<Store>) {
             next_prompt: 0,
             prompt_timer: slint::Timer::default(),
             port: None,
-            local: None,
         });
     });
 
@@ -431,26 +422,34 @@ pub(crate) fn random_user_id() -> String {
 
 /// 播放器拿到了这条视频的流（取流成功）。切 P、换视频都走这里。
 pub fn open(bvid: &str, cid: i64, duration_ms: Option<i64>) {
+    open_with_official(bvid, cid, duration_ms, &[]);
+}
+
+/// 正片接口已给出官方片段时，先装上，不必等第三方片段请求。
+pub fn open_with_official(
+    bvid: &str,
+    cid: i64,
+    duration_ms: Option<i64>,
+    official_clips: &[SkipSegment],
+) {
     with_state(|s| {
         reset(s);
-        s.local = None;
         s.target = Some((bvid.to_owned(), cid, duration_ms));
-        if s.enabled {
+        let generation = s.generation;
+        apply(s, generation, official_clips);
+        if s.rules.sponsor_enabled {
             fetch(s);
         }
     });
 }
 
-/// 离线播放开了一条（#652，基线 `_initLocalSkipIfNeeded`）：片段用条目里
-/// 缓存的，开关打开时直接装上。
-pub fn open_local(bvid: &str, cid: i64, duration_ms: Option<i64>, segments: Vec<SkipSegment>) {
+/// 离线条目只读缓存（#652），不发第三方请求；两种来源仍各看自己的设置。
+pub fn open_local(bvid: &str, cid: i64, duration_ms: Option<i64>, segments: &[SkipSegment]) {
     with_state(|s| {
         reset(s);
         s.target = Some((bvid.to_owned(), cid, duration_ms));
-        s.local = Some(segments);
-        if s.enabled {
-            fetch(s);
-        }
+        let generation = s.generation;
+        apply(s, generation, segments);
     });
 }
 
@@ -459,7 +458,6 @@ pub fn close() {
     with_state(|s| {
         reset(s);
         s.target = None;
-        s.local = None;
     });
 }
 
@@ -487,14 +485,13 @@ fn reset(s: &mut State) {
 /// 随播放控制器建一次）。
 fn load_config(s: &mut State) {
     let settings = s.store.settings();
-    s.enabled = settings.bool(KEY_ENABLED);
     s.rules = settings.sponsor_skip_rules();
     let colors = settings.sponsor_colors();
     let recolor = colors != COLORS.get();
     COLORS.set(colors);
     if let Some(app) = s.app.upgrade() {
         let g = app.global::<Sponsor>();
-        g.set_enabled(s.enabled);
+        g.set_enabled(s.rules.sponsor_enabled);
         if recolor {
             publish_categories(&g);
         }
@@ -502,11 +499,6 @@ fn load_config(s: &mut State) {
 }
 
 fn fetch(s: &mut State) {
-    if let Some(local) = s.local.clone() {
-        let generation = s.generation;
-        apply(s, generation, &local);
-        return;
-    }
     let Some((bvid, cid, _)) = s.target.clone() else {
         return;
     };
@@ -531,7 +523,8 @@ fn apply(s: &mut State, generation: u64, raw: &[SkipSegment]) {
     if generation != s.generation || raw.is_empty() {
         return;
     }
-    s.first_pending = true;
+    // 迟到的第三方片段只追加，不能在已有官方片段的提示显示后重新排序下标。
+    s.first_pending |= s.segments.is_empty();
     append(s, raw);
 }
 
@@ -580,6 +573,7 @@ fn show_items(s: &State, app: &AppWindow) {
                 mode: mode_label(seg.mode).into(),
                 can_jump: seg.end_ms != 0,
                 show_only: seg.mode == SkipMode::ShowOnly,
+                can_vote: s.rules.sponsor_enabled && seg.sponsor_uuid().is_some(),
             }
         })
         .collect();
@@ -644,8 +638,9 @@ fn skipped_toast(s: &State, i: usize) {
         if settings.bool(KEY_TOAST) {
             toast(s, &format!("已跳过{}片段", category(&seg.category).1));
         }
-        if settings.bool(KEY_TRACK) {
-            let uuid = seg.uuid.clone();
+        if settings.bool(KEY_TRACK)
+            && let Some(uuid) = seg.sponsor_uuid().map(str::to_owned)
+        {
             s.rt.spawn(async move {
                 let transport = ReqwestTransport::new(TransportConfig::default());
                 let r = bili_api::sponsor_block::report_viewed(
@@ -767,7 +762,15 @@ fn change_category(index: usize, cat: usize) {
 
 fn send_vote(index: usize, vote: Vote, ok_text: &'static str, err_text: &'static str) {
     with_state(|s| {
-        let Some(uuid) = s.segments.get(index).map(|seg| seg.uuid.clone()) else {
+        if !s.rules.sponsor_enabled {
+            return;
+        }
+        let Some(uuid) = s
+            .segments
+            .get(index)
+            .and_then(PlannedSegment::sponsor_uuid)
+            .map(str::to_owned)
+        else {
             return;
         };
         let user = user_id(s);
@@ -915,7 +918,7 @@ fn submit_drafts() {
 /// 再弹确认框。返回 `false` 时调用方照常打开链接。
 pub fn desc_link(url: &str) -> bool {
     with_state(|s| {
-        if !s.enabled {
+        if !s.rules.sponsor_enabled {
             return false;
         }
         let Some((bvid, cid, time_length)) = s.target.clone() else {

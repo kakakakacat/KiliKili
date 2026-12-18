@@ -494,6 +494,12 @@ component CacheGrid inherits Rectangle {
     property <length> columns-h: root.status > 0px && root.items.length > 0 && !root.loading ? 32px : 0px;
 
     list := Flickable {
+        // 视口由外层布局决定。明确定位，避免把空态的固有尺寸向上传回外层
+        // （空态宽度与 SlotArea 的绝对位置又依赖这次布局，会递归）。
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         content-width: self.width;
         content-height: max(self.height, root.table-y + root.columns-h + root.rows-h + root.storage-h + CacheLayout.gap);
         if root.head-h > 0px: Rectangle {

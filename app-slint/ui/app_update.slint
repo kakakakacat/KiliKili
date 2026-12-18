@@ -3,9 +3,11 @@
 // 上面。查不查、什么时候弹、下载按钮有哪几个与点了挑哪个包都在 Rust
 // （src/update_dialog.rs 与 `bili_domain::app_update`），这里只摆放。
 
-import { Design } from "design.slint";
+import { ScrollView } from "std-widgets.slint";
+import { SharedDialogPanel } from "shared_dialog_panel.slint";
+import { MineToolAction, MineToolsStyle } from "mine_tools_chrome.slint";
+import { Design, Motion, Type } from "design.slint";
 import { Theme } from "theme.slint";
-import { FadeIn } from "pop_in.slint";
 
 export global AppUpdate {
     in property <bool> shown;
@@ -21,127 +23,114 @@ export global AppUpdate {
     callback commits();
 }
 
-component UpdateButton inherits Rectangle {
-    in property <string> text;
-    in property <color> tint: Theme.primary;
-    callback clicked();
-    height: 40px;
-    width: t.preferred-width + 24px;
-    border-radius: 20px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    t := Text {
-        text: root.text;
-        font-size: 14px;
-        color: root.tint;
-        vertical-alignment: center;
-    }
+export component AppUpdateLayer inherits Rectangle {
+    property <bool> entered;
+    property <bool> closing;
+    property <int> intent: -1;
 
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-export component AppUpdateLayer inherits FadeIn {
-    background: #00000052;
-    // 基线 SmartDialog 默认点遮罩关闭。
-    TouchArea {
-        clicked => {
-            AppUpdate.cancel();
+    // Intent: cancel = -1, never = -2, platform download = button index. Keep
+    // the active callback in Rust; suppress any second action during exit.
+    function finish(action: int) {
+        if !root.closing {
+            root.intent = action;
+            root.closing = true;
         }
     }
 
-    Rectangle {
-        width: min(root.width - 48px, 400px);
-        height: box.preferred-height;
-        border-radius: 24px;
-        clip: true;
-        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
-        background: Design.glass-dialog;
-        border-width: 1px;
-        border-color: Design.glass-edge;
-        drop-shadow-blur: 32px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: #20132240;
-        TouchArea { }
-        box := VerticalLayout {
-            padding-top: 24px;
-            padding-bottom: 12px;
-            spacing: 12px;
-            HorizontalLayout {
-                padding-left: 24px;
-                padding-right: 24px;
-                Text {
-                    text: "🎉 发现新版本 ";
-                    font-size: 22px;
-                    color: Theme.on-surface;
-                }
-            }
-
-            // 基线正文区固定 280 高、可滚动。
-            Flickable {
-                height: 280px;
-                content-height: body.preferred-height;
-                body := VerticalLayout {
-                    x: 0;
-                    y: 0;
-                    width: box.width;
-                    height: self.preferred-height;
-                    padding-left: 24px;
-                    padding-right: 24px;
-                    spacing: 8px;
+    opacity: root.entered && !root.closing ? 1 : 0;
+    animate opacity { duration: root.closing ? Motion.dialog-exit : Motion.dialog-enter; easing: root.closing ? Motion.exit-ease : Motion.enter-ease; }
+    Timer { interval: 1ms; running: !root.entered; triggered => { root.entered = true; cancel-action.focus-button(); } }
+    Timer {
+        interval: max(1ms, Motion.dialog-exit);
+        running: root.closing;
+        triggered => {
+            self.running = false;
+            if root.intent == -2 { AppUpdate.never(); }
+            else if root.intent == -1 { AppUpdate.cancel(); }
+            else { AppUpdate.download(root.intent); }
+            root.closing = false;
+        }
+    }
+    background: Design.modal-scrim;
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape || e.text == Key.Back { root.finish(-1); return accept; }
+            return reject;
+        }
+        TouchArea { clicked => { root.finish(-1); } }
+        panel := SharedDialogPanel {
+            width: max(0px, min(root.width - 24px, 450px));
+            height: min(col.preferred-height, max(0px, root.height - 24px));
+            entered: root.entered;
+            closing: root.closing;
+            col := VerticalLayout {
+                padding: Design.content-gap;
+                spacing: Design.content-gap / 2;
+                title := VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: "发现新版本";
+                        color: Design.text-primary;
+                        font-size: Type.group.size;
+                        font-weight: Type.group.weight;
+                        wrap: word-wrap;
+                    }
                     Text {
                         text: AppUpdate.tag;
-                        font-size: 20px;
-                        color: Theme.on-surface;
-                        wrap: word-wrap;
+                        color: Theme.primary;
+                        font-size: Type.meta.size;
+                        wrap: char-wrap;
                     }
-
-                    Text {
-                        text: AppUpdate.body;
-                        font-size: 14px;
-                        color: Theme.on-surface-variant;
-                        wrap: word-wrap;
-                    }
-
-                    HorizontalLayout {
-                        alignment: start;
-                        UpdateButton {
-                            text: "点此查看完整更新(即commit)内容";
-                            clicked => {
-                                AppUpdate.commits();
-                            }
+                }
+                scroll := ScrollView {
+                    min-height: 0px;
+                    preferred-height: min(message.preferred-height, max(0px, root.height - 24px - title.preferred-height - actions.preferred-height - 3 * Design.content-gap));
+                    vertical-stretch: 1;
+                    content-height: message.preferred-height;
+                    message := VerticalLayout {
+                        width: scroll.visible-width;
+                        height: self.preferred-height;
+                        spacing: Design.content-gap / 2;
+                        Text {
+                            text: AppUpdate.body;
+                            color: Design.text-secondary;
+                            font-size: Type.body.size;
+                            wrap: word-wrap;
+                        }
+                        MineToolAction {
+                            width: parent.width;
+                            label: "点此查看完整更新(即commit)内容";
+                            active: !root.closing;
+                            clicked => { AppUpdate.commits(); }
                         }
                     }
                 }
-            }
-
-            HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                alignment: end;
-                spacing: 4px;
-                if AppUpdate.auto: UpdateButton {
-                    text: "不再提醒";
-                    tint: Theme.outline;
-                    clicked => {
-                        AppUpdate.never();
+                actions := VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+                        if AppUpdate.auto: MineToolAction {
+                            label: "不再提醒";
+                            active: !root.closing;
+                            clicked => { root.finish(-2); }
+                        }
+                        cancel-action := MineToolAction {
+                            label: "取消";
+                            active: !root.closing;
+                            clicked => { root.finish(-1); }
+                        }
                     }
-                }
-                UpdateButton {
-                    text: "取消";
-                    tint: Theme.outline;
-                    clicked => {
-                        AppUpdate.cancel();
-                    }
-                }
-
-                for b[i] in AppUpdate.buttons: UpdateButton {
-                    text: b;
-                    clicked => {
-                        AppUpdate.download(i);
+                    if AppUpdate.buttons.length > 0: HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+                        for label[i] in AppUpdate.buttons: MineToolAction {
+                            label: label;
+                            primary: true;
+                            active: !root.closing;
+                            width: max(MineToolsStyle.target, (parent.width - 4px * (AppUpdate.buttons.length - 1)) / max(1, AppUpdate.buttons.length));
+                            clicked => { root.finish(i); }
+                        }
                     }
                 }
             }

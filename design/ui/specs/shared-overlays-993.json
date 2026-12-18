@@ -1,0 +1,1000 @@
+{
+  "schema": "kilikili.design-review.v1",
+  "status": "owner-approved",
+  "source_commit": "01207f38c79a32069762296cfd6b6379682e0a24",
+  "issue_url": "https://github.com/kakakakacat/KiliKili/issues/993",
+  "issue": 993,
+  "title": "共享浮层与通用状态",
+  "summary": "同一套轻玻璃：分享、导出、长文、通用状态各有明确尺寸和位置。语义优先，非关键提示不抢焦点；拒绝新增全局玻璃引擎。",
+  "source_files": [
+    "app-slint/ui/bottom_sheet.slint",
+    "app-slint/ui/pop_in.slint",
+    "app-slint/ui/pm_share.slint",
+    "app-slint/ui/save_card.slint",
+    "app-slint/ui/text_copy.slint",
+    "app-slint/ui/app_update.slint",
+    "app-slint/ui/shutdown.slint",
+    "app-slint/ui/antifraud.slint",
+    "app-slint/ui/toast.slint"
+  ],
+  "references": [],
+  "skill": ".agents/skills/kilikili-ui-design/SKILL.md",
+  "sizing": {
+    "provenance": "Derived/mockup values, not production pixels; app content area, safe insets platform-owned",
+    "narrow_samples": [
+      360,
+      402,
+      440
+    ],
+    "desktop_samples": [
+      1280,
+      1512,
+      1536
+    ],
+    "compact_breakpoint": "reuse Design.compact and current wide layout rules",
+    "touch_target_logical_min": 44,
+    "cover": "16:10 for video; square music, existing source aspect for native media"
+  },
+  "colors": {
+    "provenance": "Inherited from KiliKili semantic skin tokens. Browser computed style is available from selected layer; illustrative values do not override skins.",
+    "files": [
+      "app-slint/ui/design.slint",
+      "app-slint/ui/theme.slint"
+    ],
+    "header": "same canvas as content",
+    "glass": "translucent fill + thin rim, opaque fallback, no scrolling/video-wide live blur",
+    "accent": "KiliKili accent; text+2px short underline for inline tabs, not circular backing"
+  },
+  "motion_defaults": {
+    "provenance": "Derived from repo design defaults. Per-state notes override. Existing application rule wins for OS-owned back or fixed flows.",
+    "easing": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "page": {
+      "enter_ms": 240,
+      "exit_ms": 170
+    },
+    "center_dialog": {
+      "enter_ms": 220,
+      "exit_ms": 150,
+      "from_scale": 0.96
+    },
+    "sheet": {
+      "enter_ms": 280,
+      "exit_ms": 180,
+      "drag": "1:1 when currently supported"
+    },
+    "anchor_menu": {
+      "enter_ms": 160,
+      "exit_ms": 110,
+      "from_scale": 0.92
+    },
+    "feedback_ms": 120,
+    "reduced_motion_ms": 0,
+    "interruption": "From current visual progress; Esc/back only dismisses top permitted layer; restore trigger and scroll state"
+  },
+  "assets": {
+    "kind": "Synthetic fixture art and repository SVG/icon assets. No production data or credentials.",
+    "source": "This preview’s bundled assets; reuse production assets at implementation",
+    "preview_inventory": [
+      "review-icons/cat_head_dark.svg",
+      "review-icons/cat_head_light.svg",
+      "review-icons/cat_mini.svg",
+      "review-icons/close.svg",
+      "review-icons/coin-22.png",
+      "review-icons/coin.svg",
+      "review-icons/copy.svg",
+      "review-icons/episode_list.svg",
+      "review-icons/episode_next.svg",
+      "review-icons/episode_prev.svg",
+      "review-icons/favorite.svg",
+      "review-icons/kk_back.svg",
+      "review-icons/play_circle.svg",
+      "review-icons/player_pause.svg",
+      "review-icons/player_play.svg",
+      "review-icons/save.svg",
+      "review-icons/settings.svg",
+      "review-icons/share.svg",
+      "review-icons/sort.svg",
+      "review-icons/thumb_up.svg",
+      "review-icons/timer.svg",
+      "review-icons/visibility.svg",
+      "review-icons/visibility_off.svg",
+      "space-art/PROVENANCE.txt",
+      "space-art/avatar.svg",
+      "space-art/more_vert.svg",
+      "space-art/preview-art.jpg",
+      "space-art/search.svg",
+      "v3-art/PROVENANCE.txt",
+      "v3-art/collection.jpg"
+    ]
+  },
+  "states": [
+    {
+      "id": "pm-share",
+      "title": "分享至消息 · 选择收件人",
+      "kind": "detail",
+      "description": "保留最近联系人横排、多选、添加更多、可选附言与发送。全部成功才关闭；部分成功或失败按已有提示留在面板。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "分享给",
+          "items": [
+            {
+              "type": "grid",
+              "title": "最近联系人",
+              "items": [
+                {
+                  "title": "阿鱼（示例）",
+                  "state": "selected",
+                  "avatar": "mint"
+                },
+                {
+                  "title": "陶子（示例）",
+                  "state": "selected",
+                  "avatar": "pink"
+                },
+                {
+                  "title": "夜航（示例）",
+                  "avatar": "lavender"
+                },
+                {
+                  "title": "更多",
+                  "value": "通讯录"
+                }
+              ],
+              "kind": "recipient-strip"
+            },
+            {
+              "type": "row",
+              "title": "说说你的想法吧…",
+              "subtitle": "可选附言"
+            },
+            {
+              "type": "action",
+              "title": "发送",
+              "subtitle": "选择状态由现有数据驱动",
+              "value": "发送",
+              "state": "primary"
+            }
+          ],
+          "presentation": "sheet",
+          "footer": [
+            "发送"
+          ],
+          "maxWidth": 640
+        }
+      ],
+      "desktopNotes": "底部居中 ≤640，最近联系人不拉满整个桌面；焦点从触发器回到既有首个安全操作。",
+      "mobileNotes": "手机贴底安全区；键盘上来后将附言和发送放在可见底部，联系人可横滚；不让横滚误触关闭。",
+      "motion": "底部面板进 280ms、出 180ms；已有 drag-host 才启用跟手，移动中 0ms，按位移+松手投影落位 120–300ms；减弱动效 0ms。未支持拖动的旧面板不新增手势。",
+      "verify": "多选、再次点取消、更多打开通讯录、无收件人点击发送显示现有提示；模拟部分失败确认面板保留。",
+      "presentation": "sheet",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "pm-sending",
+      "title": "分享至消息 · 防重复发送",
+      "kind": "detail",
+      "description": "异步操作期间按钮保留位置，展示「发送中…」，不重复触发。卡片先于附言按当前宿主逻辑逐人发送。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "分享给",
+          "items": [
+            {
+              "type": "grid",
+              "title": "最近联系人",
+              "items": [
+                {
+                  "title": "阿鱼（示例）",
+                  "state": "selected",
+                  "avatar": "mint"
+                },
+                {
+                  "title": "陶子（示例）",
+                  "state": "selected",
+                  "avatar": "pink"
+                },
+                {
+                  "title": "夜航（示例）",
+                  "avatar": "lavender"
+                },
+                {
+                  "title": "更多",
+                  "value": "通讯录"
+                }
+              ],
+              "kind": "recipient-strip"
+            },
+            {
+              "type": "row",
+              "title": "说说你的想法吧…",
+              "subtitle": "附言随原卡片发送"
+            },
+            {
+              "type": "action",
+              "title": "发送中…",
+              "subtitle": "选择状态由现有数据驱动",
+              "value": "发送中…",
+              "state": "disabled"
+            }
+          ],
+          "presentation": "sheet",
+          "footer": [
+            "发送"
+          ],
+          "maxWidth": 640
+        }
+      ],
+      "desktopNotes": "加载文案不挤压输入框，发送区宽度按两种标签的最大首选值。",
+      "mobileNotes": "发送中保持当前联系人可辨；不创建并行发送或撤回路径。",
+      "motion": "底部面板进 280ms、出 180ms；已有 drag-host 才启用跟手，移动中 0ms，按位移+松手投影落位 120–300ms；减弱动效 0ms。未支持拖动的旧面板不新增手势。 状态换字不改变卡身位置。",
+      "verify": "点一次后连续点不重复；全部成功、失败、部分失败三条结果保留现行为。",
+      "presentation": "sheet",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "save-card",
+      "title": "保存为图片 · 长内容预览",
+      "kind": "detail",
+      "description": "长评论比装饰优先。可保存的预览与工具条分离，提示文字明确只保存露出部分。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "保存为图片",
+          "subtitle": "稿件来源条 · 合成示例",
+          "art": "warm-quay",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "section",
+          "title": "保存区域"
+        },
+        {
+          "type": "row",
+          "title": "海棠（示例）",
+          "subtitle": "这段附带评论正文展示折行：长句占两行，下一块依据自然高度下移。"
+        },
+        {
+          "type": "row",
+          "title": "晨雾（示例）",
+          "subtitle": "这段内容来自合成对话，不含真实评论或账号。"
+        },
+        {
+          "type": "row",
+          "title": "识别二维码，查看评论",
+          "subtitle": "二维码区域是示例占位；实际点击复制链接",
+          "value": "二维码"
+        },
+        {
+          "type": "notice",
+          "title": "内容过长：只保存卡片里露出的部分，可在卡片里滚动选择"
+        },
+        {
+          "type": "tabs",
+          "title": "工具条",
+          "items": [
+            {
+              "title": "关闭"
+            },
+            {
+              "title": "隐藏/显示底栏"
+            },
+            {
+              "title": "分享",
+              "state": "mobile-only"
+            },
+            {
+              "title": "保存",
+              "state": "primary"
+            }
+          ]
+        }
+      ],
+      "desktopNotes": "居中卡片按窗口短边取宽；可保存区域之外固定工具条，用真实 capture geometry，不让审阅标记进入图片。",
+      "mobileNotes": "预览可滚，固定工具不侵入安全区；分享仅移动端。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。 滚动不重新触发过场；保持导出时刻画面稳定。",
+      "verify": "短文、长文和底栏显隐；长文正确裁剪；二维码复制链接；醒目留言立即保存且不出现本预览。",
+      "presentation": "modal",
+      "landscapeNotes": "短横屏将裁剪预览与操作区并排；只有预览内部滚动，右侧按钮两列。其他视口继续使用底部工具栏，不让按钮侵入出图范围。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "copy-menu",
+      "title": "文本复制 · 菜单",
+      "kind": "detail",
+      "description": "长按或桌面右键，仍让普通单击落到原链接。保留复制全部和自由复制两项，不引入跨组件选区。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "复制",
+          "items": [
+            {
+              "type": "action",
+              "title": "复制全部",
+              "subtitle": "直接将 Rust 组装出的纯文本写入剪贴板"
+            },
+            {
+              "type": "action",
+              "title": "自由复制",
+              "subtitle": "进入单一只读选区"
+            }
+          ],
+          "presentation": "sheet"
+        }
+      ],
+      "desktopNotes": "现有独立菜单位置继续是底部居中 ≤560，右键是触发方式而非必须和鼠标坐标绑定。",
+      "mobileNotes": "底部语义面板，不让长按误选链接；点击外侧只关本层。",
+      "motion": "底部面板进 280ms、出 180ms；已有 drag-host 才启用跟手，移动中 0ms，按位移+松手投影落位 120–300ms；减弱动效 0ms。未支持拖动的旧面板不新增手势。",
+      "verify": "常规点击不被抽走，复制全部含 [表情名]，通讯录与视频状态不被影响。",
+      "presentation": "sheet",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "copy-select",
+      "title": "自由复制 · 选区",
+      "kind": "detail",
+      "description": "保持一个可选择的只读文本框，固定底部操作，长正文独立滚动。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "自由复制",
+          "items": [
+            {
+              "type": "row",
+              "title": "示例正文",
+              "subtitle": "正文含 [微笑]，以及显示文字「打开示例链接」。选区只在同一个只读文本框里。",
+              "selectableText": true
+            },
+            {
+              "type": "notice",
+              "title": "只读选区",
+              "subtitle": "仍使用原纯文字拼接方式，表情作为 [名称]，不将实际 URL 写进选择结果。"
+            },
+            {
+              "type": "action",
+              "title": "全选"
+            },
+            {
+              "type": "action",
+              "title": "复制所选"
+            },
+            {
+              "type": "action",
+              "title": "关闭"
+            }
+          ],
+          "presentation": "modal",
+          "footer": [
+            "全选",
+            "复制所选",
+            "关闭"
+          ]
+        }
+      ],
+      "desktopNotes": "卡片宽 ≤380，保留拖选、全选、复制所选；不是 Ctrl+C 全局劫持。",
+      "mobileNotes": "窄屏按钮可有序折行，短高先压正文滚动区，不缩小字体。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。",
+      "verify": "只读、选中片段复制准确、全选准确；手机输入法不应因为只读区域激活编辑；关闭不改原正文。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "update-auto",
+      "title": "应用更新 · 自动检查",
+      "kind": "detail",
+      "description": "更新说明支持段落和不可撤销外部行为的明确按钮。实际下载动作只由当前平台/发行资产决定。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "发现新版本",
+          "items": [
+            {
+              "type": "hero",
+              "title": "v0.3.x（示例）",
+              "subtitle": "以下是模拟更新说明，不表示线上实际发版。",
+              "value": "新版本"
+            },
+            {
+              "type": "section",
+              "title": "本次更新"
+            },
+            {
+              "type": "row",
+              "title": "新增功能",
+              "subtitle": "一段多行文本示例：修整列表呈现，改进设置子页布局；发行说明可以继续滚动。"
+            },
+            {
+              "type": "row",
+              "title": "Bug 修复",
+              "subtitle": "修复示例：减少切换视图后的重复加载。"
+            },
+            {
+              "type": "action",
+              "title": "点此查看完整更新(即commit)内容"
+            },
+            {
+              "type": "action",
+              "title": "不再提醒",
+              "subtitle": "仅自动检查场景存在",
+              "state": "quiet"
+            },
+            {
+              "type": "action",
+              "title": "取消",
+              "state": "quiet"
+            },
+            {
+              "type": "action",
+              "title": "Github",
+              "subtitle": "示例平台按钮，实际名称由 Rust 传入",
+              "state": "primary"
+            }
+          ],
+          "presentation": "modal",
+          "footer": [
+            "不再提醒",
+            "取消",
+            "Github"
+          ]
+        }
+      ],
+      "desktopNotes": "更新说明阅读列限宽、正文矩形滚动，按钮纵向/横向按字宽排，不改资产选择。",
+      "mobileNotes": "长版本名与多段说明时自动换行，保留取消和下载；不是强制升级。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。",
+      "verify": "自动有「不再提醒」，手动无；Windows zip/exe 与 Linux rpm/deb/targz 受平台值驱动，不把未上传产物显示为可下载。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "update-manual",
+      "title": "应用更新 · 手动检查",
+      "kind": "detail",
+      "description": "手动从关于页查到新版本时少一项不再提醒；动作分开，不新增自动下载。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "发现新版本",
+          "items": [
+            {
+              "type": "hero",
+              "title": "v0.3.x（示例）",
+              "subtitle": "关于 → 当前版本"
+            },
+            {
+              "type": "row",
+              "title": "更新说明",
+              "subtitle": "本状态以多行更新文本验证滚动，操作与现有系统浏览器一致。"
+            },
+            {
+              "type": "action",
+              "title": "点此查看完整更新(即commit)内容"
+            },
+            {
+              "type": "action",
+              "title": "取消"
+            },
+            {
+              "type": "action",
+              "title": "Github",
+              "state": "primary"
+            }
+          ],
+          "presentation": "modal",
+          "footer": [
+            "取消",
+            "Github"
+          ]
+        }
+      ],
+      "desktopNotes": "桌面卡片宽 cap 420，长文放独立可滚正文，操作留在固定 footer，Esc 根据现有 dismiss 规则执行。",
+      "mobileNotes": "手机横/竖屏自适应高，外边距与安全区优先；正文独立滚动，按钮可两行但点按区不低于 44。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。",
+      "verify": "触发手动更新、返回关于页、查看提交内容、选择下载；无平台匹配下载按钮不伪造。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "shutdown-timer",
+      "title": "定时关闭 · 到点动作",
+      "kind": "player",
+      "description": "这是现有播放器的定时暂停／退出 App，不是设备关机。保留倒计时、等待播完条件与直播差异。",
+      "content": [
+        {
+          "type": "player",
+          "title": "播放画面占位",
+          "subtitle": "设置只影响当前 App，不控制设备电源",
+          "value": "正在播放"
+        },
+        {
+          "type": "dialog",
+          "title": "定时关闭",
+          "items": [
+            {
+              "type": "metric",
+              "title": "剩余时间",
+              "subtitle": "已选择 30 分钟",
+              "value": "28:40"
+            },
+            {
+              "type": "tabs",
+              "title": "定时时长",
+              "items": [
+                {
+                  "title": "禁用"
+                },
+                {
+                  "title": "15分钟"
+                },
+                {
+                  "title": "30分钟",
+                  "state": "selected"
+                },
+                {
+                  "title": "45分钟"
+                },
+                {
+                  "title": "60分钟"
+                },
+                {
+                  "title": "自定义"
+                }
+              ]
+            },
+            {
+              "type": "toggle",
+              "title": "额外等待视频播放完毕",
+              "subtitle": "直播不显示",
+              "value": "开",
+              "state": "on"
+            },
+            {
+              "type": "tabs",
+              "title": "倒计时结束:",
+              "items": [
+                {
+                  "title": "暂停视频",
+                  "state": "selected"
+                },
+                {
+                  "title": "退出APP"
+                }
+              ]
+            }
+          ],
+          "presentation": "sheet"
+        }
+      ],
+      "desktopNotes": "播放器上底部居中限宽；到点动作横排且文本保留，退出不以危险色作为唯一识别。",
+      "mobileNotes": "短高允许内滚：状态标题和必要操作不被遮住；手机横屏尊重底部安全区。",
+      "motion": "底部面板进 280ms、出 180ms；已有 drag-host 才启用跟手，移动中 0ms，按位移+松手投影落位 120–300ms；减弱动效 0ms。未支持拖动的旧面板不新增手势。",
+      "verify": "测试禁用、到点暂停、退出 App、等待播完；直播不显示等待项；不执行 OS 关机。",
+      "presentation": "sheet",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "shutdown-custom",
+      "title": "定时关闭 · 自定义时间",
+      "kind": "player",
+      "description": "只在选择「自定义」后覆盖面板。两列原有数值范围保持：0–24 时、0–59 分。",
+      "content": [
+        {
+          "type": "player",
+          "title": "播放画面占位",
+          "subtitle": "自定义取消不会提交"
+        },
+        {
+          "type": "dialog",
+          "title": "自定义",
+          "items": [
+            {
+              "type": "row",
+              "title": "时",
+              "value": "1"
+            },
+            {
+              "type": "row",
+              "title": "分",
+              "value": "30"
+            },
+            {
+              "type": "action",
+              "title": "取消"
+            },
+            {
+              "type": "action",
+              "title": "确认",
+              "state": "primary"
+            }
+          ],
+          "presentation": "modal",
+          "footer": [
+            "取消",
+            "确认"
+          ]
+        }
+      ],
+      "desktopNotes": "桌面卡片宽 cap 420，长文放独立可滚正文，操作留在固定 footer，Esc 根据现有 dismiss 规则执行。",
+      "mobileNotes": "手机横/竖屏自适应高，外边距与安全区优先；正文独立滚动，按钮可两行但点按区不低于 44。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。",
+      "verify": "键盘/触屏修改、越界截断、取消不写入。确认后回到原调度流程。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "antifraud-auto",
+      "title": "反诈检查 · 自动结果",
+      "kind": "detail",
+      "description": "安全文字只呈现返回的结论。异常给「申诉」；自动模式只能从现有关闭按钮退出，遮罩点击不关闭。",
+      "content": [
+        {
+          "type": "row",
+          "title": "评论所在页面",
+          "subtitle": "合成示例"
+        },
+        {
+          "type": "dialog",
+          "title": "评论检查结果",
+          "items": [
+            {
+              "type": "notice",
+              "title": "你的评论仅自己可见",
+              "subtitle": "原文保留业务判断；此处为合成示例，不代表对真实账号的判断。",
+              "state": "error"
+            },
+            {
+              "type": "row",
+              "title": "你的评论",
+              "subtitle": "示例：喜欢这段留白。"
+            },
+            {
+              "type": "action",
+              "title": "申诉",
+              "subtitle": "仍由宿主复制所需链接并打开系统浏览器"
+            },
+            {
+              "type": "action",
+              "title": "关闭"
+            }
+          ],
+          "presentation": "modal",
+          "state": "error",
+          "footer": [
+            "申诉",
+            "关闭"
+          ]
+        }
+      ],
+      "desktopNotes": "桌面卡片宽 cap 420，长文放独立可滚正文，操作留在固定 footer，Esc 根据现有 dismiss 规则执行。",
+      "mobileNotes": "手机横/竖屏自适应高，外边距与安全区优先；正文独立滚动，按钮可两行但点按区不低于 44。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。 禁止以通用遮罩取消覆盖自动检查规则。",
+      "verify": "正常／可疑／不可见三类不混淆；自动点遮罩不闭，异常才申诉，功能不绕过服务审核。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "antifraud-manual",
+      "title": "反诈检查 · 手动结果",
+      "kind": "detail",
+      "description": "手动检查可以点外部关，不绘制「关闭」按钮。正常结果不显示申诉；动态使用自己的标题。",
+      "content": [
+        {
+          "type": "row",
+          "title": "动态所在页面",
+          "subtitle": "合成示例"
+        },
+        {
+          "type": "dialog",
+          "title": "动态检查结果",
+          "items": [
+            {
+              "type": "notice",
+              "title": "无账号状态下找到了你的动态，动态正常！",
+              "subtitle": "动态内容：今天的留白。",
+              "state": "success"
+            }
+          ],
+          "presentation": "modal"
+        }
+      ],
+      "desktopNotes": "桌面卡片宽 cap 420，长文放独立可滚正文，操作留在固定 footer，Esc 根据现有 dismiss 规则执行。",
+      "mobileNotes": "手机横/竖屏自适应高，外边距与安全区优先；正文独立滚动，按钮可两行但点按区不低于 44。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。",
+      "verify": "手动可点遮罩关闭；长正文滚动；不抢其它同屏未提交操作。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "toast",
+      "title": "Toast · 正常与播放器高位",
+      "kind": "detail",
+      "description": "轻量不打断，不抢焦点、不虚构成功。正常在安全区和底栏上方，全屏与底部播放控件错位。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "海风收音机",
+          "subtitle": "示例画面 · 用来观察叠层不会遮挡底部导航",
+          "value": "稿件",
+          "art": "salt-tide",
+          "artRatio": "16:10"
+        },
+        {
+          "type": "row",
+          "title": "原页面位置",
+          "subtitle": "关闭后回到触发点，不清空已加载数据"
+        },
+        {
+          "type": "dialog",
+          "title": "已复制",
+          "items": [
+            {
+              "type": "notice",
+              "title": "已复制",
+              "subtitle": "只反馈已完成的操作，不新增按钮。",
+              "state": "success"
+            }
+          ],
+          "presentation": "toast",
+          "passThrough": true,
+          "anchor": "bottom-safe"
+        }
+      ],
+      "desktopNotes": "底部居中，过长通知按可用宽换行，不采用全宽横幅。",
+      "mobileNotes": "在原底栏上方；全屏走既有 raised 位置避免压控制。实际时长由 Rust 设定，不延长用户设置。",
+      "motion": "共享状态出入仅轻淡入/退，按 Motion.controls 120ms；不新增循环或延迟。减弱动效时立即显示原有静态状态。 保留亮边；不支持模糊或弱设备时用清晰的较实底。",
+      "verify": "短/长文本与气泡透明度；焦点不变、不会挡点击；`raised` 不压播放器按钮。",
+      "presentation": "toast",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "confirm",
+      "title": "通用确认 · 层级和长文",
+      "kind": "detail",
+      "description": "复用统一栈，不发明新的确认业务。示例用真实存在的弹幕规则删除路径区分安全取消与危险操作。",
+      "content": [
+        {
+          "type": "row",
+          "title": "弹幕屏蔽",
+          "subtitle": "关键词：剧透（示例）"
+        },
+        {
+          "type": "dialog",
+          "title": "确定删除该规则？",
+          "items": [
+            {
+              "type": "row",
+              "title": "规则：剧透",
+              "subtitle": "取消不会提交。"
+            },
+            {
+              "type": "action",
+              "title": "取消",
+              "state": "quiet"
+            },
+            {
+              "type": "action",
+              "title": "确定",
+              "state": "danger"
+            }
+          ],
+          "presentation": "modal",
+          "footer": [
+            "取消",
+            "确定"
+          ]
+        }
+      ],
+      "desktopNotes": "桌面卡片宽 cap 420，长文放独立可滚正文，操作留在固定 footer，Esc 根据现有 dismiss 规则执行。",
+      "mobileNotes": "手机横/竖屏自适应高，外边距与安全区优先；正文独立滚动，按钮可两行但点按区不低于 44。",
+      "motion": "居中卡入 220ms（.96→1 + 淡入）、出 150ms（反向）；从当前进度中断再开，退出不截走下层焦点；减弱动效 0ms。",
+      "verify": "焦点初始停安全操作；输入超过一行、超短窗口与快速开关，按钮仍可达；撤销不假承诺。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "menu",
+      "title": "通用菜单 · 锚点与有限高度",
+      "kind": "detail",
+      "description": "以设置项开出的实际复制菜单为示例保留功能。这里只审紧凑行高、键盘顺序和贴边策略，不并入具体业务菜单。",
+      "content": [
+        {
+          "type": "row",
+          "title": "正文动作入口",
+          "subtitle": "现有菜单触发层"
+        },
+        {
+          "type": "dialog",
+          "title": "更多操作",
+          "items": [
+            {
+              "type": "action",
+              "title": "复制全部"
+            },
+            {
+              "type": "action",
+              "title": "自由复制"
+            }
+          ],
+          "presentation": "menu",
+          "anchor": "top-end"
+        }
+      ],
+      "desktopNotes": "锚定当前位置，边缘不足反向放置/夹紧，菜单宽约 220–280 随最长标签增长。",
+      "mobileNotes": "已有锚点路径才跟锚点；底部面板继续留在底部。相同标签触控区至少 44。",
+      "motion": "锚点菜单进 160ms（.92→1 + 淡入）、退 110ms；保留点击外部或 Esc 的现有语义，焦点还锚点；减弱动效 0ms。",
+      "verify": "菜单不超屏，选中与禁用在键盘/触屏上可辨；下层不接漏掉的点击。",
+      "presentation": "menu",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "loading-empty-error",
+      "title": "共享状态 · 首屏与续页",
+      "kind": "list",
+      "description": "明确区分三种状态：首屏等待、成功但为空、失败可重试；下拉刷新/续页不把已有内容换成全屏骨架。此画幅并排展示独立样例，不是一起显示。",
+      "content": [
+        {
+          "type": "section",
+          "title": "首屏等待"
+        },
+        {
+          "type": "progress",
+          "title": "加载中…",
+          "subtitle": "保留已有卡片尺寸的骨架，不新增猫动画"
+        },
+        {
+          "type": "section",
+          "title": "成功但为空"
+        },
+        {
+          "type": "empty",
+          "title": "没有数据",
+          "subtitle": "没有结果不是错误；只有来源本来提供重试时才展示按钮。",
+          "state": "empty"
+        },
+        {
+          "type": "section",
+          "title": "请求失败"
+        },
+        {
+          "type": "empty",
+          "title": "加载失败",
+          "subtitle": "网络返回错误（合成示例），可在原位置点击重试。",
+          "state": "error"
+        },
+        {
+          "type": "action",
+          "title": "重试",
+          "state": "primary"
+        },
+        {
+          "type": "section",
+          "title": "续页状态"
+        },
+        {
+          "type": "row",
+          "title": "已有内容",
+          "subtitle": "条目不会因续页失败而消失"
+        },
+        {
+          "type": "notice",
+          "title": "加载失败：网络连接暂不可用，点击重试",
+          "subtitle": "页脚错误样例",
+          "state": "error"
+        },
+        {
+          "type": "notice",
+          "title": "没有更多了",
+          "subtitle": "同一页脚在到尾时才显示"
+        }
+      ],
+      "desktopNotes": "状态留在主内容列，不用跨越左栏；保留当前已加载列表并在尾部重试。",
+      "mobileNotes": "窄屏单列展示，长错误文案正常换行；加载、空、错都有明确可读区别。",
+      "motion": "共享状态出入仅轻淡入/退，按 Motion.controls 120ms；不新增循环或延迟。减弱动效时立即显示原有静态状态。",
+      "verify": "首次加载/空集/失败/重试、成功后的分页错和到尾、退出再返回；不新写请求状态机。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    }
+  ],
+  "implementation_notes": {
+    "architecture": "Rust callbacks/control flags, data and app-level overlay ordering are unchanged. Native platforms supply their own capture and sharing. #960 startup/loader, #988 video-local surfaces and #990 account-risk screens stay unchanged.",
+    "safe_area": "Use actual overlay area already inset by parent. Header and controls remain outside long text or export scrolling.",
+    "motion": "Shared Design/Motion; BottomSheet owns direct touch drag and velocity, native text selection stays native. Overlay implementations can be interrupted by host Back/navigation; this takes precedence and keeps existing dismissal semantics.",
+    "qa": "docs/qa/UI-993-SHARED-OVERLAYS.md"
+  }
+}

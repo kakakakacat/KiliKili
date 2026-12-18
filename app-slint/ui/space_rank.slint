@@ -1,3 +1,4 @@
+import { SpaceStyle, SpaceSurface } from "space_style.slint";
 // 空间头部的三个榜（#467，EPIC #352 模块 6）：充电排行页（基线
 // `UpowerRankPage`）、大航海舰队页（`MemberGuard`）与粉丝勋章墙弹框
 // （`MedalWall`）。
@@ -123,7 +124,7 @@ component Face inherits Rectangle {
     Rectangle {
         border-radius: self.width / 2;
         clip: true;
-        background: Theme.surface-container-highest;
+        background: Design.pressed;
         Image {
             width: parent.width;
             height: parent.height;
@@ -139,7 +140,7 @@ component Face inherits Rectangle {
         height: self.width;
         border-radius: self.width / 2;
         border-width: 1.5px;
-        border-color: Theme.surface-container-highest;
+        border-color: Design.pressed;
         background: root.verify == 1 ? #4a9ff5 : #f5b301;
     }
 }
@@ -168,10 +169,10 @@ component GuardFace inherits Rectangle {
 }
 
 // 充电排行的一行（基线 ListTile：名次、头像 38、昵称，右边「N 天」）。
-component UpowerTile inherits Rectangle {
+component UpowerTile inherits SpaceSurface {
     in property <UpowerRow> item;
     callback clicked();
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -191,7 +192,7 @@ component UpowerTile inherits Rectangle {
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
-            color: item.tone == 0 ? #fdad13 : item.tone == 1 ? #8aace1 : item.tone == 2 ? #dfa777 : Theme.outline;
+            color: item.tone == 0 ? #fdad13 : item.tone == 1 ? #8aace1 : item.tone == 2 ? #dfa777 : Design.text-secondary;
         }
 
         HorizontalLayout {
@@ -207,7 +208,7 @@ component UpowerTile inherits Rectangle {
             Text {
                 text: item.name;
                 font-size: 14px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 1;
@@ -220,14 +221,14 @@ component UpowerTile inherits Rectangle {
                 text: item.day;
                 font-size: 14px;
                 font-weight: 700;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 vertical-alignment: center;
             }
 
             Text {
                 text: " 天";
                 font-size: 13px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 vertical-alignment: center;
             }
         }
@@ -237,10 +238,11 @@ component UpowerTile inherits Rectangle {
 // 充电排行页。
 export component UpowerRankPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: SpaceUpower.title;
             back => {
                 root.back();
@@ -271,6 +273,7 @@ export component UpowerRankPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            glass: true;
             available: true;
             refreshing: SpaceUpower.refreshing;
             refresh => { SpaceUpower.refresh(); }
@@ -340,17 +343,17 @@ component GuardTop inherits Rectangle {
         width: parent.width - 16px;
         text: item.name;
         font-size: 14px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
         horizontal-alignment: center;
         overflow: elide;
     }
 }
 
 // 舰队里的一行（基线 ListTile：头像 32 带框、昵称）。
-component GuardTile inherits Rectangle {
+component GuardTile inherits SpaceSurface {
     in property <GuardRow> item;
     callback clicked();
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -372,7 +375,7 @@ component GuardTile inherits Rectangle {
         height: parent.height;
         text: item.name;
         font-size: 14px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -381,12 +384,13 @@ component GuardTile inherits Rectangle {
 // 大航海舰队页。
 export component GuardPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
     // 前三名那一排的高度（上下 10、头像区 67.5、间距 5、昵称一行）。
     property <length> top-h: SpaceGuard.tops.length > 0 ? 10px + 67.5px + 5px + 20px + 10px + 10px : 0px;
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: SpaceGuard.title;
             back => {
                 root.back();
@@ -394,6 +398,7 @@ export component GuardPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            glass: true;
             available: true;
             refreshing: SpaceGuard.refreshing;
             refresh => { SpaceGuard.refresh(); }
@@ -459,7 +464,7 @@ component MedalWallTile inherits Rectangle {
     callback clicked();
     callback avatar();
     height: 60px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.has-hover ? Design.hover : transparent;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -493,7 +498,7 @@ component MedalWallTile inherits Rectangle {
             Text {
                 text: item.name;
                 font-size: 14px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 vertical-alignment: center;
                 overflow: elide;
                 horizontal-stretch: 0;
@@ -507,7 +512,7 @@ component MedalWallTile inherits Rectangle {
                     height: 16px;
                     x: 4px;
                     source: @image-url("icons/equalizer.svg");
-                    colorize: Theme.primary;
+                    colorize: Design.accent;
                 }
             }
             Rectangle {
@@ -546,7 +551,7 @@ component MedalWallTile inherits Rectangle {
             width: wear-text.preferred-width + 16px;
             height: 18px;
             border-radius: 3px;
-            background: Theme.primary;
+            background: Design.accent;
             wear-text := Text {
                 text: "佩戴中";
                 font-size: 10px;
@@ -583,7 +588,7 @@ export component MedalWallLayer inherits FadeIn {
 
         if SpaceMedalWall.loading: Text {
             text: "加载中…";
-            color: Theme.outline;
+            color: Design.text-secondary;
         }
 
         if !SpaceMedalWall.loading: wall := Flickable {
@@ -595,7 +600,7 @@ export component MedalWallLayer inherits FadeIn {
                 y: 24px;
                 text: "粉丝勋章墙";
                 font-size: 24px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             Face {
@@ -612,7 +617,7 @@ export component MedalWallLayer inherits FadeIn {
                 width: box.width - 48px;
                 height: 20px;
                 text: SpaceMedalWall.name;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 horizontal-alignment: center;
                 overflow: elide;
             }
@@ -626,21 +631,21 @@ export component MedalWallLayer inherits FadeIn {
                 Text {
                     text: "共拥有 ";
                     font-size: 12px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     vertical-alignment: center;
                 }
 
                 Text {
                     text: SpaceMedalWall.count;
                     font-size: 13px;
-                    color: Theme.primary;
+                    color: Design.accent;
                     vertical-alignment: center;
                 }
 
                 Text {
                     text: " 枚粉丝勋章";
                     font-size: 12px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     vertical-alignment: center;
                 }
             }

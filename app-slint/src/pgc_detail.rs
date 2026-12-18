@@ -451,7 +451,9 @@ fn show(detail: &Arc<PgcSeasonDetail>, ep_id: Option<i64>, start_ms: Option<u64>
     })
     .flatten();
     if let Some(url) = cover {
-        load_image(&url, |app, img| app.global::<PgcDetail>().set_cover(img));
+        load_image(&url, None, |app, img| {
+            app.global::<PgcDetail>().set_cover(img)
+        });
     }
     load_brief();
     if pugv {
@@ -749,6 +751,7 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
         // 缺 cid 时交给播放器自己取（基线 `SearchHttp.ab2c`）。
         let cid = ep.cid.unwrap_or(0);
         let ui = app.global::<DetailFeed>();
+        ui.set_bvid(bvid.clone().into());
         // 课程的时长是秒，番剧是毫秒（基线 `downloadBangumi` 同样分开算）。
         let pugv = s.pugv;
         ui.set_duration(
@@ -809,7 +812,9 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
     }
     let cover = thumb(ep.cover.as_deref());
     if !cover.is_empty() {
-        load_image(&cover, |app, img| app.global::<DetailFeed>().set_cover(img));
+        load_image(&cover, Some(pos), |app, img| {
+            app.global::<DetailFeed>().set_cover(img)
+        });
     }
     // 评论换到这一集（基线 `_replyCtr.onReload()`，评论区是分集的 aid）。
     if crate::store::current_settings().bool(crate::detail::KEY_SHOW_REPLY)
@@ -840,7 +845,7 @@ fn play(pos: EpisodePos, start_ms: Option<u64>) {
 }
 
 /// 贴一张图：取回来时还在番剧模式、还是这一次打开才贴。
-fn load_image(url: &str, apply: fn(&AppWindow, Image)) {
+fn load_image(url: &str, episode: Option<EpisodePos>, apply: fn(&AppWindow, Image)) {
     let Some((generation, covers, rt, hit, window)) = with_state(|s| {
         (
             s.generation,
@@ -862,7 +867,13 @@ fn load_image(url: &str, apply: fn(&AppWindow, Image)) {
     rt.spawn(async move {
         if let Some(px) = covers.load(&url).await {
             let _ = slint::invoke_from_event_loop(move || {
-                let ok = with_state(|s| s.active && s.generation == generation).unwrap_or(false);
+                let ok = with_state(|s| {
+                    s.active
+                        && s.generation == generation
+                        && episode
+                            .is_none_or(|pos| s.current.as_ref().is_some_and(|c| c.pos == pos))
+                })
+                .unwrap_or(false);
                 if ok && let Some(app) = window.upgrade() {
                     apply(&app, Image::from_rgba8(px));
                 }

@@ -228,6 +228,17 @@ pub(super) fn set_background(c: &mut Core, background: bool) {
     t.background = background;
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     t.handle.suspend(background);
+    // 播放时后台音频时钟仍在走；重新挂层不能用退后台前的旧画面充当首帧。
+    // 暂停时位置不变，保留静帧，避免回来只剩黑屏。
+    #[cfg(target_os = "ios")]
+    if background
+        && matches!(
+            c.last_state,
+            super::PlaybackState::Playing | super::PlaybackState::Buffering
+        )
+    {
+        t.handle.clear_latest();
+    }
     if background {
         t.timer.stop();
         if t.target.take().is_some() {
@@ -236,6 +247,21 @@ pub(super) fn set_background(c: &mut Core, background: bool) {
     } else {
         rearm(t);
     }
+}
+
+/// PiP 或系统媒体界面回到原窗口时，直接复用最新几何，不等稳定布局的计时器。
+#[cfg(target_os = "ios")]
+pub(super) fn restore_ios_output(c: &mut Core) {
+    if force_buffer() {
+        return;
+    }
+    if let Some(t) = c.thread.as_mut() {
+        if t.background {
+            return;
+        }
+        t.timer.stop();
+    }
+    settled(c);
 }
 
 /// 播放器关了：收起 SurfaceView。

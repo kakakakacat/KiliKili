@@ -270,7 +270,14 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("enableQuickDouble", true),
     b("fullScreenGestureReverse", false),
     b("enableBackgroundPlay", true),
-    b("continuePlayInBackground", false),
+    // iOS 默认按系统媒体方式退后台不断播；显式保存的选择优先于默认值。
+    by(
+        "continuePlayInBackground",
+        SettingType::Bool,
+        Cond::Ios,
+        Lit::Bool(true),
+        Lit::Bool(false),
+    ),
     // ---------------------------------------------------------------- 推荐
     b("enableSaveLastData", true),
     i("minDurationForRcmd", 0).with(CUSTOM_INT),

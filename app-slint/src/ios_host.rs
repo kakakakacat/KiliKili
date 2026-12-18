@@ -134,6 +134,16 @@ extern "C" fn on_lifecycle(event: c_int) {
         }
         _ => {}
     }
+    // 「将回前台」时 UIKit 仍可能报告后台，播放器会继续禁止出帧。
+    // 已激活时再同步一次；不重复开轨，若已再次离开前台也不催画。
+    if event == 3 {
+        let _ = slint::invoke_from_event_loop(|| {
+            // SAFETY: 只读 UIApplication 的状态，Slint 事件循环在主线程。
+            if unsafe { kk_ios_app_state() } == 0 {
+                crate::player::refresh_ios_video();
+            }
+        });
+    }
 }
 
 fn enter_background() {

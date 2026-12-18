@@ -2858,6 +2858,17 @@ fn danmaku_overlay(c: &Core, weak: &slint::Weak<AppWindow>) -> Option<pipeline::
 
 // ------------------------------------------------------------------ iOS 画中画（#449）
 
+/// UIKit 确认激活后，让 `with_core` 对齐渲染线程的可绘制状态（#1023）。
+/// 不动 mpv 的轨道或播放状态；暂停时仍可用进后台前保留的画面。
+#[cfg(target_os = "ios")]
+pub(crate) fn refresh_ios_video() {
+    with_core(|c| {
+        if c.player.is_some() {
+            redraw(c);
+        }
+    });
+}
+
 /// 现在在放视频（失去焦点时可能自动进小窗）：前后台切换要等进了后台再判断。
 #[cfg(target_os = "ios")]
 pub fn wants_pip() -> bool {

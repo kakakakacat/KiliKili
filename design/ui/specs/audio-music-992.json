@@ -1,0 +1,1071 @@
+{
+  "schema": "kilikili.design-review.v1",
+  "status": "owner-approved",
+  "source_commit": "01207f38c79a32069762296cfd6b6379682e0a24",
+  "issue_url": "https://github.com/kakakakacat/KiliKili/issues/992",
+  "issue": 992,
+  "title": "音频与音乐",
+  "summary": "音频播放器用方形封面和安静的播放控制，音乐详情用榜单、趋势与稿件网格；不把音频做成黑底视频页。",
+  "source_files": [
+    "app-slint/ui/audio_page.slint",
+    "app-slint/ui/music_page.slint"
+  ],
+  "references": [],
+  "skill": ".agents/skills/kilikili-ui-design/SKILL.md",
+  "sizing": {
+    "provenance": "Derived/mockup values, not production pixels; app content area, safe insets platform-owned",
+    "narrow_samples": [
+      360,
+      402,
+      440
+    ],
+    "desktop_samples": [
+      1280,
+      1512,
+      1536
+    ],
+    "compact_breakpoint": "reuse Design.compact and current wide layout rules",
+    "touch_target_logical_min": 44,
+    "cover": "16:10 for video; square music, existing source aspect for native media"
+  },
+  "colors": {
+    "provenance": "Inherited from KiliKili semantic skin tokens. Browser computed style is available from selected layer; illustrative values do not override skins.",
+    "files": [
+      "app-slint/ui/design.slint",
+      "app-slint/ui/theme.slint"
+    ],
+    "header": "same canvas as content",
+    "glass": "translucent fill + thin rim, opaque fallback, no scrolling/video-wide live blur",
+    "accent": "KiliKili accent; text+2px short underline for inline tabs, not circular backing"
+  },
+  "motion_defaults": {
+    "provenance": "Derived from repo design defaults. Per-state notes override. Existing application rule wins for OS-owned back or fixed flows.",
+    "easing": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "page": {
+      "enter_ms": 240,
+      "exit_ms": 170
+    },
+    "center_dialog": {
+      "enter_ms": 220,
+      "exit_ms": 150,
+      "from_scale": 0.96
+    },
+    "sheet": {
+      "enter_ms": 280,
+      "exit_ms": 180,
+      "drag": "1:1 when currently supported"
+    },
+    "anchor_menu": {
+      "enter_ms": 160,
+      "exit_ms": 110,
+      "from_scale": 0.92
+    },
+    "feedback_ms": 120,
+    "reduced_motion_ms": 0,
+    "interruption": "From current visual progress; Esc/back only dismisses top permitted layer; restore trigger and scroll state"
+  },
+  "assets": {
+    "kind": "Synthetic fixture art and repository SVG/icon assets. No production data or credentials.",
+    "source": "This preview’s bundled assets; reuse production assets at implementation",
+    "preview_inventory": [
+      "review-icons/cat_head_dark.svg",
+      "review-icons/cat_head_light.svg",
+      "review-icons/cat_mini.svg",
+      "review-icons/close.svg",
+      "review-icons/coin-22.png",
+      "review-icons/coin.svg",
+      "review-icons/copy.svg",
+      "review-icons/episode_list.svg",
+      "review-icons/episode_next.svg",
+      "review-icons/episode_prev.svg",
+      "review-icons/favorite.svg",
+      "review-icons/kk_back.svg",
+      "review-icons/play_circle.svg",
+      "review-icons/player_pause.svg",
+      "review-icons/player_play.svg",
+      "review-icons/save.svg",
+      "review-icons/settings.svg",
+      "review-icons/share.svg",
+      "review-icons/sort.svg",
+      "review-icons/thumb_up.svg",
+      "review-icons/timer.svg",
+      "review-icons/visibility.svg",
+      "review-icons/visibility_off.svg",
+      "space-art/PROVENANCE.txt",
+      "space-art/avatar.svg",
+      "space-art/more_vert.svg",
+      "space-art/preview-art.jpg",
+      "space-art/search.svg",
+      "v3-art/PROVENANCE.txt",
+      "v3-art/collection.jpg"
+    ]
+  },
+  "states": [
+    {
+      "id": "audio-playing",
+      "title": "音频播放 · 正在播放",
+      "kind": "player",
+      "description": "不是视频播放器：封面方形、有归属信息、进度和播放按钮是第一操作。排序和定时关闭留在顶栏既有入口。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 合成示例",
+          "value": "音频",
+          "art": "salt-tide",
+          "artRatio": "1:1",
+          "palette": [
+            "#18253e",
+            "#718394",
+            "#e7b6a8"
+          ],
+          "asset": "CSS 生成的方形海面渐变与三条等距细弧，不用真实歌曲封面；实际实现只用当前音频的现有封面资源"
+        },
+        {
+          "type": "row",
+          "title": "海盐放映室",
+          "subtitle": "UP 主",
+          "value": "查看主页"
+        },
+        {
+          "type": "metric",
+          "title": "播放量",
+          "subtitle": "示例稿件 · 2026-10-15",
+          "value": "1.6万"
+        },
+        {
+          "type": "row",
+          "title": "简介",
+          "subtitle": "收录一小段海边的风声与钢琴。"
+        },
+        {
+          "type": "tabs",
+          "title": "互动",
+          "items": [
+            {
+              "title": "点赞",
+              "value": "128"
+            },
+            {
+              "title": "投币",
+              "value": "21"
+            },
+            {
+              "title": "收藏",
+              "value": "59"
+            },
+            {
+              "title": "评论",
+              "value": "12"
+            },
+            {
+              "title": "分享"
+            },
+            {
+              "title": "看MV",
+              "state": "conditional"
+            }
+          ]
+        },
+        {
+          "type": "progress",
+          "title": "播放进度",
+          "subtitle": "拖动中预览时刻，松手定位",
+          "value": "01:12 / 03:48",
+          "state": "playing",
+          "progress": 0.315
+        },
+        {
+          "type": "player",
+          "title": "播放控制",
+          "subtitle": "当前：顺序播放",
+          "value": "暂停",
+          "state": "playing",
+          "items": [
+            {
+              "title": "播放设置"
+            },
+            {
+              "title": "上一首"
+            },
+            {
+              "title": "暂停",
+              "state": "primary"
+            },
+            {
+              "title": "下一首"
+            },
+            {
+              "title": "播放列表"
+            }
+          ]
+        }
+      ],
+      "desktopNotes": "桌面双栏 48:52，左栏放封面和曲目信息、右栏放互动与进度；右栏可粘底，键盘焦点不跨两栏乱跳。 音量仅桌面（宿主条件），靠进度右端。",
+      "mobileNotes": "手机竖屏单列：信息滚动、互动换行、进度和主控独立靠底；横屏左右布局，底部与系统安全区让开，控制区优先可见。",
+      "motion": "页面 push 入场 280ms、出场 180ms；桌面短位移加淡入；新导航从当前值中断；减弱动效 0ms。 播放/暂停动画只在按压 110ms；拖进度、音量和倍速时 1:1，松手走原提交。",
+      "verify": "封面、作者、复制稿件编号、6 个互动按钮范围；无关联稿件不显示看MV；出入前后台、顺序与暂停恢复、从评论返回。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "audio-no-item",
+      "title": "音频播放 · 等待条目",
+      "kind": "player",
+      "description": "没有稿件时不显示假的歌名、封面或时长；有稿件无播放器时允许保留真实资料，不把加载当失败。",
+      "content": [
+        {
+          "type": "empty",
+          "title": "暂无可显示的音频",
+          "subtitle": "有可用音频时会在这里显示。",
+          "state": "empty"
+        },
+        {
+          "type": "player",
+          "title": "播放控制",
+          "subtitle": "播放器未就绪时不展示样例时长",
+          "value": "播放",
+          "state": "unavailable"
+        }
+      ],
+      "desktopNotes": "桌面双栏 48:52，左栏放封面和曲目信息、右栏放互动与进度；右栏可粘底，键盘焦点不跨两栏乱跳。",
+      "mobileNotes": "手机竖屏单列：信息滚动、互动换行、进度和主控独立靠底；横屏左右布局，底部与系统安全区让开，控制区优先可见。",
+      "motion": "页面 push 入场 280ms、出场 180ms；桌面短位移加淡入；新导航从当前值中断；减弱动效 0ms。 不循环新动效。",
+      "verify": "未加载不显示 00:00 假时长；音量入口与原平台条件一致。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "audio-replies",
+      "title": "查看评论",
+      "kind": "list",
+      "description": "单独页复用 ReplyList，明确评论归属，不混入音乐、视频详情或动态评论。",
+      "content": [
+        {
+          "type": "row",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 合成示例",
+          "role": "context"
+        },
+        {
+          "type": "tabs",
+          "title": "排序",
+          "items": [
+            {
+              "title": "按热度",
+              "state": "selected"
+            },
+            {
+              "title": "按时间"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "评论"
+        },
+        {
+          "type": "row",
+          "title": "海边听众（示例）",
+          "subtitle": "喜欢开头那一下留白。",
+          "value": "12"
+        },
+        {
+          "type": "row",
+          "title": "雾灯（示例）",
+          "subtitle": "晚上戴耳机听，背景的风声刚好。",
+          "value": "3"
+        },
+        {
+          "type": "action",
+          "title": "发一条友善的评论",
+          "subtitle": "只有既有登录状态允许时才触发发评。"
+        },
+        {
+          "type": "progress",
+          "title": "加载中…",
+          "subtitle": "只在页脚更新，已加载评论不清空。"
+        }
+      ],
+      "desktopNotes": "预览保持 max 640 的阅读列；评论楼中楼继续复用既有层。",
+      "mobileNotes": "顶部保留返回，评论列表可拉刷新，长文换行。",
+      "motion": "页面 push 入场 280ms、出场 180ms；桌面短位移加淡入；新导航从当前值中断；减弱动效 0ms。 拉刷新由既有拖动距离驱动。",
+      "verify": "长文滚动、真实来源 host=audio；点返回回到同一曲目，单独测空/错/无更多与楼中楼。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "audio-queue",
+      "title": "播放列表 · 分 P 与当前项",
+      "kind": "player",
+      "description": "队列是播放操作，不是独立导航。〈当前播放〉同时用标记、文字和浅强调底，删除保留原位置与语义。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 合成示例",
+          "value": "音频",
+          "art": "salt-tide",
+          "artRatio": "1:1",
+          "palette": [
+            "#18253e",
+            "#718394",
+            "#e7b6a8"
+          ],
+          "asset": "CSS 生成的方形海面渐变与三条等距细弧，不用真实歌曲封面；实际实现只用当前音频的现有封面资源"
+        },
+        {
+          "type": "row",
+          "title": "海盐放映室",
+          "subtitle": "UP 主",
+          "value": "查看主页"
+        },
+        {
+          "type": "metric",
+          "title": "播放量",
+          "subtitle": "示例稿件 · 2026-10-15",
+          "value": "1.6万"
+        },
+        {
+          "type": "row",
+          "title": "简介",
+          "subtitle": "收录一小段海边的风声与钢琴。"
+        },
+        {
+          "type": "tabs",
+          "title": "互动",
+          "items": [
+            {
+              "title": "点赞",
+              "value": "128"
+            },
+            {
+              "title": "投币",
+              "value": "21"
+            },
+            {
+              "title": "收藏",
+              "value": "59"
+            },
+            {
+              "title": "评论",
+              "value": "12"
+            },
+            {
+              "title": "分享"
+            },
+            {
+              "title": "看MV",
+              "state": "conditional"
+            }
+          ]
+        },
+        {
+          "type": "progress",
+          "title": "播放进度",
+          "subtitle": "拖动中预览时刻，松手定位",
+          "value": "01:12 / 03:48",
+          "state": "playing",
+          "progress": 0.315
+        },
+        {
+          "type": "player",
+          "title": "播放控制",
+          "subtitle": "当前：顺序播放",
+          "value": "暂停",
+          "state": "playing",
+          "items": [
+            {
+              "title": "播放设置"
+            },
+            {
+              "title": "上一首"
+            },
+            {
+              "title": "暂停",
+              "state": "primary"
+            },
+            {
+              "title": "下一首"
+            },
+            {
+              "title": "播放列表"
+            }
+          ]
+        },
+        {
+          "type": "dialog",
+          "title": "播放列表",
+          "items": [
+            {
+              "type": "action",
+              "title": "加载前面的",
+              "subtitle": "在可向前加载时才显示"
+            },
+            {
+              "type": "row",
+              "title": "潮汐留声机",
+              "subtitle": "当前播放 · 合成示例",
+              "value": "正在播放",
+              "state": "active"
+            },
+            {
+              "type": "row",
+              "title": "夜列车",
+              "subtitle": "多 P · 已展开",
+              "state": "expanded"
+            },
+            {
+              "type": "row",
+              "title": "P1 车窗",
+              "subtitle": "分 P · 缩进"
+            },
+            {
+              "type": "row",
+              "title": "P2 晚星",
+              "subtitle": "分 P · 缩进"
+            },
+            {
+              "type": "row",
+              "title": "未读海图",
+              "subtitle": "下一条",
+              "value": "移除"
+            },
+            {
+              "type": "action",
+              "title": "关闭",
+              "subtitle": "仅关闭列表，不暂停",
+              "value": "关闭",
+              "state": "quiet"
+            }
+          ],
+          "presentation": "sheet",
+          "footer": [
+            "关闭"
+          ]
+        }
+      ],
+      "desktopNotes": "底部居中，宽度沿用 ≤640；主内容余量，不让宽屏变超长满宽列表。当前行的焦点和滚动恢复。",
+      "mobileNotes": "竖屏初始高度约 70% 可视区，底部安全区内保留关闭按钮；横屏按可用高收口，列表滚动。",
+      "motion": "面板由底部进入 280ms、退场 180ms；支持拖拽的路径按当前高度 1:1 跟手，松手按位置与投影速度落位（120–300ms）；列表与手势交接、重开按现有策略。减弱动效 0ms。 前面还有内容时保留顶部拉取优先，仅把手接管面板，避免争抢。",
+      "verify": "首次定位当前项；关闭重开记原滚动，顶部载入/底部续页；只有非当前的顶级条目有移除，当前多 P 项保留展收箭头，分 P 保持原回调。",
+      "presentation": "sheet",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "audio-settings",
+      "title": "播放设置 · 倍速与模式",
+      "kind": "player",
+      "description": "倍速和播放模式与排序是不同操作；保持倍速滑动反馈和四档名称。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 合成示例",
+          "value": "音频",
+          "art": "salt-tide",
+          "artRatio": "1:1",
+          "palette": [
+            "#18253e",
+            "#718394",
+            "#e7b6a8"
+          ],
+          "asset": "CSS 生成的方形海面渐变与三条等距细弧，不用真实歌曲封面；实际实现只用当前音频的现有封面资源"
+        },
+        {
+          "type": "row",
+          "title": "海盐放映室",
+          "subtitle": "UP 主",
+          "value": "查看主页"
+        },
+        {
+          "type": "metric",
+          "title": "播放量",
+          "subtitle": "示例稿件 · 2026-10-15",
+          "value": "1.6万"
+        },
+        {
+          "type": "row",
+          "title": "简介",
+          "subtitle": "收录一小段海边的风声与钢琴。"
+        },
+        {
+          "type": "tabs",
+          "title": "互动",
+          "items": [
+            {
+              "title": "点赞",
+              "value": "128"
+            },
+            {
+              "title": "投币",
+              "value": "21"
+            },
+            {
+              "title": "收藏",
+              "value": "59"
+            },
+            {
+              "title": "评论",
+              "value": "12"
+            },
+            {
+              "title": "分享"
+            },
+            {
+              "title": "看MV",
+              "state": "conditional"
+            }
+          ]
+        },
+        {
+          "type": "progress",
+          "title": "播放进度",
+          "subtitle": "拖动中预览时刻，松手定位",
+          "value": "01:12 / 03:48",
+          "state": "playing",
+          "progress": 0.315
+        },
+        {
+          "type": "player",
+          "title": "播放控制",
+          "subtitle": "当前：顺序播放",
+          "value": "暂停",
+          "state": "playing",
+          "items": [
+            {
+              "title": "播放设置"
+            },
+            {
+              "title": "上一首"
+            },
+            {
+              "title": "暂停",
+              "state": "primary"
+            },
+            {
+              "title": "下一首"
+            },
+            {
+              "title": "播放列表"
+            }
+          ]
+        },
+        {
+          "type": "dialog",
+          "title": "播放设置",
+          "items": [
+            {
+              "type": "progress",
+              "title": "播放倍速(1.0)",
+              "subtitle": "0.5× 至 2.0×；实际范围读现有状态",
+              "value": "1.0×",
+              "state": "selected",
+              "progress": 0.33
+            },
+            {
+              "type": "tabs",
+              "title": "播放模式",
+              "items": [
+                {
+                  "title": "播完暂停"
+                },
+                {
+                  "title": "顺序播放",
+                  "state": "selected"
+                },
+                {
+                  "title": "单个循环"
+                },
+                {
+                  "title": "列表循环"
+                }
+              ]
+            }
+          ],
+          "presentation": "sheet"
+        }
+      ],
+      "desktopNotes": "居中限宽 ≤640 的底部面板，四档在空间足时等宽。",
+      "mobileNotes": "横屏短高允许正文滚动；很窄时 2×2 排列四档，标签不缩小、不覆盖。",
+      "motion": "面板由底部进入 280ms、退场 180ms；支持拖拽的路径按当前高度 1:1 跟手，松手按位置与投影速度落位（120–300ms）；列表与手势交接、重开按现有策略。减弱动效 0ms。 倍速 slider 1:1，无出入动画参与拖动。",
+      "verify": "拖动中实时值、松手仅提交一次；播放模式不会无意切排序。",
+      "presentation": "sheet",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "audio-order",
+      "title": "排序 · 锚定顶栏",
+      "kind": "player",
+      "description": "排序仅改变既有四档顺序。选中态显示对勾和语义而非只靠颜色。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 合成示例",
+          "value": "音频",
+          "art": "salt-tide",
+          "artRatio": "1:1",
+          "palette": [
+            "#18253e",
+            "#718394",
+            "#e7b6a8"
+          ],
+          "asset": "CSS 生成的方形海面渐变与三条等距细弧，不用真实歌曲封面；实际实现只用当前音频的现有封面资源"
+        },
+        {
+          "type": "row",
+          "title": "海盐放映室",
+          "subtitle": "UP 主",
+          "value": "查看主页"
+        },
+        {
+          "type": "metric",
+          "title": "播放量",
+          "subtitle": "示例稿件 · 2026-10-15",
+          "value": "1.6万"
+        },
+        {
+          "type": "row",
+          "title": "简介",
+          "subtitle": "收录一小段海边的风声与钢琴。"
+        },
+        {
+          "type": "tabs",
+          "title": "互动",
+          "items": [
+            {
+              "title": "点赞",
+              "value": "128"
+            },
+            {
+              "title": "投币",
+              "value": "21"
+            },
+            {
+              "title": "收藏",
+              "value": "59"
+            },
+            {
+              "title": "评论",
+              "value": "12"
+            },
+            {
+              "title": "分享"
+            },
+            {
+              "title": "看MV",
+              "state": "conditional"
+            }
+          ]
+        },
+        {
+          "type": "progress",
+          "title": "播放进度",
+          "subtitle": "拖动中预览时刻，松手定位",
+          "value": "01:12 / 03:48",
+          "state": "playing",
+          "progress": 0.315
+        },
+        {
+          "type": "player",
+          "title": "播放控制",
+          "subtitle": "当前：顺序播放",
+          "value": "暂停",
+          "state": "playing",
+          "items": [
+            {
+              "title": "播放设置"
+            },
+            {
+              "title": "上一首"
+            },
+            {
+              "title": "暂停",
+              "state": "primary"
+            },
+            {
+              "title": "下一首"
+            },
+            {
+              "title": "播放列表"
+            }
+          ]
+        },
+        {
+          "type": "dialog",
+          "title": "排序",
+          "items": [
+            {
+              "type": "row",
+              "title": "无序"
+            },
+            {
+              "type": "row",
+              "title": "正序",
+              "value": "当前",
+              "state": "selected"
+            },
+            {
+              "type": "row",
+              "title": "倒序"
+            },
+            {
+              "type": "row",
+              "title": "随机"
+            }
+          ],
+          "presentation": "menu",
+          "anchor": "top-end"
+        }
+      ],
+      "desktopNotes": "菜单锚定排序图标右下，现有顺序保留。",
+      "mobileNotes": "竖/横屏都从顶栏锚点开，触控区至少 44，屏幕边缘夹紧。",
+      "motion": "浮层入场 160ms：锚点 0.92→1 + 淡入；退场 110ms。Esc 或遮罩关闭后焦点回锚点，重开从当前状态接续。减弱动效 0ms。",
+      "verify": "点击每档只提交一次；Esc、点击外部关闭不产生排序写入。",
+      "presentation": "menu",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "audio-share",
+      "title": "音频 · 分享选项",
+      "kind": "player",
+      "description": "保留现有分享动作与平台/登录条件。共享的「分享至消息」编辑面板另由 #993 定义。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 合成示例",
+          "value": "音频",
+          "art": "salt-tide",
+          "artRatio": "1:1",
+          "palette": [
+            "#18253e",
+            "#718394",
+            "#e7b6a8"
+          ],
+          "asset": "CSS 生成的方形海面渐变与三条等距细弧，不用真实歌曲封面；实际实现只用当前音频的现有封面资源"
+        },
+        {
+          "type": "row",
+          "title": "海盐放映室",
+          "subtitle": "UP 主",
+          "value": "查看主页"
+        },
+        {
+          "type": "metric",
+          "title": "播放量",
+          "subtitle": "示例稿件 · 2026-10-15",
+          "value": "1.6万"
+        },
+        {
+          "type": "row",
+          "title": "简介",
+          "subtitle": "收录一小段海边的风声与钢琴。"
+        },
+        {
+          "type": "tabs",
+          "title": "互动",
+          "items": [
+            {
+              "title": "点赞",
+              "value": "128"
+            },
+            {
+              "title": "投币",
+              "value": "21"
+            },
+            {
+              "title": "收藏",
+              "value": "59"
+            },
+            {
+              "title": "评论",
+              "value": "12"
+            },
+            {
+              "title": "分享"
+            },
+            {
+              "title": "看MV",
+              "state": "conditional"
+            }
+          ]
+        },
+        {
+          "type": "progress",
+          "title": "播放进度",
+          "subtitle": "拖动中预览时刻，松手定位",
+          "value": "01:12 / 03:48",
+          "state": "playing",
+          "progress": 0.315
+        },
+        {
+          "type": "player",
+          "title": "播放控制",
+          "subtitle": "当前：顺序播放",
+          "value": "暂停",
+          "state": "playing",
+          "items": [
+            {
+              "title": "播放设置"
+            },
+            {
+              "title": "上一首"
+            },
+            {
+              "title": "暂停",
+              "state": "primary"
+            },
+            {
+              "title": "下一首"
+            },
+            {
+              "title": "播放列表"
+            }
+          ]
+        },
+        {
+          "type": "dialog",
+          "title": "分享",
+          "items": [
+            {
+              "type": "action",
+              "title": "复制链接"
+            },
+            {
+              "type": "action",
+              "title": "其它app打开"
+            },
+            {
+              "type": "action",
+              "title": "分享视频",
+              "subtitle": "平台能力开时显示"
+            },
+            {
+              "type": "action",
+              "title": "分享至动态",
+              "subtitle": "宿主条件开时显示"
+            },
+            {
+              "type": "action",
+              "title": "分享至消息",
+              "subtitle": "宿主条件开时显示"
+            }
+          ],
+          "presentation": "modal"
+        }
+      ],
+      "desktopNotes": "居中窄对话框，不随桌面视口拉宽。",
+      "mobileNotes": "保持标题、行宽、点击范围，短高滚动选项，不用横向划动。",
+      "motion": "居中卡片入场 220ms，透明度 0→1、缩放 .96→1；退场 150ms。从当前值反转；Esc / 返回按现有业务规则处理。减弱动效 0ms。",
+      "verify": "隐藏不可用项；复制成功走源 Toast；选消息进入共享面板且关闭返回音频。",
+      "presentation": "modal",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "music-detail",
+      "title": "音乐详情 · 榜单与热度",
+      "kind": "detail",
+      "description": "信息卡、榜单、趋势、评论形成音乐专属阅读顺序。不出现音频播放器的播放键或虚构的播放入口。 标题保持搜索入口，艺人仍可跳转空间；保留发行日期、成就标签与原唱／专辑信息的显示条件。",
+      "content": [
+        {
+          "type": "hero",
+          "title": "潮汐留声机",
+          "subtitle": "海盐放映室 · 发行日期：2026-10-15（均为示例） · 点标题按歌名搜索",
+          "value": "音乐",
+          "art": "salt-tide",
+          "artRatio": "1:1",
+          "palette": [
+            "#18253e",
+            "#718394",
+            "#e7b6a8"
+          ],
+          "asset": "CSS 生成的方形海面渐变与三条等距细弧，不用真实歌曲封面；实际实现只用当前音频的现有封面资源"
+        },
+        {
+          "type": "row",
+          "title": "海盐放映室",
+          "subtitle": "艺人 · 可前往空间"
+        },
+        {
+          "type": "row",
+          "title": "看MV",
+          "subtitle": "仅在存在关联稿件时显示"
+        },
+        {
+          "type": "row",
+          "title": "原唱 · 专辑 · 出处",
+          "subtitle": "只有服务端存在对应字段时才分行显示；示例不填虚构资料。"
+        },
+        {
+          "type": "section",
+          "title": "热歌榜排名"
+        },
+        {
+          "type": "metric",
+          "title": "热度",
+          "value": "58"
+        },
+        {
+          "type": "metric",
+          "title": "总播放量",
+          "value": "1.6万"
+        },
+        {
+          "type": "row",
+          "title": "使用稿件量",
+          "subtitle": "打开使用该 BGM 的视频",
+          "value": "36"
+        },
+        {
+          "type": "grid",
+          "title": "歌曲热度",
+          "subtitle": "仅有曲线数据时显示；横轴只挑能看清的刻度。",
+          "state": "chart",
+          "items": [
+            {
+              "title": "10/15",
+              "value": "35"
+            },
+            {
+              "title": "10/17",
+              "value": "52"
+            },
+            {
+              "title": "10/20",
+              "value": "44"
+            },
+            {
+              "title": "10/23",
+              "value": "58"
+            }
+          ],
+          "graph": "line"
+        },
+        {
+          "type": "section",
+          "title": "评论"
+        },
+        {
+          "type": "row",
+          "title": "晚星（示例）",
+          "subtitle": "这里适合收藏夜里听。",
+          "value": "7"
+        },
+        {
+          "type": "tabs",
+          "title": "底部操作（按既有设置显示）",
+          "items": [
+            {
+              "title": "分享"
+            },
+            {
+              "title": "想听",
+              "value": "38"
+            }
+          ]
+        }
+      ],
+      "desktopNotes": "曲目信息与热度在 640 左右阅读列内，榜单三项同排但只有使用稿件量可跳转。",
+      "mobileNotes": "顺序不变；有长标题时改堆叠，不挤压榜单。保留饱满但不挡评论的「分享／想听」底栏，受既有设置控制。",
+      "motion": "页面 push 入场 280ms、出场 180ms；桌面短位移加淡入；新导航从当前值中断；减弱动效 0ms。 内容标题在信息卡滚离后切入；不动画曲线每次滚动。",
+      "verify": "无热度/发行信息不伪造数据；打开艺人空间或使用稿件再返回，保持同一页面与列表位置。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "music-videos",
+      "title": "使用该 BGM 的视频",
+      "kind": "list",
+      "description": "顶部固定 BGM 缩略图、名称、实际稿件计数。保留 FeedGrid 比例/虚拟化，不改排序或分页。",
+      "content": [
+        {
+          "type": "row",
+          "title": "潮汐留声机",
+          "subtitle": "共 36 条视频（合成示例）",
+          "value": "BGM"
+        },
+        {
+          "type": "grid",
+          "title": "使用该 BGM 的视频",
+          "artRatio": "16:10",
+          "items": [
+            {
+              "title": "傍晚走过堤岸",
+              "subtitle": "小岛信号（示例）",
+              "value": "04:18",
+              "art": "salt-tide"
+            },
+            {
+              "title": "六站之外的海",
+              "subtitle": "留声笔记（示例）",
+              "value": "02:34",
+              "art": "night-train"
+            },
+            {
+              "title": "雨落进空相框",
+              "subtitle": "浅蓝气象（示例）",
+              "value": "01:51",
+              "art": "window-rain"
+            },
+            {
+              "title": "周末的港口散步",
+              "subtitle": "潮线（示例）",
+              "value": "08:09",
+              "art": "warm-quay"
+            }
+          ]
+        }
+      ],
+      "desktopNotes": "缩略图标题固定，FeedGrid 随宽度增列；实际视频卡保留 16:10。",
+      "mobileNotes": "窄屏只改列数，不压元信息；下拉刷新不改变曲目的筛选范围。",
+      "motion": "页面 push 入场 280ms、出场 180ms；桌面短位移加淡入；新导航从当前值中断；减弱动效 0ms。 换列不做长动画，保留实际列表锚点。",
+      "verify": "卡片打开原视频详情；返回列表保持滚动，有数据/无数据/失败分别验证。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "music-error",
+      "title": "音乐详情 · 加载失败",
+      "kind": "detail",
+      "description": "标题只显示宿主真实信息。错误区解释动作，不把失败画成暂无相关视频。",
+      "content": [
+        {
+          "type": "empty",
+          "title": "音乐详情加载失败",
+          "subtitle": "连接未完成。以下错误仅用于设计示例，不是实际请求结果。",
+          "state": "error"
+        },
+        {
+          "type": "action",
+          "title": "重试",
+          "subtitle": "沿用 MusicFeed.retry()",
+          "value": "重试",
+          "state": "primary"
+        }
+      ],
+      "desktopNotes": "错误说明在阅读列内，按钮位置稳定。",
+      "mobileNotes": "错误文案可换行；短高能滚动到重试。",
+      "motion": "页面 push 入场 280ms、出场 180ms；桌面短位移加淡入；新导航从当前值中断；减弱动效 0ms。 重试不切换路由，保留原加载态。",
+      "verify": "网络失败文案与 retry 回调真实；不存在内容不是错误。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    }
+  ],
+  "implementation_notes": {
+    "live_assets": "Production reads Audio.cover and MusicFeed/MusicVideos.cover; synthetic preview art is not bundled. Existing cover_card BGM art uses 16:10.",
+    "motion": "Transport seek is 1:1 while dragging and commits on release; BottomSheet owns the queue/settings gestures and Motion tokens. Native share uses existing platform actions; other overlay work belongs to #993.",
+    "layout": "Use available route width (not physical screen), existing Design/MineToolsStyle tokens, audio cap 1070, reply cap 640, music reading cap 760, BGM grid reuses FeedGrid.",
+    "qa": "docs/qa/UI-992-AUDIO-MUSIC.md"
+  }
+}

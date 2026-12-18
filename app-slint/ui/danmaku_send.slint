@@ -12,7 +12,8 @@
 // 视觉按 design/ui/DESIGN.md：实心 panel 底 + 玻璃细边 + 柔影、
 // 强调色只用在选中项与发送键上；点面板外面关（草稿保留）。
 import { Slider } from "std-widgets.slint";
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
+import { PlayerOverlayStyle } from "player_overlay_style.slint";
 import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
 
@@ -70,8 +71,8 @@ component RoundIcon inherits Rectangle {
     in property <color> tint: Design.text-secondary;
     in property <bool> enabled: true;
     callback clicked();
-    width: 40px;
-    height: 40px;
+    width: PlayerOverlayStyle.hit;
+    height: PlayerOverlayStyle.hit;
     border-radius: 20px;
     background: touch.pressed && root.enabled ? Design.pressed : touch.has-hover && root.enabled ? Design.hover : transparent;
     Image {
@@ -95,7 +96,7 @@ component Segment inherits Rectangle {
     in property <string> text;
     in property <bool> selected;
     callback clicked();
-    height: 32px;
+    height: PlayerOverlayStyle.hit;
     horizontal-stretch: 1;
     border-radius: 8px;
     background: root.selected ? Design.soft-accent : touch.has-hover ? Design.hover : Design.pressed;
@@ -310,86 +311,91 @@ component Sheet inherits Rectangle {
     }
 
     // 样式区一直在，收起时落在面板下沿之外、被 `clip` 裁掉（也收不到点击）。
-    style := VerticalLayout {
-        x: 0;
+    Flickable {
+        x: 0px;
         y: root.row-height + 1px;
         width: root.width;
-        height: self.preferred-height;
-        padding-left: 16px;
-        padding-right: 16px;
-        padding-top: 12px;
-        padding-bottom: 16px;
-        spacing: 12px;
-        OptionRow {
-            title: "弹幕字号";
-            for t[i] in ["小", "标准"]: Segment {
-                text: t;
-                selected: DanmakuSend.font == i;
-                clicked => {
-                    DanmakuSend.pick-font(i);
-                }
-            }
-        }
-
-        OptionRow {
-            title: "弹幕样式";
-            for t[i] in ["滚动", "顶部", "底部"]: Segment {
-                text: t;
-                selected: DanmakuSend.mode == i;
-                clicked => {
-                    DanmakuSend.pick-mode(i);
-                }
-            }
-        }
-
-        HorizontalLayout {
-            spacing: 16px;
-            Text {
-                width: 64px;
-                text: "弹幕颜色";
-                font-size: 15px;
-                color: Design.text-primary;
-                vertical-alignment: top;
-            }
-
-            SwatchGrid {
-                horizontal-stretch: 1;
-            }
-        }
-
-        if DanmakuSend.up: Rectangle {
-            height: 32px;
-            HorizontalLayout {
-                spacing: 10px;
-                Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    width: 20px;
-                    height: 20px;
-                    border-radius: 5px;
-                    border-width: DanmakuSend.badge ? 0 : 2px;
-                    border-color: Design.text-secondary;
-                    background: DanmakuSend.badge ? Design.accent : transparent;
-                    if DanmakuSend.badge: Image {
-                        source: @image-url("icons/check.svg");
-                        colorize: Design.on-accent;
-                        width: 16px;
-                        height: 16px;
+        height: max(0px, root.height - self.y);
+        content-height: style.preferred-height;
+        style := VerticalLayout {
+            width: root.width;
+            height: self.preferred-height;
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 16px;
+            spacing: 12px;
+            OptionRow {
+                title: "弹幕字号";
+                for t[i] in ["小", "标准"]: Segment {
+                    text: t;
+                    selected: DanmakuSend.font == i;
+                    clicked => {
+                        DanmakuSend.pick-font(i);
                     }
                 }
+            }
 
+            OptionRow {
+                title: "弹幕样式";
+                for t[i] in ["滚动", "顶部", "底部"]: Segment {
+                    text: t;
+                    selected: DanmakuSend.mode == i;
+                    clicked => {
+                        DanmakuSend.pick-mode(i);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
                 Text {
-                    text: "带 UP 身份标识";
+                    width: 64px;
+                    text: "弹幕颜色";
                     font-size: 15px;
                     color: Design.text-primary;
-                    vertical-alignment: center;
+                    vertical-alignment: top;
+                }
+
+                SwatchGrid {
                     horizontal-stretch: 1;
                 }
             }
 
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    DanmakuSend.toggle-badge();
+            if DanmakuSend.up: Rectangle {
+                height: 32px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 5px;
+                        border-width: DanmakuSend.badge ? 0 : 2px;
+                        border-color: Design.text-secondary;
+                        background: DanmakuSend.badge ? Design.accent : transparent;
+                        if DanmakuSend.badge: Image {
+                            source: @image-url("icons/check.svg");
+                            colorize: Design.on-accent;
+                            width: 16px;
+                            height: 16px;
+                        }
+                    }
+
+                    Text {
+                        text: "带 UP 身份标识";
+                        font-size: 15px;
+                        color: Design.text-primary;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        DanmakuSend.toggle-badge();
+                    }
                 }
             }
         }
@@ -568,31 +574,42 @@ component Picker inherits Rectangle {
 
 // 叠在详情页（含全屏播放器）上的一层：遮罩（点了关面板，草稿保留）+ 底部面板，
 // 取色框再叠在最上面。
-export component DanmakuSendLayer inherits FadeIn {
-    // 软键盘挡住本层下面多少：面板贴着键盘上沿（#757 第 41 项）。
+export component DanmakuSendLayer inherits Rectangle {
+    in property <length> safe-left;
+    in property <length> safe-right;
+    in property <length> safe-bottom;
+    // 外层按需创建时等同已打开；常驻详情页显式传入 requested 以保留退场动画。
+    in property <bool> requested: true;
+    property <length> usable-width: max(0px, root.width - root.safe-left - root.safe-right);
+    property <float> reveal: root.requested ? 1 : 0;
+    animate reveal {
+        duration: root.requested ? Motion.enter : Motion.exit;
+        easing: root.requested ? Motion.enter-ease : Motion.exit-ease;
+    }
+    // 软键盘占高 Rust 去抖后只给终点（#868），仍按已有策略只做一次系统过渡。
     property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
-    // 键盘占高 Rust 去抖后只给终点（#868），这里补 250 ms 过渡，面板随键盘平滑
-    // 移动一次，与登录面板一致（#880）；开了减少动态效果时直接到位。
     animate kb {
         duration: Design.reduce-motion ? 0ms : 250ms;
         easing: ease-out;
     }
-    background: Design.modal-scrim;
-    TouchArea {
-        clicked => {
-            DanmakuSend.close();
+
+    if root.requested || root.reveal > 0.001: Rectangle {
+        clip: true;
+        background: Design.modal-scrim.with-alpha(Design.modal-scrim.alpha / 255 * root.reveal);
+        TouchArea {
+            clicked => { if root.requested { DanmakuSend.close(); } }
         }
-    }
-
-    Sheet {
-        avail-height: root.height - root.kb;
-        width: min(root.width, 450px);
-        x: (root.width - self.width) / 2;
-        y: max(0px, root.height - root.kb - self.height);
-    }
-
-    if DanmakuSend.picker-open: Picker {
-        width: root.width;
-        height: root.height;
+        Sheet {
+            avail-height: max(0px, root.height - max(root.kb, root.safe-bottom));
+            width: min(root.usable-width, 450px);
+            x: root.safe-left + (root.usable-width - self.width) / 2;
+            y: max(0px, root.height - max(root.kb, root.safe-bottom) - self.height)
+                + self.height * (1 - root.reveal);
+        }
+        if root.requested && DanmakuSend.picker-open: Picker {
+            width: root.width;
+            height: root.height;
+        }
+        if !root.requested: TouchArea { }
     }
 }

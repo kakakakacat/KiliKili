@@ -22,6 +22,7 @@ mod messages;
 mod mine_tools;
 mod msg_slots;
 mod offline_cache;
+mod player_back;
 mod player_layout;
 mod player_menu;
 mod reply_compose;

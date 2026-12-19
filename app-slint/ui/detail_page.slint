@@ -886,11 +886,12 @@ component DetailMoreMenu inherits PopupWindow {
 // 详情页顶栏（设计稿 Watch）：返回；手机右边「⋯」，桌面正中搜索框、右边
 // 「⋯」与头像。设计稿四项快捷操作里没有「缓存」，它和「刷新」收在「⋯」里。
 //
-// #757 第 7 项：去掉 KiliKili 字标；有播放器时返回键挪进播放器控制层
-//（`show-back` 为假），手机档整条顶栏都不显示，「⋯」也挪到播放器顶栏。
+// #757 第 7 项：有播放器时默认将返回键挪进控制层；手机档的「⋯」也挪过去。
+// #1031：Windows 窄窗播放时这里只放页面级返回键，「⋯」仍留在播放器。
 component DetailTopBar inherits Rectangle {
     in property <bool> compact;
     in property <bool> show-back: true;
+    in property <bool> back-only;
     callback back();
     callback refresh();
     callback search();
@@ -901,10 +902,13 @@ component DetailTopBar inherits Rectangle {
         x: root.compact ? 2px : 18px;
         y: (parent.height - self.height) / 2;
         compact: root.compact;
-        // 所有者嫌返回键小、不好点（#757 第 12 项），比「⋯」大一号。
-        width: root.compact ? 52px : 44px;
+        // #757：比「⋯」大一号。Windows 窄窗保持 44 的触区，完整留在 48 高的顶栏内。
+        width: root.compact && !root.back-only ? 52px : 44px;
         icon-size: 26px;
         icon: @image-url("icons/kk_back.svg");
+        accessible-role: button;
+        accessible-label: "返回";
+        accessible-action-default => { root.back(); }
         clicked => {
             root.back();
         }
@@ -919,6 +923,7 @@ component DetailTopBar inherits Rectangle {
     }
 
     more := BarButton {
+        visible: !root.back-only;
         x: root.compact ? parent.width - 2px - self.width : parent.width - 32px - 36px - 12px - self.width;
         y: (parent.height - self.height) / 2;
         compact: root.compact;
@@ -2158,6 +2163,7 @@ component Tabs inherits Rectangle {
 }
 
 export component DetailPage inherits Rectangle {
+    in property <bool> windows-player-back;
     callback back();
     // 露出时认领评论区（#782，见 `ReplyFeed.host`）。
     changed visible => {
@@ -2191,16 +2197,17 @@ export component DetailPage inherits Rectangle {
     // 唯一的加载圈（#757 第 32 项）：详情加载中，或播放器在取流 / 缓冲。
     property <bool> loading-shown: DetailFeed.phase == FeedPhase.loading
         || (root.has-player && (Player.phase == PlayerPhase.loading || (Player.phase == PlayerPhase.ready && Player.buffering)));
-    // 顶栏：全屏不显示；手机档有播放器时也不显示，返回与「⋯」在播放器控制层
-    // 里（#757 第 7 项）。加载中、出错、没有播放器时仍要靠它返回。
-    property <bool> top-bar-shown: !Player.fullscreen && (root.wide || !root.has-player);
+    // 顶栏全屏不显示；#1031 Windows 正常播放的返回键固定在页面，不能随控件淡出。
+    // 其他平台维持 #757 的窄屏行为，加载中、出错、没有播放器仍可从顶栏返回。
+    property <bool> page-player-back: root.windows-player-back && root.has-player && !Player.fullscreen;
+    property <bool> top-bar-shown: !Player.fullscreen && (root.wide || !root.has-player || root.page-player-back);
     property <length> compact-player-height: 56px;
     property <length> landscape-player-height: min(narrow-slot.height, narrow-slot.width * 9 / 16);
     // 沉浸状态栏（#757 第 34 项，基线 `video/view.dart` 的 `SimpleAppBar`）：
     // 手机档有播放器时，状态栏那一条由 AppWindow 画成黑色、接上播放器；竖屏
     // 播放区往上折叠时按折叠比例渐变到页面底色（同下面 56px 条的淡入），
     // 过半后图标改深色。宽窗口有自己的顶栏，不接。
-    out property <bool> immersive-top: root.has-player && !root.wide && !Player.fullscreen;
+    out property <bool> immersive-top: root.has-player && !root.wide && !Player.fullscreen && !root.page-player-back;
     out property <float> immersive-fade: root.portrait-player && root.can-compact-player
         ? clamp((root.landscape-player-height - narrow-fold.current-height)
             / max(1px, root.landscape-player-height - root.compact-player-height), 0, 1)
@@ -2367,7 +2374,8 @@ export component DetailPage inherits Rectangle {
             visible: root.top-bar-shown;
             height: !root.top-bar-shown ? 0px : root.wide ? 64px : 48px;
             compact: !root.wide;
-            show-back: !root.has-player;
+            show-back: !root.has-player || root.page-player-back;
+            back-only: root.page-player-back && !root.wide;
             back => {
                 root.back();
             }
@@ -2772,8 +2780,8 @@ export component DetailPage inherits Rectangle {
                 clip: true;
                 audio-entry: true;
                 episode-bottom-sheet: Theme.touch && !wide && !Player.fullscreen;
-                // 返回键随控制层显隐（#757 第 7 项）；全屏时先退出全屏。
-                show-back: true;
+                // 正常 Windows 窗口在页面顶栏返回；全屏及其他平台保留原控制层入口。
+                show-back: !root.page-player-back;
                 back => {
                     if Player.fullscreen {
                         Player.toggle-fullscreen();
@@ -2781,7 +2789,7 @@ export component DetailPage inherits Rectangle {
                         root.back();
                     }
                 }
-                more-items: !root.top-bar-shown && !Player.fullscreen ? ["缓存", "刷新"] : [];
+                more-items: !root.wide && !Player.fullscreen ? ["缓存", "刷新"] : [];
                 more-item(i) => {
                     if i == 0 {
                         DetailFeed.download();

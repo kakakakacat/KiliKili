@@ -42,6 +42,7 @@
     },
     "desktop": {
       "player": "radius media-radius (slot and VideoPlayer overlay)",
+      "windows_back": "Windows 普通点播的返回键固定在页面顶栏左侧、标题栏下方；复用细箭头与既有返回回调。窄窗顶栏只放返回，播放器的 ⋯ 仍含缓存、刷新。视频全屏和其他平台沿用播放器内的返回键（#1031）",
       "cards": ["GlassCard(pad 18): TitleBlock + UpInfo/QuickActions row", "right column GlassCard(pad 16): RelatedList"],
       "source": "approved concept structure; paddings inferred"
     },

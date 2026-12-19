@@ -1428,16 +1428,22 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
     }
-    // 缓冲（#617，基线 `Pref.initBuffer` / `initLiveBuffer`）；本地文件不缓冲
-    // （基线 `FileSource` 时 `cache: no`）。
+    #[cfg(target_os = "ios")]
+    let ios_audio_only = crate::ios_host::audio_only();
+    #[cfg(not(target_os = "ios"))]
+    let ios_audio_only = false;
+    // 只给正在打开的普通在线视频多留前向空间；不另发请求，也不等待缓存填满。
+    // 直播、iOS 后台纯音频起播沿用基线；本地文件不缓冲（#617、#1041）。
     let mut buffer = if c.local.is_some() {
         vec![("cache", "no".to_owned())]
-    } else {
+    } else if c.live || ios_audio_only {
         bili_core::prefs::buffer_options(&settings, c.live, effective_speed(c))
+    } else {
+        bili_core::prefs::online_video_buffer_options(&settings, effective_speed(c))
     };
     // 后台自动换集或取流结束时也沿用当前输出状态，不能等已经错过的生命周期通知。
     #[cfg(target_os = "ios")]
-    if crate::ios_host::audio_only() {
+    if ios_audio_only {
         buffer.push(("vid", "no".to_owned()));
     }
     // 音量均衡（#652，目前只有离线播放带）：上一次设过、这次不要时清掉。

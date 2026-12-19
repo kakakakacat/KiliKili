@@ -706,6 +706,15 @@ fn strings(v: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ))
 }
 
+/// 开关显示与点击都以同一份配置为准，避免把表中的默认值当成代理的实际默认值。
+fn switch_on(key: &str, s: &Settings) -> bool {
+    if key == extra::KEY_HTTP_AUTO {
+        extra::http_auto_on(s)
+    } else {
+        s.bool(key)
+    }
+}
+
 fn row(it: &Item, s: &Settings) -> SettingItem {
     let mut r = SettingItem {
         kind: 0,
@@ -720,7 +729,7 @@ fn row(it: &Item, s: &Settings) -> SettingItem {
     match it.kind {
         Kind::Switch { key, split } => {
             r.kind = if split.is_some() { 2 } else { 1 };
-            r.on = s.bool(key);
+            r.on = switch_on(key, s);
         }
         Kind::Popup { key, labels, .. } => {
             r.kind = 3;
@@ -1228,7 +1237,7 @@ fn write(row: usize, key: &str, value: SettingValue) -> bool {
 /// 切第 `row` 行的开关（基线 `SetSwitchItem.switchChange`）。
 fn flip_switch(row: usize) {
     let Some((key, on)) = with_state(|s| match s.items.get(row)?.kind {
-        Kind::Switch { key, .. } => Some((key, s.store.settings().bool(key))),
+        Kind::Switch { key, .. } => Some((key, switch_on(key, &s.store.settings()))),
         _ => None,
     })
     .flatten() else {
@@ -2091,6 +2100,69 @@ mod tests {
             let results = search_items(title, &s);
             assert!(results.iter().any(|it| it.title == title && it.advanced));
         }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn http_protocol_switch_uses_effective_preference_on_first_tap() {
+        i_slint_backend_testing::init_no_event_loop();
+        let app = AppWindow::new().expect("创建测试窗口");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("创建测试运行时");
+        let store = Rc::new(Store::in_memory());
+        let credentials = Arc::new(crate::credentials::CredentialStore::in_memory());
+        install(
+            &app,
+            rt.handle().clone(),
+            Arc::new(Session::new(credentials)),
+            store.clone(),
+        );
+        let ui = app.global::<SettingsUi>();
+        let key = extra::KEY_HTTP_AUTO;
+        let protocol_row = || {
+            ui.get_items()
+                .iter()
+                .enumerate()
+                .find(|(_, row)| row.title.as_str() == "允许自动协商 HTTP 协议")
+                .expect("找到 HTTP 协议设置")
+        };
+
+        for (proxy_port, stored, auto) in [
+            (None, None, true),
+            (Some(""), None, true),
+            (Some("8080"), None, false),
+            (Some("8080"), Some(true), true),
+            (Some("8080"), Some(false), false),
+            (None, Some(false), false),
+        ] {
+            store.remove_setting(key);
+            if let Some(stored) = stored {
+                assert!(store.set_setting(key, stored));
+            }
+            assert!(store.set_setting("enableSystemProxy", proxy_port.is_some()));
+            assert!(store.set_setting("systemProxyHost", "127.0.0.1"));
+            assert!(store.set_setting("systemProxyPort", proxy_port.unwrap_or_default()));
+            ui.invoke_select(8);
+
+            let (index, row) = protocol_row();
+            assert_eq!(row.on, auto, "port={proxy_port:?}, stored={stored:?}");
+            let text = if auto { "自动协商" } else { "仅 HTTP/1.1" };
+            assert!(row.subtitle.contains(text));
+            assert_eq!(
+                store.settings().stored(key),
+                stored.map(SettingValue::Bool).as_ref()
+            );
+
+            ui.invoke_item_tap(i32::try_from(index).expect("设置行索引在 i32 范围内"));
+            assert_eq!(
+                store.settings().stored(key),
+                Some(&SettingValue::Bool(!auto))
+            );
+            assert_eq!(protocol_row().1.on, !auto);
+        }
+
+        STATE.set(None);
     }
 
     #[test]

@@ -844,6 +844,45 @@ P09 原先用独立 profile 包（`v0.1.0:tool/navigation_profile/`，已随 #45
 
 性能门槛采用 [RFC-0001 §8.1](../architecture/RFC-0001-rust-slint-migration.md) 的原则：冷启动、CPU、Seek 不劣于同设备基线；内存无持续增长；包体增量可解释。尚无数值基线时先记录 `NO BASELINE`，不得填写 `PASS` 或声称性能改善。硬解、PiP、后台行为与渲染性能不能由虚拟化 CI runner 验收。
 
+### 普通点播的前向预读（#1041）
+
+- 首次启动无自定义缓冲偏好的同一视频，用候选和基准各测编码相同的普通 MP4 与 DASH
+  分轨；正常网与短时降速各测。记录点按到新画面、播放中缓冲次数/总时长、前向缓存
+  时间、缓存/进程内存峰值及网络字节。保持清晰度、倍速、账号、网络与解码模式一致。
+- 在同一视频先向后拖 1–2 秒，再向前拖出缓存范围，随后切画质或切视频；新播放不显示旧帧，
+  后向缓存变短时允许出现一次新的 Range，但不能造成重复下载或无限重试。切后台/返回，
+  核对既有后台播放和画中画策略。用已经显式保存 4 MiB 或 16 秒的旧设置复测，再验证
+  直播、纯音频、离线文件不改变原有缓冲行为。
+- 主机侧可用 [回环探针](../../tool/vod-cache-probe.py)复现：只使用合成素材与本机
+  libmpv 0.40，播放期间按固定时间短暂停发，不使用真实账号、外网或旁路缓存。探针的
+  起播是 mpv 的 playback-restart 事件，不计 UI 或显示器；包缓存峰值不是整个进程
+  RSS/PSS，服务器写出的字节也不代表计费流量。
+
+在空测试目录生成约 13 Mb/s、每秒一个关键帧的合成素材（依赖 FFmpeg 和 libx264）：
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=960x540:rate=30:duration=20 \
+  -f lavfi -i sine=frequency=800:sample_rate=48000:duration=20 \
+  -map 0:v -map 1:a -c:v libx264 -preset ultrafast -threads 4 \
+  -b:v 13M -minrate 13M -maxrate 13M -bufsize 6M \
+  -x264-params 'nal-hrd=cbr:force-cfr=1' -g 30 -c:a aac -b:a 128k \
+  -movflags +faststart prog.mp4
+ffmpeg -i prog.mp4 -map 0:v -c copy -movflags +faststart video.mp4 \
+  -map 0:a -c copy -movflags +faststart audio.m4a
+python3 /path/to/KiliKili/tool/vod-cache-probe.py --outage 4.2 --seek
+```
+
+一次 Linux 回环采样（两种预读策略交替，同一素材各三次，停发 4.2 秒）：
+
+| 片源 | 停发时剩余预读时长中位数 | 缓冲总时长中位数 | 回环起播事件中位数 |
+|---|---:|---:|---:|
+| 普通 MP4 | 2.50 → 3.77 秒 | 1972 → 737 ms | 112 → 110 ms |
+| 分轨 EDL | 2.50 → 3.76 秒 | 1997 → 681 ms | 110 → 108 ms |
+
+以上仅证明合成样本中的缓冲时长缩短；每次仍发生一次缓冲。故意拖动前，普通
+MP4 各一次 HTTP Range、分轨各两次，无重叠字节。另在 3 秒停发样本中，两版本
+均未停播，但候选的 1.5 秒回拖在两类样本都多一次 Range；需用真机核对实际代价。
+
 ### 评论入口定位（#975）
 
 - 用同一正式包从「回复我的」「@我」「我的评论」和含评论锚点的视频链接进入，分别验证主评和楼中楼，包括列表起初未加载的目标。窄屏与宽屏都确认目标行未被吸顶标签或回复层遮住。

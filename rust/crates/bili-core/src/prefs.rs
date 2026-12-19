@@ -159,11 +159,12 @@ pub fn mpv_init_options(s: &Settings, android: bool) -> Vec<(&'static str, Strin
 
 /// mpv `--cache-secs` 的默认值（1000 小时）。
 const MPV_DEFAULT_CACHE_SECS: &str = "3600000";
+const MIB: f64 = 1_048_576.0;
 
-/// 每次打开媒体前设的缓冲选项（基线 `Pref.initBuffer` / `initLiveBuffer`）。
+/// 每次打开媒体前设的基线缓冲选项（`Pref.initBuffer` / `initLiveBuffer`）。
 ///
-/// - 点播：前向 / 后向缓冲都是 `bufferSize` MB，缓冲时长 `bufferSec` 乘倍速，
-///   回滞时长取它的 1/1.5；
+/// - 非直播：前向 / 后向缓冲都是 `bufferSize` MiB，缓冲时长 `bufferSec` 乘倍速，
+///   回滞时长取它的 1/1.5。普通在线视频见 [`online_video_buffer_options`]；
 /// - 直播：`liveBufferSize` 大于 0 时用它，否则用 `bufferSize` 的两倍，不留
 ///   后向缓冲；`liveBufferSec` 大于 0 时才限制缓冲时长。
 ///
@@ -173,7 +174,6 @@ const MPV_DEFAULT_CACHE_SECS: &str = "3600000";
 /// 视频的值。
 #[must_use]
 pub fn buffer_options(s: &Settings, live: bool, speed: f64) -> Vec<(&'static str, String)> {
-    const MB: f64 = 1_048_576.0;
     let size = s.double("bufferSize");
     if live {
         let live_size = s.double("liveBufferSize");
@@ -184,7 +184,7 @@ pub fn buffer_options(s: &Settings, live: bool, speed: f64) -> Vec<(&'static str
         };
         let mut out = vec![
             ("cache", "yes".to_owned()),
-            ("demuxer-max-bytes", format!("{:.0}", effective * MB)),
+            ("demuxer-max-bytes", format!("{:.0}", effective * MIB)),
             ("demuxer-max-back-bytes", "0".to_owned()),
         ];
         let sec = s.double("liveBufferSec");
@@ -197,16 +197,41 @@ pub fn buffer_options(s: &Settings, live: bool, speed: f64) -> Vec<(&'static str
         out.push(("demuxer-hysteresis-secs", hysteresis));
         out
     } else {
-        let sec = s.double("bufferSec") * speed;
-        let bytes = format!("{:.0}", size * MB);
-        vec![
-            ("cache", "yes".to_owned()),
-            ("cache-secs", format!("{sec:.3}")),
-            ("demuxer-hysteresis-secs", format!("{:.3}", sec / 1.5)),
-            ("demuxer-max-bytes", bytes.clone()),
-            ("demuxer-max-back-bytes", bytes),
-        ]
+        vod_buffer_options(s, speed, size, size)
     }
+}
+
+/// 当前普通在线视频优先缓冲之后要播的数据（#1041）。
+/// 默认每组 mpv 解复用缓存从前/后各 4 MiB 改为 6/2 MiB，总配置预算不变；
+/// 这不是整个进程或传输字节的硬上限。后向留一部分给短距离回看和关键帧。
+/// 任一缓冲偏好有落盘值时维持原有策略，避免把旧用户明确保存的 4/16 当成默认。
+#[must_use]
+pub fn online_video_buffer_options(s: &Settings, speed: f64) -> Vec<(&'static str, String)> {
+    let size = s.double("bufferSize");
+    if s.stored("bufferSize").is_none() && s.stored("bufferSec").is_none() {
+        vod_buffer_options(s, speed, size * 1.5, size * 0.5)
+    } else {
+        vod_buffer_options(s, speed, size, size)
+    }
+}
+
+fn vod_buffer_options(
+    s: &Settings,
+    speed: f64,
+    forward_mib: f64,
+    backward_mib: f64,
+) -> Vec<(&'static str, String)> {
+    let sec = s.double("bufferSec") * speed;
+    vec![
+        ("cache", "yes".to_owned()),
+        ("cache-secs", format!("{sec:.3}")),
+        ("demuxer-hysteresis-secs", format!("{:.3}", sec / 1.5)),
+        ("demuxer-max-bytes", format!("{:.0}", forward_mib * MIB)),
+        (
+            "demuxer-max-back-bytes",
+            format!("{:.0}", backward_mib * MIB),
+        ),
+    ]
 }
 
 /// 醒目留言的显示参数（基线 `Pref.superChatType`、`enableFullScreenSC`、
@@ -330,6 +355,41 @@ mod tests {
         assert_eq!(o[0], ("hwdec", "no".to_owned()));
         assert_eq!(o[2], ("ao", "opensles,aaudio,audiotrack".to_owned()));
         assert_eq!(o[3], ("autosync", "30".to_owned()));
+    }
+
+    #[test]
+    fn default_online_video_buffer_favors_reading_ahead_with_same_budget() {
+        let s = settings();
+        let ordinary = buffer_options(&s, false, 1.25);
+        let video = online_video_buffer_options(&s, 1.25);
+        assert_eq!(video[..3], ordinary[..3]);
+        assert_eq!(video[1].1, "20.000");
+        assert_eq!(video[3], ("demuxer-max-bytes", "6291456".to_owned()));
+        assert_eq!(video[4], ("demuxer-max-back-bytes", "2097152".to_owned()));
+        let bytes = |args: &[(&str, String)]| {
+            args[3..]
+                .iter()
+                .map(|(_, value)| value.parse::<u64>().unwrap())
+                .sum::<u64>()
+        };
+        assert_eq!(bytes(&video), bytes(&ordinary));
+    }
+
+    #[test]
+    fn online_video_preserves_either_stored_buffer_preference() {
+        for (key, value) in [
+            ("bufferSize", 4.0),
+            ("bufferSize", 2.5),
+            ("bufferSec", 16.0),
+            ("bufferSec", 2.0),
+        ] {
+            let mut s = settings();
+            s.set(key, value).unwrap();
+            assert_eq!(
+                online_video_buffer_options(&s, 1.75),
+                buffer_options(&s, false, 1.75)
+            );
+        }
     }
 
     #[test]

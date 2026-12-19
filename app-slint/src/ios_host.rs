@@ -14,6 +14,7 @@
 // FFI 本身就是 unsafe 的；这里只做声明与包装。
 #![allow(unsafe_code)]
 
+use bili_core::media_presentation::{Output, SurfaceEvent};
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ unsafe extern "C" {
     fn kk_ios_pip_setup(playing: extern "C" fn(c_int), active: extern "C" fn(c_int)) -> c_int;
     fn kk_ios_pip_timeline(position: f64, duration: f64, paused: c_int);
     fn kk_ios_pip_active() -> c_int;
+    fn kk_ios_pip_starting() -> c_int;
     fn kk_ios_pip_set_auto(on: c_int);
     fn kk_ios_pip_clear();
     fn kk_ios_pip_stop();
@@ -63,7 +65,7 @@ unsafe extern "C" {
 /// 主线程上的小状态。iOS 的 Slint 事件循环就在主线程上，回调也都在主线程。
 struct Lifecycle {
     /// 已经替播放器做过「进后台」（关视频轨 / 按设置暂停）。
-    backgrounded: Cell<bool>,
+    output: Cell<Output>,
     /// 画中画控制器装好了没有（要等窗口有了根视图）。
     pip_ready: Cell<bool>,
 }
@@ -71,7 +73,7 @@ struct Lifecycle {
 crate::ui_local::ui_local! {
     static STATE: Lifecycle = const {
         Lifecycle {
-            backgrounded: Cell::new(false),
+            output: Cell::new(Output::foreground()),
             pip_ready: Cell::new(false),
         }
     };
@@ -79,6 +81,7 @@ crate::ui_local::ui_local! {
 
 /// 启动时调用一次（UI 线程，事件循环开始之前）。
 pub fn init() {
+    crate::player::ios_media::install();
     // SAFETY: 回调是 'static 的 extern "C" fn；只在主线程上被调用。
     unsafe { kk_ios_observe_lifecycle(on_lifecycle) };
 }
@@ -115,22 +118,27 @@ extern "C" fn on_lifecycle(event: c_int) {
         }
         // 已进后台：进了小窗就让它继续画，否则关视频轨。
         1 => {
-            if !pip_active() {
-                enter_background();
-            }
+            enter_background();
         }
         // 将回前台：系统不会自己收起小窗（#757 第 33 项），要我们关掉，
         // 回到 app 内接着播。小窗只会由退后台自动开出（没有 app 内的手动入口），
         // 所以回前台时开着的小窗一定是这一路来的。
         2 => {
-            pip_stop();
             leave_background();
+            crate::player::restore_ios_output();
+            pip_stop();
         }
         3 => {
             // PiP 的异步启动可能晚于「将回前台」，窗口真正激活后再确认一次。
             // App 内没有手动 PiP 入口，控制中心收起时也不应留下小窗。
+            if leave_background() {
+                crate::player::restore_ios_output();
+            }
             pip_stop();
-            leave_background();
+        }
+        // AVKit 恢复回调可能早于 willEnterForeground；此时不强行提交 GLES。
+        4 if unsafe { kk_ios_app_state() } != 2 => {
+            crate::player::restore_ios_output();
         }
         _ => {}
     }
@@ -146,16 +154,28 @@ extern "C" fn on_lifecycle(event: c_int) {
     }
 }
 
-fn enter_background() {
-    if !STATE.with(|s| s.backgrounded.replace(true)) {
-        crate::player::set_background(true);
+fn route_output(event: SurfaceEvent) -> bool {
+    let change = STATE.with(|s| {
+        let mut output = s.output.get();
+        let change = output.event(event);
+        s.output.set(output);
+        change
+    });
+    if let Some(audio_only) = change {
+        crate::player::set_background(audio_only);
     }
+    change.is_some()
 }
 
-fn leave_background() {
-    if STATE.with(|s| s.backgrounded.replace(false)) {
-        crate::player::set_background(false);
-    }
+pub(crate) fn audio_only() -> bool {
+    STATE.with(|s| s.output.get().audio_only())
+}
+
+fn enter_background() {
+    route_output(SurfaceEvent::Background);
+}
+fn leave_background() -> bool {
+    route_output(SurfaceEvent::Foreground)
 }
 
 /// 现在能不能往 mpv 的 GLES 上下文里画：前台（含过渡态）或小窗开着。后台、
@@ -165,7 +185,7 @@ fn leave_background() {
 pub fn may_draw() -> bool {
     // SAFETY: 只读 UIApplication 的状态，主线程上调用。
     let state = unsafe { kk_ios_app_state() };
-    state != 2 || pip_active()
+    state != 2 || pip_active() || unsafe { kk_ios_pip_starting() != 0 }
 }
 
 // ------------------------------------------------------------------ 画中画
@@ -230,15 +250,8 @@ extern "C" fn on_pip_playing(playing: c_int) {
 
 extern "C" fn on_pip_active(active: c_int) {
     let active = active != 0;
+    route_output(SurfaceEvent::Pip(active));
     crate::player::pip_changed(active);
-    // 在后台关掉小窗（点 ×）：等于现在才真正进后台。
-    if !active {
-        // SAFETY: 只读 UIApplication 的状态。
-        let state = unsafe { kk_ios_app_state() };
-        if state == 2 {
-            enter_background();
-        }
-    }
 }
 
 // ------------------------------------------------------------------ 插帧（#219）

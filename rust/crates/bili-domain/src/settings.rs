@@ -923,6 +923,24 @@ mod tests {
     }
 
     #[test]
+    fn continued_background_play_is_an_ios_default_not_a_forced_setting() {
+        let key = "continuePlayInBackground";
+        let mut ios = Settings::new(phone_ios());
+        assert!(ios.bool(key));
+        ios.set(key, false).unwrap();
+        assert!(!ios.bool(key));
+        assert!(
+            !Settings::new(HostPlatform {
+                ios: false,
+                android: true,
+                ..phone_ios()
+            })
+            .bool(key)
+        );
+        assert!(!Settings::new(desktop()).bool(key));
+    }
+
+    #[test]
     fn same_as_follows_the_other_setting() {
         let mut s = Settings::new(desktop());
         assert!(s.bool("horizontalSeasonPanel"));

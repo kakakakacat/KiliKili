@@ -75,8 +75,8 @@ fn cover_bounds(image: &SharedPixelBuffer<Rgba8Pixel>) -> (u32, u32, u32, u32) {
         .chunks_exact(image.width() as usize * 4)
         .enumerate()
     {
-        for (x, pixel) in line.chunks_exact(4).enumerate() {
-            if pixel == COVER {
+        for (x, pixel) in line.as_chunks::<4>().0.iter().enumerate() {
+            if *pixel == COVER {
                 let x = x as u32;
                 let y = y as u32;
                 x0 = x0.min(x);

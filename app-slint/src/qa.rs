@@ -9,6 +9,7 @@ mod cat_motion;
 mod chat_slots;
 mod dyn_slots;
 mod dyn_up_slots;
+mod dyn_video_cover;
 mod emote_slots;
 mod fast_fling;
 mod feed_grid;

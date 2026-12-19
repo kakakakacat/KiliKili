@@ -330,65 +330,70 @@ component VideoBlock inherits Rectangle {
     }
 }
 
-// 视频动态：封面手机 358 × 174、桌面 852 × 262（随宽等比），圆角 10，中点播放
-// 按钮，右下时长、右上角标；下面标题与播放弹幕。
+// 视频动态：保留手机满宽与原 358:174 尺寸；宽屏封面靠左，限制在 2:1。
+// 不撑高动态流：用原桌面比例推导高度，同时以上一版 262px 设计高度封顶。
 component VideoCover inherits VerticalLayout {
     in property <DynPost> post;
     in property <bool> compact;
     spacing: 7px;
     Rectangle {
-        height: root.compact ? self.width * 174 / 358 : self.width * 262 / 852;
-        border-radius: 10px;
-        clip: true;
-        background: Design.pressed;
-        Image {
-            source: root.post.video-cover;
-            width: parent.width;
+        height: root.compact ? self.width * 174 / 358 : min(262px, self.width * 262 / 852);
+        artwork := Rectangle {
+            x: 0;
+            width: root.compact ? parent.width : min(parent.width, parent.height * 2);
             height: parent.height;
-            image-fit: ImageFit.cover;
-        }
-
-        // 稿：中点 36 的圆（#08080A 60%），播放图标 19。
-        Rectangle {
-            width: 36px;
-            height: 36px;
-            border-radius: 18px;
-            background: #08080A99;
+            border-radius: 10px;
+            clip: true;
+            background: Design.pressed;
             Image {
-                x: (parent.width - self.width) / 2 + 1px;
-                source: @image-url("icons/dm_play.svg");
-                colorize: #FFFFFF;
-                width: 19px;
-                height: 19px;
+                source: root.post.video-cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
             }
-        }
 
-        if root.post.video-duration != "": Rectangle {
-            x: parent.width - self.width - 6px;
-            y: parent.height - self.height - 6px;
-            width: max(40px, dur.preferred-width + 10px);
-            height: 18px;
-            border-radius: 4px;
-            background: #000000B8;
-            dur := Text {
-                text: root.post.video-duration;
-                color: Design.on-image;
-                font-family: Design.latin-family;
-                font-size: Type.timecode.size;
-                font-weight: Type.timecode.weight;
+            // 稿：中点 36 的圆（#08080A 60%），播放图标 19。
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: #08080A99;
+                Image {
+                    x: (parent.width - self.width) / 2 + 1px;
+                    source: @image-url("icons/dm_play.svg");
+                    colorize: #FFFFFF;
+                    width: 19px;
+                    height: 19px;
+                }
             }
-        }
-        if root.post.video-badge != "": Rectangle {
-            x: parent.width - self.width - 6px;
-            y: 6px;
-            width: bdg.preferred-width + 8px;
-            height: 18px;
-            border-radius: 4px;
-            background: root.post.video-badge == "充电专属" ? #B3261E : Design.accent;
-            bdg := Text {
-                text: root.post.video-badge;
-                color: root.post.video-badge == "充电专属" ? #FFFFFF : Design.on-accent;
-                font-size: 11px;
+
+            if root.post.video-duration != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: max(40px, dur.preferred-width + 10px);
+                height: 18px;
+                border-radius: 4px;
+                background: #000000B8;
+                dur := Text {
+                    text: root.post.video-duration;
+                    color: Design.on-image;
+                    font-family: Design.latin-family;
+                    font-size: Type.timecode.size;
+                    font-weight: Type.timecode.weight;
+                }
+            }
+            if root.post.video-badge != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                width: bdg.preferred-width + 8px;
+                height: 18px;
+                border-radius: 4px;
+                background: root.post.video-badge == "充电专属" ? #B3261E : Design.accent;
+                bdg := Text {
+                    text: root.post.video-badge;
+                    color: root.post.video-badge == "充电专属" ? #FFFFFF : Design.on-accent;
+                    font-size: 11px;
+                }
             }
         }
     }

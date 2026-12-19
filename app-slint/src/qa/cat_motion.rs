@@ -12,6 +12,46 @@ slint::slint! {
     import { CatSplash } from "../../ui/cat_splash.slint";
     import { CatLoading } from "../../ui/cat_loading.slint";
     import { PlayerLoading } from "../../ui/player_loading.slint";
+    export { Design } from "../../ui/design.slint";
+
+    export component SplashInputWindow inherits Window {
+        width: 320px;
+        height: 360px;
+        in property <int> variant;
+        in property <bool> ready;
+        in-out property <bool> covered: true;
+        out property <int> clicks;
+        out property <int> finishes;
+        out property <length> scroll-y: list.content-y;
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 60px;
+            clicked => { root.clicks += 1; }
+        }
+        list := Flickable {
+            x: 0px;
+            y: 60px;
+            width: parent.width;
+            height: parent.height - self.y;
+            content-height: 900px;
+            mouse-drag-pan-enabled: true;
+            Rectangle { height: 900px; background: #7FB3D5; }
+        }
+        if root.covered: CatSplash {
+            width: parent.width;
+            height: parent.height;
+            variant: root.variant;
+            ready: root.ready;
+            floor-y: root.height - 60px;
+            finished => {
+                root.finishes += 1;
+                root.covered = false;
+            }
+        }
+    }
 
     export component SplashTestWindow inherits Window {
         width: 390px;
@@ -116,6 +156,104 @@ fn tap_skips_the_intro() {
     advance(20);
     advance(360);
     assert_eq!(done.get(), 1);
+}
+
+#[test]
+fn rendered_splash_releases_clicks_and_scrolling() {
+    use slint::LogicalPosition;
+    use slint::platform::{PointerEventButton, WindowEvent};
+
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            mock_time: true,
+            renderer_name: Some("software".into()),
+            ..Default::default()
+        },
+    )))
+    .expect("初始化启动遮罩测试后端");
+
+    let uncovered = SplashInputWindow::new().expect("创建无遮挡对照窗口");
+    uncovered.set_covered(false);
+    uncovered.show().expect("显示无遮挡对照窗口");
+    let _ = uncovered.window().take_snapshot().expect("绘制无遮挡对照");
+    super::click(uncovered.window(), 100., 30.);
+    assert_eq!(uncovered.get_clicks(), 1, "无遮挡时点击应有效");
+    uncovered.hide().expect("关闭无遮挡对照窗口");
+
+    for (width, height) in [(320., 360.), (440., 956.), (1280., 720.)] {
+        for variant in [0, 1] {
+            for reduced in [false, true] {
+                for exit in ["ready", "initial-ready", "tap", "timeout"] {
+                    let app = SplashInputWindow::new().expect("创建启动遮罩测试窗口");
+                    app.window()
+                        .set_size(slint::LogicalSize::new(width, height));
+                    app.set_variant(variant);
+                    app.set_ready(exit == "initial-ready");
+                    app.global::<Design>().set_reduce_motion(reduced);
+                    app.show().expect("显示启动遮罩测试窗口");
+                    // 真机每帧既画画面又推进时钟；只 mock 时间不会覆盖动画渲染的依赖更新。
+                    for frame in 0..90 {
+                        let _ = app.window().take_snapshot().expect("绘制启动动画");
+                        advance(16);
+                        if frame == 4 {
+                            match exit {
+                                "ready" => app.set_ready(true),
+                                "tap" => super::click(app.window(), 100., 30.),
+                                _ => {}
+                            }
+                        }
+                        if frame == 8 {
+                            app.set_ready(false);
+                        }
+                    }
+                    assert!(!app.get_covered(), "遮罩未移除：{variant}/{reduced}/{exit}");
+                    assert_eq!(app.get_finishes(), 1);
+                    super::click(app.window(), 100., 30.);
+                    assert_eq!(
+                        app.get_clicks(),
+                        1,
+                        "退场后点击仍被拦截：{variant}/{reduced}/{exit}"
+                    );
+                    app.window().dispatch_event(WindowEvent::PointerPressed {
+                        position: LogicalPosition::new(160., 280.),
+                        button: PointerEventButton::Left,
+                    });
+                    for step in 1..=5 {
+                        advance(20);
+                        app.window().dispatch_event(WindowEvent::PointerMoved {
+                            position: LogicalPosition::new(160., 280. - step as f32 * 30.),
+                        });
+                    }
+                    app.window().dispatch_event(WindowEvent::PointerReleased {
+                        position: LogicalPosition::new(160., 130.),
+                        button: PointerEventButton::Left,
+                    });
+                    assert!(app.get_scroll_y() < 0., "退场后列表仍无法滚动");
+                    advance(2_000);
+                    assert_eq!(app.get_finishes(), 1, "退场清理只能触发一次");
+                    app.hide().expect("关闭启动遮罩测试窗口");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cleanup_does_not_require_rendering_the_last_animation_frame() {
+    i_slint_backend_testing::init_no_event_loop();
+    for variant in [0, 1] {
+        for reduced in [false, true] {
+            let app = SplashInputWindow::new().expect("创建暂停渲染测试窗口");
+            app.set_variant(variant);
+            app.global::<Design>().set_reduce_motion(reduced);
+            advance(20);
+            // 模拟窗口暂时没有重绘：计时到期仍须移除输入遮罩。
+            advance(1_000);
+            advance(1_000);
+            assert!(!app.get_covered());
+            assert_eq!(app.get_finishes(), 1);
+        }
+    }
 }
 
 /// 出图：`KK_CAT_SNAPSHOT_DIR=目录 cargo test cat_motion`。

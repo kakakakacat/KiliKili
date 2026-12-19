@@ -71,16 +71,11 @@ export component CatSplash inherits Rectangle {
     animate q {
         duration: root.variant == 1 ? Motion.splash-drop : Motion.splash-zoom;
     }
-    property <bool> should-leave: root.started && (root.ready || root.skipped || root.clock >= 1);
+    property <bool> should-leave: root.started && (root.ready || root.skipped);
     changed should-leave => {
         // 锁住：退场途中首页又去加载也不回头。
         if root.should-leave {
             root.leaving = true;
-        }
-    }
-    changed q => {
-        if root.q >= 1 {
-            root.finished();
         }
     }
     Timer {
@@ -88,6 +83,21 @@ export component CatSplash inherits Rectangle {
         running: !root.started;
         triggered => {
             root.started = true;
+        }
+    }
+    // 动画属性按需求值，淡出后的终点不能作为清理全屏触摸层的唯一信号。
+    // 入场上限和退场清理都用事件循环计时，五端共用，掉过最后一帧也能结束。
+    Timer {
+        interval: Motion.splash-intro;
+        running: root.started && !root.leaving;
+        triggered => { root.leaving = true; }
+    }
+    Timer {
+        interval: root.variant == 1 ? Motion.splash-drop : Motion.splash-zoom;
+        running: root.leaving;
+        triggered => {
+            self.stop();
+            root.finished();
         }
     }
 

@@ -3656,6 +3656,7 @@ dependencies = [
  "unicode-segmentation",
  "virtual-list",
  "webbrowser",
+ "windows-sys 0.61.2",
  "wry",
 ]
 

@@ -415,6 +415,14 @@ export component AppWindow inherits Window {
     // Windows 去掉系统边框、自己画窗口按钮，macOS 是透明标题栏 + 系统红黄绿。
     in property <bool> custom-frame;
     in property <bool> caption-buttons;
+    // #1034：系统未能提供首个动画偏好时，保守地不播放新增的 Windows 底栏动画。
+    out property <bool> windows-tab-reduce-motion: true;
+    callback refresh-windows-tab-motion();
+    public function set-windows-tab-animation-enabled(enabled: bool) {
+        root.windows-tab-reduce-motion = !enabled;
+        // 同步清掉目标，避免两次快到同一个事件循环的写入把已取消的旧动画重新显示。
+        if !enabled { root.tab-slide-page = -1; }
+    }
     in property <bool> window-maximized;
     callback caption-drag();
     callback caption-minimize();
@@ -548,13 +556,24 @@ export component AppWindow inherits Window {
     property <int> selected-root: page == 39 ? 1 : page == 15 ? 2 : page == 10 ? 3 : 0;
     property <[string]> nav-badges: ["", DynFeed.unread > 0 && DynFeed.badge-mode == 2 ? "\{DynFeed.unread}" : "", "", ""];
     property <[bool]> nav-dots: [false, DynFeed.unread > 0 && DynFeed.badge-mode == 1, false, false];
-    function select-root(i: int) {
+    function select-root(i: int, windows-bottom: bool) {
         // 只有用户重选首页时才刷新，程序内的根页切换仍保持幂等。
         if i == 0 && root.page == 0 {
             root.refresh-current();
             return;
         }
-        root.switch-root(i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0);
+        let previous = root.selected-root;
+        let destination = i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0;
+        root.switch-root(destination);
+        // 只有 Windows 底栏的真实异项切换才动；路由没切成也不移当前页。
+        // Rust 的 switch-root 同步写 page，仍只走一次原来的打开／刷新流程。
+        if windows-bottom && i != previous && root.page == destination {
+            root.refresh-windows-tab-motion();
+            if !root.tab-reduce-motion {
+                root.tab-slide-page = destination;
+                root.page-slide(i > previous ? 1 : -1, true);
+            }
+        }
     }
     // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
     property <length> nav-margin: max(0px, 24px - root.inset-bottom);
@@ -712,13 +731,25 @@ export component AppWindow inherits Window {
     property <int> page-dir;
     property <float> page-jump;
     property <float> page-glide;
+    property <bool> page-tab-slide;
+    property <int> tab-slide-page: -1;
     animate page-glide {
-        duration: Motion.enter;
+        duration: root.page-tab-slide ? Motion.root-tab-enter : Motion.enter;
         easing: Motion.enter-ease;
     }
     property <float> page-d: root.page-jump - root.page-glide;
-    // 滑动距离按窗口宽推：宽的 8%，夹在 24–64。
-    property <length> page-shift: root.page-dir * root.page-d * clamp(root.width * 0.08, 24px, 64px);
+    // 普通打开／返回按窗口的 8% 滑。#1034 根标签只动内容，底栏和整窗浮层不跟着走。
+    property <length> page-shift: root.page-tab-slide ? 0px
+        : root.page-dir * root.page-d * clamp(root.width * 0.08, 24px, 64px);
+    property <bool> tab-reduce-motion: Design.reduce-motion || root.windows-tab-reduce-motion;
+    changed tab-reduce-motion => {
+        // 禁用立刻落位，重新打开也不接着播放旧动画。
+        if root.tab-reduce-motion { root.tab-slide-page = -1; }
+    }
+    property <bool> tab-slide-active: root.page-tab-slide && root.tab-slide-page == root.page
+        && root.show-bottom-nav && !root.tab-reduce-motion && root.page-d > 0.002;
+    out property <length> windows-tab-offset: root.tab-slide-active
+        ? root.page-dir * root.page-d * clamp(root.content-width * 0.025, 12px, 28px) : 0px;
     // 视频详情用窗口坐标跟手 1:1；其他页面保留原有行程。
     property <length> edge-follow: edge-back.swiping
         ? (page == 5 ? (edge-back.video-layer-open ? 0px : edge-back.edge-dx)
@@ -767,15 +798,16 @@ export component AppWindow inherits Window {
             keys.focus();
         }
     }
-    function page-slide() {
-        root.page-dir = root.nav-dir;
+    function page-slide(direction: int, root-tab: bool) {
+        root.page-dir = direction;
+        root.page-tab-slide = root-tab;
         root.page-jump = root.page-glide + 1;
         root.page-glide = root.page-glide + 1;
     }
     changed page-kick => {
         // 同一页里换内容：没有封面放大要让，按方向滑一次。
         if root.nav-dir != 0 {
-            root.page-slide();
+            root.page-slide(root.nav-dir, false);
         }
         root.nav-dir = 0;
     }
@@ -786,6 +818,8 @@ export component AppWindow inherits Window {
     property <bool> offline-season-opened;
     property <bool> offline-entries-opened;
     changed page => {
+        // 取消目标页后不能把未走完的底栏动效带给下一次程序跳转。
+        if page != root.tab-slide-page { root.tab-slide-page = -1; }
         if page == 90 { root.offline-cache-opened = true; }
         if page == 91 { root.downloading-opened = true; }
         if page == 96 { root.offline-season-opened = true; }
@@ -796,7 +830,7 @@ export component AppWindow inherits Window {
         // 这次是打开（而不是返回）：下面会把 `nav-dir` 清零，先记下来。
         let opened = root.nav-dir > 0;
         if root.nav-dir != 0 && !CoverZoom.armed && !(zoom-on && !zoom-back && prev-page == 5) {
-            root.page-slide();
+            root.page-slide(root.nav-dir, false);
         }
         root.nav-dir = 0;
         // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
@@ -1110,6 +1144,9 @@ export component AppWindow inherits Window {
             width: parent.width;
             height: parent.height;
         keys := FocusScope {
+            x: root.windows-tab-offset;
+            width: parent.width;
+            height: parent.height;
             // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
             // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
             // ⌘F / ⌘R（基线的刷新就是 ⌘R）。
@@ -2072,6 +2109,13 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        // 只给当前内容淡入，不改整页透明度（免得创建离屏图层）。纯装饰，不截鼠标事件；
+        // 位置在底栏与弹层下方，不会盖住或者挪动导航。
+        if root.tab-slide-active: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Design.canvas.with-alpha(root.page-d * 0.32);
+        }
         if player-open: VideoPlayer {
             show-back: true;
             back => {
@@ -2259,7 +2303,7 @@ export component AppWindow inherits Window {
             selected: root.selected-root;
             badges: root.nav-badges;
             dots: root.nav-dots;
-            select(i) => { root.select-root(i); }
+            select(i) => { root.select-root(i, root.caption-buttons); }
         }
 
         if root.show-side-nav: SideNavBar {
@@ -2274,7 +2318,7 @@ export component AppWindow inherits Window {
             show-messages: Whisper.logged-in;
             message-badge: Whisper.logged-in && Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
             message-dot: Whisper.logged-in && Whisper.badge-shown && !Whisper.badge-number;
-            select(i) => { root.select-root(i); }
+            select(i) => { root.select-root(i, false); }
             search => { root.open-page(3); }
             history => { root.open-page(11); }
             messages => { Whisper.open(); }
@@ -2377,7 +2421,7 @@ export component AppWindow inherits Window {
         }
 
         // 转场时盖在新页上的底色，随进度淡出（不对整页做透明度）。
-        if root.page-d > 0.002: Rectangle {
+        if !root.page-tab-slide && root.page-d > 0.002: Rectangle {
             background: Design.canvas;
             opacity: root.page-d * 0.7;
         }

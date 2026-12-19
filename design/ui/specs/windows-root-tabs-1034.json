@@ -1,0 +1,17 @@
+{
+  "issue": 1034,
+  "scope": "Windows 点击底部 Liquid Glass 主导航切换到不同根页。侧栏、程序路由、二级页、其他平台沿用原行为。",
+  "layout": "底栏、标题栏、全局浮层仍在原位；只移动正在显示的内容，不重建旧页也不叠放两份页面。",
+  "motion": {
+    "trigger": "底栏点按不同项，且现有路由成功切换后",
+    "from": "新页按导航顺序从左或右偏移 clamp(内容宽 × 2.5%, 12px, 28px)，叠一层 32% 主题画布色",
+    "to": "新页回到原位，画布色淡至透明",
+    "duration": "180ms，Motion.root-tab-enter",
+    "easing": "沿用 Motion.enter-ease：cubic-bezier(0.2, 0, 0, 1)",
+    "interruption": "立即接收下一次底栏选择，以最新方向和目标为准；离开目标页取消。尺寸改变时位移仍按当前宽度计算。",
+    "reduced_motion": "遵循 Windows「设置 → 辅助功能 → 视觉效果 → 动画效果」；关闭则立即切换，成功读取禁用时正在播的动画立即落位。启动、窗口重新获焦和底栏异项切换时读取；失败保留已读取的值，首次失败不播放。",
+    "fallback": "没有持久化状态、截图缓存、离屏渲染或重取请求；其他入口继续走原路由。",
+    "reselect": "首页沿用刷新当前频道；其他标签无动作。"
+  },
+  "verification": "qa::windows_tab_motion 真实 AppWindow + 软件渲染；Windows 各 DPI 实机流畅度另验。"
+}

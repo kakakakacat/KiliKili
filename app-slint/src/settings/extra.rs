@@ -1,6 +1,6 @@
 //! 其它设置（#624，对应基线 `v0.1.0:lib/pages/setting/models/extra_settings.dart`）。
 //!
-//! 项的有无、顺序、默认值、取值范围照基线，平台限定项按基线的平台分支显隐：
+//! 默认值、取值范围和平台限定项按基线处理：
 //! 桌面多「退出时最小化」，Android 多「允许三方APP访问私有存储」。基线桌面端的
 //! 「缓存路径」属模块 11 下载（#357），本单不做。
 //!
@@ -9,18 +9,12 @@
 //! - 禁用 SSL 证书验证、HTTP/2、连接重试次数 / 间隔、代理：启动时装配一次
 //!   （`bili_api::http::TransportConfig::install_default`，`main.rs`），同基线
 //!   重启生效；
-//! - 搜索建议、记录搜索历史、大家都在搜、搜索发现：每次打开搜索页时读
-//!   （[`crate::search`]，基线 `SSearchController` 建出来时读）；搜索默认词：
-//!   切开关立即取 / 清首页搜索框的默认词（基线 `onChanged`），启动时按它取；
 //! - 显示热门推荐：启动时读（[`crate::popular`]，基线标了重启生效）；
 //! - 展示追番时间表：启动时读（[`crate::pgc`]，基线重启生效）；
 //! - 空降助手：开关由 [`crate::sponsor`] 每次开视频时读；点整行进配置页
 //!   （[`super::sponsor_set`]，#625）；
 //! - 快速收藏：开关与默认收藏夹由 [`crate::fav_panel`] 点「收藏」时读；
-//! - 消息页禁用「收到的赞」：[`crate::whisper`] 摆入口、算红点时读；
-//! - 最大缓存大小：写完立即交给封面磁盘缓存（`upkeep::apply_max_cache_size`）；
-//! - 检查更新：打开时立即查一次（基线 `Update.checkUpdate(false)`），提示与新版本
-//!   弹框在 `crate::update_dialog`（#627）。
+//! - 最大缓存大小：写完立即交给封面磁盘缓存（`upkeep::apply_max_cache_size`）。
 //!
 //! 只存设置、Slint 里还没有对应功能的（已知差异，写在 PR 里）：退出时最小化
 //! （没有托盘，关窗即退出）、允许三方APP访问私有存储（要 JNI）、番剧片头 /
@@ -116,7 +110,8 @@ pub fn items() -> Vec<Item> {
                 control::decimal_text(control::DEVICE_TOUCH_SLOP)
             )
         })
-        .on_change(tab_swipe_changed),
+        .on_change(tab_swipe_changed)
+        .advanced(),
         Item::new(
             "刷新指示器高度",
             Kind::Slider {
@@ -134,11 +129,10 @@ pub fn items() -> Vec<Item> {
                 control::decimal_text(control::refresh_drag_extent(v))
             )
         })
-        .on_change(pull_refresh_changed),
+        .on_change(pull_refresh_changed)
+        .advanced(),
         Item::new("显示热门推荐", switch("showHotRcmd"))
             .subtitle("热门页面显示每周必看等推荐内容入口"),
-        Item::new("搜索建议", switch("searchSuggestion")),
-        Item::new("记录搜索历史", switch(keys::RECORD_SEARCH_HISTORY)),
         Item::new("预览 Live Photo", switch("enableLivePhoto"))
             .subtitle("开启则以视频形式预览 Live Photo，否则预览静态图片"),
         Item::new("侧滑关闭二级页面", switch("slideDismissReplyPage")),
@@ -146,11 +140,6 @@ pub fn items() -> Vec<Item> {
         Item::new("静默下载图片", switch("silentDownImg")).subtitle("不显示下载 Loading 弹窗"),
         Item::new("长按/右键显示图片菜单", switch("enableImgMenu")),
         Item::new("震动反馈", switch("feedBackEnable")).subtitle("请确定手机设置中已开启震动反馈"),
-        Item::new("大家都在搜", switch("enableHotKey")).subtitle("是否展示「大家都在搜」"),
-        Item::new("搜索发现", switch("enableSearchRcmd")).subtitle("是否展示「搜索发现」"),
-        Item::new("搜索默认词", switch("enableSearchWord"))
-            .subtitle("是否展示搜索框默认词")
-            .on_change(crate::search::search_word_changed),
         Item::new(
             "快速收藏",
             Kind::Switch {
@@ -160,8 +149,6 @@ pub fn items() -> Vec<Item> {
         )
         .subtitle("点击设置默认收藏夹\n点按收藏至默认，长按选择文件夹"),
         Item::new("启用AI总结", switch("enableAi")).subtitle("视频详情页开启AI总结"),
-        Item::new("消息页禁用\"收到的赞\"功能", switch("disableLikeMsg"))
-            .subtitle("禁止打开入口，降低网络社交依赖"),
         Item::new("允许自动协商 HTTP 协议", switch(KEY_HTTP_AUTO)).subtitle_with(|s| {
             if http_auto_on(s) {
                 "配置：自动协商 HTTP/2 或 HTTP/1.1。关闭可排查兼容问题；更改后重启。".to_owned()
@@ -195,9 +182,6 @@ pub fn items() -> Vec<Item> {
             )
         })
         .on_change(cache_size_changed),
-        Item::new("检查更新", switch(keys::AUTO_UPDATE))
-            .subtitle("每次启动时检查是否需要更新")
-            .on_change(auto_update_changed),
     ]);
     items
 }
@@ -267,16 +251,6 @@ fn cache_size_changed() {
     if let Some(store) = with_state(|s| s.store.clone()) {
         crate::upkeep::apply_max_cache_size(&store);
     }
-}
-
-/// 「检查更新」：打开时查一次（基线 `if (val) Update.checkUpdate(false)`，手动
-/// 检查的提示）。
-fn auto_update_changed() {
-    let on = with_state(|s| s.store.settings().bool(keys::AUTO_UPDATE)).unwrap_or(false);
-    if !on {
-        return;
-    }
-    crate::update_dialog::check(false);
 }
 
 /// 「空降助手」整行：进空降助手设置页（基线 `/sponsorBlock`，#625）。
@@ -435,24 +409,17 @@ mod tests {
             "横向滑动阈值",
             "刷新指示器高度",
             "显示热门推荐",
-            "搜索建议",
-            "记录搜索历史",
             "预览 Live Photo",
             "侧滑关闭二级页面",
             "展示追番时间表",
             "静默下载图片",
             "长按/右键显示图片菜单",
             "震动反馈",
-            "大家都在搜",
-            "搜索发现",
-            "搜索默认词",
             "快速收藏",
             "启用AI总结",
-            "消息页禁用\"收到的赞\"功能",
             "允许自动协商 HTTP 协议",
             "设置代理",
             "最大缓存大小",
-            "检查更新",
         ]);
         assert_eq!(titles, want);
 

@@ -1,7 +1,7 @@
 // 设置首页（页号 80）、窄屏的分类二级页（页号 81）与设置页通用控件（#615，
 // EPIC #356 模块 10），以及设置搜索页（页号 87，#629）。
 //
-// 首页对应基线 `SettingPage`（v0.1.0:lib/pages/setting/view.dart）：顶部搜索框、九个
+// 首页对应基线 `SettingPage`（v0.1.0:lib/pages/setting/view.dart）：顶部搜索框、各
 // 分类 + WebDAV、切换账号、退出登录（有账号时）、关于。#985-A：窄屏进分类页；
 // 够宽时显示分类栏和当前设置，搜索继续原地操作。
 //
@@ -20,8 +20,11 @@ import { Nav } from "nav.slint";
 import { Slider, TextEdit } from "std-widgets.slint";
 import { AboutPane } from "about_pane.slint";
 import { FadeIn, PopIn } from "pop_in.slint";
+import { Toggle } from "settings_subpage_style.slint";
+export { Toggle } from "settings_subpage_style.slint";
 
 export struct SettingCategory {
+    id: int,
     title: string,
     subtitle: string,
 }
@@ -346,28 +349,6 @@ export component Tile inherits Rectangle {
             color: Design.text-secondary;
             vertical-alignment: center;
         }
-    }
-}
-
-// 开关（基线 Material `Switch`，缩到 0.8）。只画，不吃点击：点击由所在的行或
-// 分栏开关的那块处理。
-export component Toggle inherits Rectangle {
-    in property <bool> on;
-    in property <bool> glass;
-    width: 42px;
-    height: root.glass ? 24px : 26px;
-    border-radius: self.height / 2;
-    background: on ? Theme.primary : root.glass ? Design.track : Theme.surface-container-highest;
-    border-width: on || root.glass ? 0px : 2px;
-    border-color: Theme.outline;
-    Rectangle {
-        width: on || root.glass ? 18px : 13px;
-        height: self.width;
-        border-radius: self.width / 2;
-        x: on ? parent.width - self.width - 4px : root.glass ? 3px : 6px;
-        y: (parent.height - self.height) / 2;
-        background: on ? Theme.on-primary : root.glass ? Design.on-image : Theme.outline;
-        animate x, width { duration: Motion.controls; }
     }
 }
 
@@ -746,6 +727,8 @@ export component SettingPane inherits Rectangle {
     in property <bool> wide;
     in property <bool> search;
     property <int> theme-start: root.search ? -1 : SettingsUi.theme-start;
+    property <bool> search-preferences: !root.search && SettingsUi.current == 11;
+    property <int> search-privacy-start: SettingsUi.items.length - 1;
     if SettingsUi.placeholder != "": Text {
         x: SettingsStyle.inset;
         width: max(0px, parent.width - 2 * self.x);
@@ -771,7 +754,18 @@ export component SettingPane inherits Rectangle {
             height: self.preferred-height;
             alignment: start;
             spacing: SettingsStyle.inset;
-            if root.theme-start < 0: SettingGroup {
+            if root.search-preferences: SettingGroup {
+                title: "建议与发现";
+                wide: root.wide;
+                until: root.search-privacy-start;
+            }
+            if root.search-preferences: SettingGroup {
+                title: "隐私";
+                wide: root.wide;
+                from: root.search-privacy-start;
+                until: SettingsUi.items.length;
+            }
+            if root.theme-start < 0 && !root.search-preferences: SettingGroup {
                 title: root.search ? "搜索结果" : "选项";
                 wide: root.wide;
                 until: SettingsUi.items.length;
@@ -785,13 +779,13 @@ export component SettingPane inherits Rectangle {
                 title: "主题";
                 wide: root.wide;
                 from: root.theme-start;
-                // 与现有外观页连续三行对应：模式、纯黑和应用主题。
-                until: root.theme-start + 3;
+                // 纯黑与应用主题保留原有的主题分组。
+                until: root.theme-start + 2;
             }
-            if root.theme-start >= 0 && root.theme-start + 3 < SettingsUi.items.length: SettingGroup {
+            if root.theme-start >= 0 && root.theme-start + 2 < SettingsUi.items.length: SettingGroup {
                 title: "其它外观选项";
                 wide: root.wide;
-                from: root.theme-start + 3;
+                from: root.theme-start + 2;
                 until: SettingsUi.items.length;
             }
         }
@@ -806,6 +800,7 @@ component HomeList inherits Flickable {
         @image-url("icons/player_play.svg"), @image-url("icons/subtitles.svg"), @image-url("icons/comment.svg"),
         @image-url("icons/subscriptions.svg"), @image-url("icons/theme_system.svg"), @image-url("icons/widgets.svg"),
         @image-url("icons/save.svg"), @image-url("icons/info.svg"),
+        @image-url("icons/search.svg"), @image-url("icons/kk_chat.svg"),
     ];
     content-height: col.preferred-height + SettingsStyle.inset;
     col := VerticalLayout {
@@ -848,13 +843,13 @@ component HomeList inherits Flickable {
                         arrow: !root.wide;
                         separator: !root.wide && i > 0;
                         has-icon: true;
-                        icon: root.icons[i];
+                        icon: root.icons[c.id];
                         title: c.title;
-                        subtitle: i < 10 && !root.wide ? c.subtitle : "";
-                        highlighted: root.wide && SettingsUi.current == i;
-                        clicked => { root.picked(i); }
+                        subtitle: !root.wide ? c.subtitle : "";
+                        highlighted: root.wide && SettingsUi.current == c.id;
+                        clicked => { root.picked(c.id); }
                     }
-                    if i == 9: Tile {
+                    if c.id == 9: Tile {
                         glass: true;
                         rail: root.wide;
                         separator: !root.wide;
@@ -863,7 +858,7 @@ component HomeList inherits Flickable {
                         title: "切换账号";
                         clicked => { SettingsUi.switch-account(); }
                     }
-                    if i == 9 && SettingsUi.has-account: Tile {
+                    if c.id == 9 && SettingsUi.has-account: Tile {
                         glass: true;
                         rail: root.wide;
                         separator: !root.wide;

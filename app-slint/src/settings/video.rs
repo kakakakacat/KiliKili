@@ -388,13 +388,15 @@ pub fn items() -> Vec<Item> {
                 "当前：{}MB。点播视频的前向和后向缓冲区大小（此选项即mpv的--demuxer-max-bytes，--demuxer-max-back-bytes）。直播流请设置下方的直播缓冲大小",
                 control::decimal_text(s.double("bufferSize"))
             )
-        }),
+        })
+        .advanced(),
         Item::new("缓冲时长", decimal_input("bufferSec", "缓冲时长", "s")).subtitle_with(|s| {
             format!(
                 "当前：{}s。点播视频的实际缓冲为大小与时长二者的最小值（此选项即mpv的--cache-secs）。直播流该选项无效，请设置下方的直播缓冲时长",
                 control::decimal_text(s.double("bufferSec"))
             )
-        }),
+        })
+        .advanced(),
         Item::new(
             "直播缓冲大小",
             decimal_input("liveBufferSize", "直播缓冲大小", "MB"),
@@ -409,7 +411,8 @@ pub fn items() -> Vec<Item> {
             format!(
                 "当前：{now}。仅对直播流生效，小于等于0时使用缓冲大小的2倍（此选项即mpv的--demuxer-max-bytes）"
             )
-        }),
+        })
+        .advanced(),
         Item::new(
             "直播缓冲时长",
             decimal_input("liveBufferSec", "直播缓冲时长", "s"),
@@ -424,7 +427,8 @@ pub fn items() -> Vec<Item> {
             format!(
                 "当前：{now}。仅对直播流生效，大于0时可限制直播缓冲时长以降低延迟（此选项即mpv的--cache-secs）"
             )
-        }),
+        })
+        .advanced(),
         Item::new(
             "自动同步",
             Kind::Input {
@@ -435,7 +439,8 @@ pub fn items() -> Vec<Item> {
                 parse: digits,
             },
         )
-        .subtitle_with(|s| format!("当前：{}（此项即mpv的--autosync）", s.string("autosync"))),
+        .subtitle_with(|s| format!("当前：{}（此项即mpv的--autosync）", s.string("autosync")))
+        .advanced(),
         Item::new(
             "视频同步",
             Kind::SelectStr {
@@ -444,7 +449,8 @@ pub fn items() -> Vec<Item> {
                 choices: &VIDEO_SYNC,
             },
         )
-        .subtitle_with(|s| format!("当前：{}（此项即mpv的--video-sync）", s.string("videoSync"))),
+        .subtitle_with(|s| format!("当前：{}（此项即mpv的--video-sync）", s.string("videoSync")))
+        .advanced(),
         Item::new(
             "硬解模式",
             Kind::OrderedStr {
@@ -459,7 +465,8 @@ pub fn items() -> Vec<Item> {
                 "当前：{}（此项即mpv的--hwdec）",
                 s.string("hardwareDecoding")
             )
-        }),
+        })
+        .advanced(),
     ]);
     out
 }

@@ -1,5 +1,5 @@
 // #985-B 的轻量玻璃面板。页面级组件、回调和宿主状态仍留在各设置页。
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
 import { Theme } from "theme.slint";
 
 export global SettingsSubpageStyle {
@@ -67,5 +67,27 @@ export component SettingsSubpageButton inherits Rectangle {
     mouse := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.activate(); }
+    }
+}
+
+// 开关（基线 Material `Switch`，缩到 0.8）。只画，不吃点击：点击由所在的行或
+// 分栏开关的那块处理。
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> glass;
+    width: 42px;
+    height: root.glass ? 24px : 26px;
+    border-radius: self.height / 2;
+    background: on ? Theme.primary : root.glass ? Design.track : Theme.surface-container-highest;
+    border-width: on || root.glass ? 0px : 2px;
+    border-color: Theme.outline;
+    Rectangle {
+        width: on || root.glass ? 18px : 13px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: on ? parent.width - self.width - 4px : root.glass ? 3px : 6px;
+        y: (parent.height - self.height) / 2;
+        background: on ? Theme.on-primary : root.glass ? Design.on-image : Theme.outline;
+        animate x, width { duration: Motion.controls; }
     }
 }

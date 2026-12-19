@@ -396,6 +396,46 @@ impl Render {
     }
 }
 
+// Windows 默认等待粒度可能超过一个刷新周期。仅在插帧连续出帧时
+// 提高本进程的计时精度，暂停、后台及线程退出时配对释放（#1030）。
+#[cfg(windows)]
+mod timer {
+    #[link(name = "winmm")]
+    unsafe extern "system" {
+        fn timeBeginPeriod(ms: u32) -> u32;
+        fn timeEndPeriod(ms: u32) -> u32;
+    }
+
+    pub(super) struct Precision(bool);
+
+    impl Precision {
+        pub(super) fn request() -> Self {
+            // SAFETY: WinMM 接收毫秒值，无外部指针；仅成功时需要归还。
+            Self(unsafe { timeBeginPeriod(1) } == 0)
+        }
+    }
+
+    impl Drop for Precision {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: 与本实例申请的周期相同，且只释放一次。
+                unsafe { timeEndPeriod(1) };
+            }
+        }
+    }
+}
+
+// 沿用刷新节拍，让绘制和唤醒延迟占用本周期的预算（#1030）。
+// 拖慢一整帧或暂停后从本次开画重新计时，避免连续追赶过期帧。
+fn next_deadline(previous: Instant, started: Instant, period: Duration) -> Instant {
+    let next = previous + period;
+    if next <= started {
+        started + period
+    } else {
+        next
+    }
+}
+
 fn run(
     shared: Arc<Shared>,
     rx: Receiver<Msg>,
@@ -417,6 +457,8 @@ fn run(
         refresh_hz: 60.0,
         stopping: false,
     };
+    #[cfg(windows)]
+    let mut precision = None;
     let mut deadline = Instant::now();
     loop {
         while let Ok(msg) = rx.try_recv() {
@@ -431,7 +473,8 @@ fn run(
             state.ensure_render(&loader);
             let allowed =
                 !state.suspended && state.inputs.is_some_and(|i| i.draw_allowed && i.has_source);
-            if allowed && Instant::now() >= deadline {
+            let started = Instant::now();
+            if allowed && started >= deadline {
                 state.shared.dirty.store(false, Ordering::Release);
                 state.pipe.interp.on_display_tick();
                 state.pipe.danmaku.begin_frame();
@@ -446,8 +489,8 @@ fn run(
                 } else {
                     state.refresh_hz.min(60.0)
                 };
-                deadline = Instant::now()
-                    + Duration::from_secs_f64(1.0 / f64::from(hz.clamp(24.0, 240.0)));
+                let period = Duration::from_secs_f64(1.0 / f64::from(hz.clamp(24.0, 240.0)));
+                deadline = next_deadline(deadline, started, period);
             }
         }
         state.publish_status(false);
@@ -459,6 +502,14 @@ fn run(
                 || state.shared.dirty.load(Ordering::Acquire)
                 || state.pipe.interp.paces_every_vsync()
                 || state.pipe.danmaku.animating());
+        #[cfg(windows)]
+        {
+            if active && state.pipe.interp.paces_every_vsync() {
+                precision.get_or_insert_with(timer::Precision::request);
+            } else {
+                precision = None;
+            }
+        }
         let msg = if active {
             rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .ok()
@@ -473,5 +524,28 @@ fn run(
 impl Drop for Render {
     fn drop(&mut self) {
         self.pipe.detach_gl();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_frame_pacing_absorbs_jitter_and_skips_backlog() {
+        let start = Instant::now();
+        let period = Duration::from_micros(6944);
+        let late = start + Duration::from_millis(1);
+        let next = next_deadline(start, late, period);
+        assert_eq!(next, start + period);
+        let finished = late + Duration::from_millis(4);
+        assert_eq!(next - finished, Duration::from_micros(1944));
+
+        let resumed = start + Duration::from_secs(2);
+        assert_eq!(next_deadline(next, resumed, period), resumed + period);
+        assert_eq!(
+            next_deadline(start, start + period, period),
+            start + period * 2
+        );
     }
 }

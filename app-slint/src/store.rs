@@ -87,6 +87,11 @@ impl Store {
         store
     }
 
+    #[cfg(test)]
+    pub(crate) fn in_memory() -> Self {
+        Self::with_data(None, Map::new())
+    }
+
     fn with_data(path: Option<PathBuf>, data: Map<String, Value>) -> Self {
         let raw = data
             .get(SETTINGS_KEY)

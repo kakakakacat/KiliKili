@@ -50,6 +50,7 @@ use crate::{
 const DESKTOP: bool = !cfg!(any(target_os = "android", target_os = "ios"));
 const ANDROID: bool = cfg!(target_os = "android");
 
+pub(super) const KEY_HTTP_AUTO: &str = "enableHttp2";
 const KEY_PROXY_HOST: &str = "systemProxyHost";
 const KEY_PROXY_PORT: &str = "systemProxyPort";
 
@@ -63,6 +64,10 @@ crate::ui_local::ui_local! {
 
 fn switch(key: &'static str) -> Kind {
     Kind::Switch { key, split: None }
+}
+
+pub(super) fn http_auto_on(s: &Settings) -> bool {
+    !bili_api::http::TransportConfig::from_settings(s).http1_only
 }
 
 pub fn items() -> Vec<Item> {
@@ -157,11 +162,11 @@ pub fn items() -> Vec<Item> {
         Item::new("启用AI总结", switch("enableAi")).subtitle("视频详情页开启AI总结"),
         Item::new("消息页禁用\"收到的赞\"功能", switch("disableLikeMsg"))
             .subtitle("禁止打开入口，降低网络社交依赖"),
-        Item::new("允许自动协商 HTTP 协议", switch("enableHttp2")).subtitle_with(|s| {
-            if bili_api::http::TransportConfig::from_settings(s).http1_only {
-                "当前：仅 HTTP/1.1。应用内代理未选择协议时默认兼容模式；更改后重启。".to_owned()
+        Item::new("允许自动协商 HTTP 协议", switch(KEY_HTTP_AUTO)).subtitle_with(|s| {
+            if http_auto_on(s) {
+                "配置：自动协商 HTTP/2 或 HTTP/1.1。关闭可排查兼容问题；更改后重启。".to_owned()
             } else {
-                "当前：自动协商 HTTP/2 或 HTTP/1.1。关闭可排查网络兼容问题。".to_owned()
+                "配置：仅 HTTP/1.1。应用内代理未选择协议时默认兼容模式；更改后重启。".to_owned()
             }
         }),
         Item::new(

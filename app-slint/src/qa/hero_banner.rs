@@ -20,6 +20,14 @@ slint::slint! {
         background: Design.canvas;
         in property <[VideoCard]> cards;
         in property <bool> dark;
+        in property <bool> loading;
+        out property <length> banner-left: SwipeZones.zones[SwipeZones.banner].left;
+        out property <length> banner-width: SwipeZones.zones[SwipeZones.banner].right - banner-left;
+        out property <length> banner-height: SwipeZones.zones[SwipeZones.banner].bottom
+            - SwipeZones.zones[SwipeZones.banner].top;
+        public function hits-banner(x: length, y: length) -> bool {
+            return SwipeZones.hit(SwipeZones.banner, x, y);
+        }
         changed dark => { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
         out property <bool> switched;
         TabPager {
@@ -31,7 +39,7 @@ slint::slint! {
             release-strip(cancel) => { BannerMotion.release(cancel); }
             FeedGrid {
                 items: root.cards;
-                phase: FeedPhase.ready;
+                phase: root.loading ? FeedPhase.loading : FeedPhase.ready;
                 v1: true;
                 hero: true;
                 banner-active: true;
@@ -130,6 +138,53 @@ fn carousel_swipes_pause_and_resume_without_switching_tabs() {
     check("BV0");
 }
 
+fn resize(app: &BannerTest, w: u32, h: u32) {
+    app.set_w(w as f32);
+    app.set_h(h as f32);
+    app.window().set_size(slint::PhysicalSize::new(w, h));
+    advance(30);
+}
+
+#[test]
+fn banner_keeps_its_ratio_when_the_viewport_clamps_height() {
+    i_slint_backend_testing::init_no_event_loop();
+    let app = window();
+    let opened = Rc::new(RefCell::new(SharedString::new()));
+    let output = opened.clone();
+    app.global::<Nav>()
+        .on_open_video(move |id| *output.borrow_mut() = id);
+    for (w, h, left, width, height) in [
+        (390, 844, 16., 358., 223.75),
+        (834, 1194, 32., 770., 385.),
+        (1194, 834, 180., 834., 417.),
+        (1920, 1080, 420., 1080., 540.),
+        (2560, 512, 1024., 512., 256.),
+        (1200, 320, 400., 400., 200.),
+    ] {
+        resize(&app, w, h);
+        // The production carousel registers its drawn bounds with the page's gesture router.
+        assert!((app.get_banner_left() - left).abs() < 0.1, "{w}×{h} left");
+        assert!(
+            (app.get_banner_width() - width).abs() < 0.1,
+            "{w}×{h} width"
+        );
+        assert!(
+            (app.get_banner_height() - height).abs() < 0.1,
+            "{w}×{h} height"
+        );
+        assert!(!app.invoke_hits_banner(left - 2., 80.));
+        assert!(app.invoke_hits_banner(left + 2., 80.));
+        assert!(app.invoke_hits_banner(left + width - 2., 80.));
+        assert!(!app.invoke_hits_banner(left + width + 2., 80.));
+
+        *opened.borrow_mut() = SharedString::new();
+        super::click(app.window(), left - 2., 80.);
+        assert!(opened.borrow().is_empty());
+        super::click(app.window(), left + width / 2., 80.);
+        assert_eq!(opened.borrow().as_str(), "BV0");
+    }
+}
+
 #[test]
 fn capture_banner_when_requested() {
     let Some(dir) = std::env::var_os("KK_BANNER_SNAPSHOT_DIR") else {
@@ -143,13 +198,22 @@ fn capture_banner_when_requested() {
         },
     )))
     .expect("初始化软件截图后端");
-    for (w, h) in [(360, 800), (834, 1194), (1920, 1080)] {
+    for (w, h) in [
+        (390, 844),
+        (834, 1194),
+        (1194, 834),
+        (1920, 1080),
+        (2560, 512),
+    ] {
         let app = window();
-        app.set_w(w as f32);
-        app.set_h(h as f32);
-        app.window().set_size(slint::PhysicalSize::new(w, h));
-        advance(30);
-        for (name, dark) in [("light", false), ("dark", true), ("transition", true)] {
+        resize(&app, w, h);
+        for (name, dark) in [
+            ("loading", false),
+            ("light", false),
+            ("dark", true),
+            ("transition", true),
+        ] {
+            app.set_loading(name == "loading");
             if name == "transition" {
                 advance(5000);
                 advance(30);

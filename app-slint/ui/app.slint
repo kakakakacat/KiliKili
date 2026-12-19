@@ -1397,6 +1397,8 @@ export component AppWindow inherits Window {
             // 要能从外面滚回顶部，得有名字。
             detail-page := DetailPage {
                 visible: page == 5;
+                // 仅 Windows 安装自绘窗口按钮（src/window.rs）。
+                windows-player-back: root.caption-buttons;
                 // 封面放大进场时淡入（基线 `CoverZoomPageRoute`）。
                 opacity: zoom-on && !zoom-back && page == 5 ? zoom-t : 1;
                 scroll-token: detail-scroll-token;

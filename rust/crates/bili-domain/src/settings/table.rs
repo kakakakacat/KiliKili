@@ -366,7 +366,7 @@ pub(super) const TABLE: &[SettingSpec] = &[
             41.887_902_047_863_91,
         ])),
     ),
-    b("enableHttp2", false).reboot(),
+    b("enableHttp2", true).reboot(),
     by(
         "slideDismissReplyPage",
         Bool,

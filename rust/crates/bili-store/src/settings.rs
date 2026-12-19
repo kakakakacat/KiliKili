@@ -224,6 +224,21 @@ mod tests {
     }
 
     #[test]
+    fn explicit_http1_preference_survives_storage_and_backup() {
+        let untouched = Settings::new(platform());
+        assert_eq!(export(&untouched)["setting"].get("enableHttp2"), None);
+        let mut chosen = Settings::new(platform());
+        chosen.set("enableHttp2", false).unwrap();
+        assert_eq!(to_map(&chosen)["enableHttp2"], json!(false));
+        assert_eq!(export(&chosen)["setting"]["enableHttp2"], json!(false));
+        let (disk, ignored) = load(platform(), &to_map(&chosen));
+        assert!(ignored.is_empty());
+        let (restored, _) = import(&untouched, &export(&chosen)).unwrap();
+        assert!(!disk.bool("enableHttp2"));
+        assert!(!restored.bool("enableHttp2"));
+    }
+
+    #[test]
     fn import_replaces_boxes_and_reports_skips() {
         let mut cur = Settings::new(platform());
         cur.set("retryCount", 3_i64).unwrap();

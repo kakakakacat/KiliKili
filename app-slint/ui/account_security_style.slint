@@ -1,0 +1,127 @@
+// #990：独立账号与安全外框，不替换 #702 主登录面板。
+import { Design, Motion, Type } from "design.slint";
+import { Theme } from "theme.slint";
+import { SettingsSubpageStyle } from "settings_subpage_style.slint";
+
+export component AccountAction inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> accent;
+    in property <bool> selected;
+    in property <bool> danger;
+    in property <bool> tab;
+    in property <bool> compact-icon;
+    in property <bool> has-icon: root.compact-icon;
+    in property <bool> break-long;
+    callback activate();
+    public function focus-key() { key.focus(); }
+    in property <color> fg: !root.enabled ? Design.text-secondary
+        : root.accent ? Theme.on-primary : root.danger ? Theme.error
+        : root.selected ? Theme.primary : Design.text-primary;
+    height: max(SettingsSubpageStyle.hit, caption.preferred-height + SettingsSubpageStyle.group-gap);
+    min-width: root.compact-icon ? SettingsSubpageStyle.hit : 0px;
+    border-radius: root.tab ? Design.cover-radius / 2 : Design.cover-radius;
+    border-color: key.has-focus ? Theme.primary : Design.border-subtle;
+    border-width: key.has-focus || (!root.tab && !root.accent && !root.compact-icon) ? 1px : 0px;
+    background: !root.enabled ? Design.hover : mouse.pressed ? (root.accent ? Theme.primary.darker(0.12) : Design.pressed)
+        : root.accent ? Theme.primary : (root.selected && !root.tab) ? SettingsSubpageStyle.selected-fill
+        : mouse.has-hover ? Design.hover : transparent;
+    animate background { duration: Motion.press; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activate(); } }
+    forward-focus: key;
+    if root.has-icon: Image {
+        x: root.compact-icon ? (root.width - self.width) / 2 : SettingsSubpageStyle.group-gap / 2;
+        y: (root.height - self.height) / 2;
+        source: root.icon;
+        width: Design.content-gap;
+        height: self.width;
+        colorize: root.fg;
+    }
+    caption := Text {
+        x: SettingsSubpageStyle.group-gap / 2 + (root.has-icon ? Design.content-gap + SettingsSubpageStyle.group-gap / 2 : 0px);
+        y: 0px;
+        width: max(1px, root.width - self.x - SettingsSubpageStyle.group-gap / 2);
+        height: root.height;
+        text: root.compact-icon ? "" : root.label;
+        font-size: 13px;
+        font-weight: root.accent || root.selected ? 600 : 400;
+        color: root.fg;
+        wrap: root.break-long ? char-wrap : word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.tab && root.selected: Rectangle {
+        // 原稿的短下划线为两逻辑像素，避免占用文字的布局高度。
+        y: parent.height - self.height;
+        width: min(parent.width / 2, Design.content-gap * 2);
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.primary;
+    }
+    key := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.activate(); return accept; }
+            return reject;
+        }
+    }
+    mouse := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { key.focus(); root.activate(); }
+    }
+}
+
+export component AccountHeader inherits Rectangle {
+    in property <string> title;
+    in property <bool> enabled: true;
+    callback back();
+    callback refresh();
+    height: SettingsSubpageStyle.hit + SettingsSubpageStyle.group-gap;
+    background: SettingsSubpageStyle.background;
+    HorizontalLayout {
+        x: (root.width - self.width) / 2;
+        width: SettingsSubpageStyle.column(root.width);
+        spacing: SettingsSubpageStyle.group-gap;
+        AccountAction {
+            label: "返回";
+            icon: @image-url("icons/kk_back.svg");
+            width: SettingsSubpageStyle.hit;
+            y: (parent.height - self.height) / 2;
+            compact-icon: true;
+            enabled: root.enabled;
+            activate => { root.back(); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            font-size: Type.page-title(Design.compact(root.width)).size;
+            font-weight: 650;
+            color: Design.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        AccountAction {
+            label: "刷新";
+            icon: @image-url("icons/refresh.svg");
+            width: SettingsSubpageStyle.hit;
+            y: (parent.height - self.height) / 2;
+            compact-icon: true;
+            enabled: root.enabled;
+            activate => { root.refresh(); }
+        }
+    }
+}
+
+export component AccountDialogCard inherits Rectangle {
+    border-radius: Design.glass-radius;
+    border-color: Design.border-subtle;
+    border-width: 1px;
+    // 长对话框的正文在独立视口中滚动，实底不透出下层文字。
+    background: Design.glass-dialog.with-alpha(1);
+    clip: true;
+}

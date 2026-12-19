@@ -72,6 +72,10 @@ const KEY_SHOW_LIVE: &str = "enableShowLiveDanmaku";
 const KEY_MERGE: &str = "mergeDanmaku";
 
 struct State {
+    mask_url: Option<String>,
+    mask_request: u64,
+    mask_job: Option<tokio::task::AbortHandle>,
+    mask: Option<Arc<crate::danmaku_overlay::mask::Source>>,
     app: slint::Weak<AppWindow>,
     rt: tokio::runtime::Handle,
     session: Arc<Session>,
@@ -138,6 +142,7 @@ fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 
 fn feed_of(s: &State) -> Option<crate::danmaku_overlay::Feed> {
     s.enabled.then(|| crate::danmaku_overlay::Feed {
+        mask: s.mask.clone(),
         items: Arc::clone(&s.items),
         style: s.style,
         clock: s.clock,
@@ -168,6 +173,10 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
 
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
+            mask_url: None,
+            mask_request: 0,
+            mask_job: None,
+            mask: None,
             app: app.as_weak(),
             rt,
             session,
@@ -241,6 +250,7 @@ pub fn scene(now: Instant) -> Option<(Scene, f32)> {
         s.enabled.then(|| {
             (
                 Scene {
+                    mask: s.mask.clone(),
                     items: s.items.clone(),
                     style: s.style,
                     now_ms: s.clock.at(now),
@@ -315,6 +325,13 @@ pub fn close() {
 }
 
 fn reset(s: &mut State) {
+    if let Some(job) = s.mask_job.take() {
+        job.abort();
+    }
+    s.mask_url = None;
+    s.mask = None;
+    s.mask_request = s.mask_request.wrapping_add(1);
+    changed(s);
     s.generation += 1;
     s.cid = None;
     s.engine = None;
@@ -691,4 +708,60 @@ fn ingest(generation: u64, segment: i64, result: Result<DanmakuSegment, String>)
 
 fn log_enabled() -> bool {
     std::env::var("KK_PLAYER_LOG").is_ok_and(|v| v == "1")
+}
+
+/// 播放信息与字幕共用一次请求，返回的遮罩地址只属于当前视频。
+pub fn set_mask_url(url: Option<String>) {
+    with_state(|s| s.mask_url = url);
+    refresh_mask();
+}
+
+/// 设置修改立即丢弃旧遮罩；请求代号同时取消已发出的下载。
+pub fn refresh_mask() {
+    let job = with_state(|s| {
+        if let Some(job) = s.mask_job.take() {
+            job.abort();
+        }
+        s.mask_request = s.mask_request.wrapping_add(1);
+        s.mask = None;
+        changed(s);
+        if !crate::store::current_settings().bool("portraitDanmakuMask")
+            || s.live
+            || s.local.is_some()
+        {
+            return None;
+        }
+        Some((
+            s.rt.clone(),
+            s.generation,
+            s.mask_request,
+            s.mask_url.clone()?,
+        ))
+    })
+    .flatten();
+    let Some((rt, generation, request, url)) = job else {
+        return;
+    };
+    let task = rt.spawn(async move {
+        let result = bili_api::danmaku_mask::fetch(&url).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            with_state(|s| {
+                if s.generation != generation || s.mask_request != request {
+                    return;
+                }
+                match result {
+                    Ok(file) => {
+                        s.mask = crate::danmaku_overlay::mask::Source::new(file).map(Arc::new)
+                    }
+                    Err(e) => eprintln!("[danmaku] 人像遮罩不可用：{e}"),
+                }
+                changed(s);
+            });
+        });
+    });
+    with_state(|s| s.mask_job = Some(task.abort_handle()));
+}
+
+pub fn mask_ready() {
+    with_state(changed);
 }

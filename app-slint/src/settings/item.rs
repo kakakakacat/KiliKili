@@ -129,8 +129,12 @@ pub enum Kind {
 #[derive(Clone, Copy)]
 pub struct Item {
     pub title: &'static str,
+    /// 已迁移入口的旧称，仅供设置搜索使用。
+    pub search_alias: &'static str,
     pub subtitle: Subtitle,
     pub kind: Kind,
+    /// 日常设置页默认不显示；不改变设置键、值或动作。
+    pub advanced: bool,
     /// 写入成功后的提示（基线各处 `showToast('设置成功')` / `'重启生效'`）。
     /// 设置项表里标了重启生效的开关不用填，见 [`super`] 的 `after_write`。
     pub toast: Option<&'static str>,
@@ -150,14 +154,26 @@ impl Item {
     pub const fn new(title: &'static str, kind: Kind) -> Self {
         Self {
             title,
+            search_alias: "",
             subtitle: Subtitle::None,
             kind,
+            advanced: false,
             toast: None,
             on_change: None,
             trailing: None,
             read_list: None,
             remove_label: None,
         }
+    }
+
+    pub const fn search_alias(mut self, alias: &'static str) -> Self {
+        self.search_alias = alias;
+        self
+    }
+
+    pub const fn advanced(mut self) -> Self {
+        self.advanced = true;
+        self
     }
 
     pub const fn subtitle(mut self, s: &'static str) -> Self {

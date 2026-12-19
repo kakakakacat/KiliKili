@@ -740,3 +740,21 @@ fn pugv_from_uri_reads_the_first_ep_or_ss() {
     );
     assert_eq!(pugv_from_uri("https://www.bilibili.com/video/BV1"), None);
 }
+
+#[test]
+fn video_comment_without_valid_root_still_opens_the_video() {
+    for url in [
+        "bilibili://comment/detail/1/22222/invalid/?anchor=9000000001",
+        "bilibili://comment/detail/1/22222",
+        "https://www.bilibili.com/h5/comment/sub?oid=22222&pageType=1",
+    ] {
+        assert!(matches!(
+            t(url),
+            LinkTarget::Video {
+                aid: Some(22222),
+                root_rpid: None,
+                ..
+            }
+        ));
+    }
+}

@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { DiscoveryBar, DiscoveryStyle, DiscoveryTab } from "discovery_style.slint";
 // 番剧 / 影视索引页（#657，EPIC #357 模块 11），对应基线
 // `v0.1.0:lib/pages/pgc_index/*` 与 `PgcPage._buildRcmdTitle` 里的入口。
 //
@@ -19,9 +21,7 @@ import { ScrollView } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
-import { Tab } from "history_page.slint";
 import { PgcCard, PgcCoverCard, PgcMetrics, PgcSlots } from "pgc_page.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
@@ -83,14 +83,21 @@ export global PgcIndex {
 component Chip inherits Rectangle {
     in property <PgcIndexChip> chip;
     callback clicked();
-    width: label.preferred-width + 12px;
-    height: 26px;
-    border-radius: 6px;
-    background: chip.selected ? Theme.secondary-container : touch.has-hover ? Theme.hover-fill : transparent;
+    width: label.preferred-width + DiscoveryStyle.gap * 3;
+    height: DiscoveryStyle.hit;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: chip.selected ? transparent : DiscoveryStyle.edge;
+    background: chip.selected ? DiscoveryStyle.selected : touch.has-hover ? Design.hover : Design.glass-surface;
+    accessible-role: button;
+    accessible-label: chip.text;
+    accessible-action-default => { root.clicked(); }
     label := Text {
         text: chip.text;
         font-size: 13px;
-        color: chip.selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+        color: chip.selected ? Theme.primary : Design.text-secondary;
+        vertical-alignment: center;
+        horizontal-alignment: center;
     }
 
     touch := TouchArea {
@@ -121,9 +128,9 @@ component IndexBody inherits Rectangle {
     property <int> grid-rows: ceil(view.items.length / cols);
 
     // 组与组之间隔 10（首行不留），可展开时底下多一行「展开 / 收起」。
-    property <length> chip-row-h: 26px;
-    property <length> rows-h: view.rows.length == 0 ? 0px : view.rows.length * chip-row-h + (view.rows.length - 1) * 10px;
-    property <length> toggle-h: view.collapsible ? 8px + 24px : 0px;
+    property <length> chip-row-h: DiscoveryStyle.hit;
+    property <length> rows-h: view.rows.length == 0 ? 0px : view.rows.length * chip-row-h + (view.rows.length - 1) * DiscoveryStyle.gap;
+    property <length> toggle-h: view.collapsible ? DiscoveryStyle.gap + DiscoveryStyle.hit : 0px;
     property <length> grid-top: top-pad + rows-h + toggle-h + 12px;
     property <bool> has-items: view.phase == FeedPhase.ready && view.items.length > 0;
     property <length> tail-h: has-items ? 64px + 100px : max(2 * row-h, 200px);
@@ -165,14 +172,14 @@ component IndexBody inherits Rectangle {
 
         for row[r] in view.rows: Flickable {
             x: 0;
-            y: top-pad + r * (chip-row-h + 10px);
+            y: top-pad + r * (chip-row-h + DiscoveryStyle.gap);
             width: root.width;
             height: chip-row-h;
-            content-width: chips.preferred-width + 24px;
+            content-width: max(self.width, chips.preferred-width + 2 * DiscoveryStyle.inset);
             chips := HorizontalLayout {
-                x: 12px;
+                x: DiscoveryStyle.inset;
                 alignment: start;
-                spacing: 12px;
+                spacing: DiscoveryStyle.gap;
                 for c[k] in row.chips: Chip {
                     chip: c;
                     clicked => {
@@ -184,9 +191,9 @@ component IndexBody inherits Rectangle {
 
         if view.collapsible: Rectangle {
             x: 0;
-            y: top-pad + rows-h + 8px;
+            y: top-pad + rows-h + DiscoveryStyle.gap;
             width: root.width;
-            height: 24px;
+            height: DiscoveryStyle.hit;
             HorizontalLayout {
                 alignment: center;
                 Text {
@@ -294,10 +301,10 @@ component IndexBody inherits Rectangle {
 
 export component PgcIndexPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: "索引";
             back => {
                 root.back();
@@ -308,8 +315,11 @@ export component PgcIndexPage inherits Rectangle {
             height: 46px;
             content-width: max(self.width, tabs-row.preferred-width);
             tabs-row := HorizontalLayout {
+                padding-left: DiscoveryStyle.inset;
+                padding-right: DiscoveryStyle.inset;
+                spacing: DiscoveryStyle.gap / 2;
                 alignment: start;
-                for t[i] in PgcIndex.tab-titles: Tab {
+                for t[i] in PgcIndex.tab-titles: DiscoveryTab {
                     text: t;
                     selected: i == PgcIndex.current;
                     clicked => {

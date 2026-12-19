@@ -60,6 +60,15 @@ export struct ReplyRow {
     more: string,
     // 点过「查看更多」，正文不再按折叠行数截（#621）。
     expanded: bool,
+    // ---- 线程化视图（#1004）----
+    // 缩进层数：0 不在树里（平铺 / 根列表 / 楼主），1 是楼主的直接回复，往下加一。
+    indent: int,
+    // 有子回复，能折叠。
+    branch: bool,
+    // 折起来的后代条数，0 为展开着。
+    collapsed: int,
+    // 显示不出原文的原因（「已删除」「已屏蔽」），正常评论为空串。
+    reason: string,
 }
 
 export global ReplyFeed {
@@ -78,6 +87,10 @@ export global ReplyFeed {
     in property <SlotExtent> slot-extent;
     // 换视频 / 换排序时加一，列表滚回顶部。
     in-out property <int> scroll-token;
+    in-out property <bool> jump-pending;
+    in property <length> jump-offset;
+    in-out property <bool> thread-jump-pending;
+    in property <length> thread-jump-offset;
 
     in property <bool> thread-open;
     in property <ReplyRow> thread-root;
@@ -89,6 +102,10 @@ export global ReplyFeed {
     in property <string> thread-error;
     in property <FooterPhase> thread-footer;
     in property <string> thread-footer-error;
+    // 线程化（#1004）：眼下楼中楼摆成树；正在把整楼拉全；拉全的进度 0～1。
+    in property <bool> thread-tree;
+    in property <bool> thread-fetching;
+    in property <float> thread-progress;
 
     // ---- 界面写入 ----
     // 评论区眼下归哪个页面（#782）。`ReplyFeed` 全局只有一份，好几个常驻页面都摆了
@@ -113,6 +130,9 @@ export global ReplyFeed {
     callback open-thread(int);
     callback close-thread();
     callback thread-more();
+    // 线程化（#1004）：要树形（true）或平铺（false）；折叠 / 展开树里第 i 行。
+    callback thread-show-tree(bool);
+    callback thread-collapse(int);
     callback link(string);
     // 槽位的可见区与实测高度。第一个参数同 `ReplyItem.list`：0 根评论、1 楼中楼。
     callback arrange(int, SlotView, bool) -> length;
@@ -296,16 +316,52 @@ export component ReplyItem inherits Rectangle {
     in property <bool> divider;
     callback open-thread();
 
+    // 线程化视图的缩进（#1004）：每层一格，格宽跟窗口宽度走（参考宽度 390 时为
+    // 基线的 8）。深过 `indent-cap` 层不再往里缩——再缩正文就挤成一条；更深的层次
+    // 仍由线的颜色与祖先圆点区分。基线没有这道上限。
+    property <length> indent-step: Design.fluid(8 / 390, 6px, 10px);
+    property <int> indent-cap: 12;
+    property <length> indent-w: min(item.indent, root.indent-cap) * root.indent-step;
+    // 缩进线粗细与圆点半径同基线 `RenderReplyThreadedIndentBox`（lineW 3、
+    // dotRadius 3、上下各留 halfLinePadV 8），是线本身的笔画，不随宽度缩放。
+    property <length> line-w: 3px;
+    property <length> dot-r: 3px;
+    property <length> line-pad: 8px;
+    // 服务端没下发 / 被过滤的祖先占位：只摆「回复了谁」与原因，不能赞、不能回。
+    property <bool> placeholder: item.reason != "";
+
+    // 树里的分隔线从缩进线起画（PiliPlus `7929ad232`：画在条目底部）。
     if root.divider: Rectangle {
-        x: 12px;
+        x: item.indent > 0 ? root.indent-w - root.line-w / 2 : 12px;
         y: parent.height - 1px;
-        width: parent.width - 24px;
+        width: parent.width - self.x - 12px;
         height: 1px;
         background: Design.border-subtle;
     }
 
+    // 自己这一层的彩线。
+    if item.indent > 0: Rectangle {
+        x: root.indent-w - root.line-w / 2;
+        y: root.line-pad;
+        width: root.line-w;
+        height: max(0px, parent.height - 2 * root.line-pad);
+        border-radius: root.line-w / 2;
+        background: Design.thread-lines[mod(item.indent - 1, Design.thread-lines.length)];
+    }
+
+    // 祖先淡点：每隔 3 层在那一层的线位上点一个，深处也认得出走了几层（基线同）。
+    for j in item.indent > 4 ? floor((item.indent - 2) / 3) : 0: Rectangle {
+        property <int> level: 3 * (j + 1);
+        x: min(self.level + 1, root.indent-cap) * root.indent-step - 2 * root.dot-r;
+        y: (parent.height - self.height) / 2;
+        width: 2 * root.dot-r;
+        height: self.width;
+        border-radius: root.dot-r;
+        background: Design.thread-lines[mod(self.level, Design.thread-lines.length)].with-alpha(0.55);
+    }
+
     VerticalLayout {
-        padding-left: 12px;
+        padding-left: 12px + root.indent-w;
         padding-right: 12px;
         padding-top: 12px;
         padding-bottom: 8px;
@@ -356,7 +412,7 @@ export component ReplyItem inherits Rectangle {
                         }
                     }
 
-                    LevelTag {
+                    if !root.placeholder: LevelTag {
                         y: (parent.height - self.height) / 2;
                         level: item.level;
                     }
@@ -381,14 +437,20 @@ export component ReplyItem inherits Rectangle {
             padding-left: 46px;
             spacing: 6px;
 
-            if item.vote != "": Text {
+            if root.placeholder: Text {
+                text: item.reason;
+                color: Theme.error;
+                font-size: 15px;
+            }
+
+            if !root.placeholder && item.vote != "": Text {
                 text: item.vote;
                 color: Theme.on-surface-variant;
                 font-size: 12px;
                 wrap: word-wrap;
             }
 
-            ReplyText {
+            if !root.placeholder: ReplyText {
                 media-viewport: root.media-viewport;
                 spans: item.message;
                 font-size: 15px;
@@ -405,12 +467,12 @@ export component ReplyItem inherits Rectangle {
                 }
             }
 
-            if item.pictures.length > 0: PictureGrid {
+            if !root.placeholder && item.pictures.length > 0: PictureGrid {
                 media-viewport: root.media-viewport;
                 pics: item.pictures;
             }
 
-            if item.labels != "": Text {
+            if !root.placeholder && item.labels != "": Text {
                 text: item.labels;
                 color: Theme.outline;
                 font-size: 12px;
@@ -420,7 +482,7 @@ export component ReplyItem inherits Rectangle {
             HorizontalLayout {
                 spacing: 2px;
                 height: 28px;
-                ActionChip {
+                if !root.placeholder: ActionChip {
                     icon: @image-url("icons/thumb_up.svg");
                     text: item.like;
                     active: item.action == 1;
@@ -429,7 +491,7 @@ export component ReplyItem inherits Rectangle {
                     }
                 }
 
-                ActionChip {
+                if !root.placeholder: ActionChip {
                     icon: @image-url("icons/thumb_down.svg");
                     active: item.action == 2;
                     clicked => {
@@ -437,7 +499,7 @@ export component ReplyItem inherits Rectangle {
                     }
                 }
 
-                ActionChip {
+                if !root.placeholder: ActionChip {
                     icon: @image-url("icons/comment.svg");
                     text: "回复";
                     clicked => {
@@ -445,11 +507,20 @@ export component ReplyItem inherits Rectangle {
                     }
                 }
 
+                // 树里有子回复的行（#1004，基线 `toggleCollapse` 那颗「折叠 / 展开 N 条评论」）。
+                if item.indent > 0 && item.branch: ActionChip {
+                    icon: item.collapsed == 0 ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
+                    text: item.collapsed == 0 ? "折叠" : "展开 \{item.collapsed} 条评论";
+                    clicked => {
+                        ReplyFeed.thread-collapse(root.index);
+                    }
+                }
+
                 Rectangle {
                     horizontal-stretch: 1;
                 }
 
-                ActionChip {
+                if !root.placeholder: ActionChip {
                     icon: @image-url("icons/more_vert.svg");
                     clicked => {
                         ReplyWrite.menu(root.list, root.index);
@@ -502,6 +573,17 @@ export component ReplyItem inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // 点缩进线也能折叠 / 展开（基线 `onTapLine`）。热区比线宽一些，不压到右边的头像。
+    if item.indent > 0 && item.branch: TouchArea {
+        x: root.indent-w - self.width / 2;
+        width: min(16px, 2 * root.indent-step);
+        height: parent.height;
+        mouse-cursor: pointer;
+        clicked => {
+            ReplyFeed.thread-collapse(root.index);
         }
     }
 }
@@ -649,6 +731,27 @@ component ReplySlots inherits SlotArea {
     in property <int> count;
     in property <[ReplyRow]> slots;
     in property <[SlotSpot]> spots;
+    in property <bool> can-jump;
+    in property <length> jump-inset;
+    private property <bool> pending: root.list == 0 ? ReplyFeed.jump-pending : ReplyFeed.thread-jump-pending;
+    callback jump-by(length);
+
+    // 槽位可能在回包后一帧才建。等目标视口可见再消费，换宽窄布局不重复跳。
+    function apply-jump() {
+        if root.can-jump && root.pending && root.viewport.height > 0px {
+            let offset = root.list == 0 ? ReplyFeed.jump-offset : ReplyFeed.thread-jump-offset;
+            if root.list == 0 {
+                ReplyFeed.jump-pending = false;
+            } else {
+                ReplyFeed.thread-jump-pending = false;
+            }
+            root.jump-by(root.absolute-position.y + offset - root.viewport.y - root.jump-inset);
+        }
+    }
+    init => { root.apply-jump(); }
+    changed pending => { root.apply-jump(); }
+    changed viewport => { root.apply-jump(); }
+
     arrange(view, fresh) => {
         return ReplyFeed.arrange(root.list, view, fresh);
     }
@@ -678,6 +781,98 @@ component ReplySlots inherits SlotArea {
     }
 }
 
+// 楼中楼「相关回复」那一行（#1004）：标题、拉全楼时的进度条、平铺 / 树形分段。
+// 对应基线 `reply_reply/view.dart` 的 `_sortWidget` 里那颗「线程化展示」按钮；
+// 上游 PiliPlus `f61cdab35` 起建好树后能来回切，这里直接做成分段，选中的就是
+// 眼下的样子。点「树形」时要不要先拉、要不要先问由 Rust 定（`ReplyFeed.thread-show-tree`）。
+component ThreadBar inherits Rectangle {
+    in property <string> title;
+    // 楼里有回复才摆分段：空楼没有可切的。
+    in property <bool> switchable;
+    height: 44px;
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 10px;
+        Text {
+            text: root.title;
+            color: Design.text-primary;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        // 进度条只在拉全楼时出现（基线 #256：平时常驻就是一根来历不明的色条）。
+        // 进出都淡入淡出，长度随进度平滑走。
+        Rectangle {
+            horizontal-stretch: 1;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: 4px;
+                border-radius: self.height / 2;
+                clip: true;
+                background: Design.track;
+                opacity: ReplyFeed.thread-fetching ? 1 : 0;
+                animate opacity { duration: Motion.controls; }
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(ReplyFeed.thread-progress, 0, 1);
+                    height: parent.height;
+                    border-radius: parent.border-radius;
+                    background: Design.accent;
+                    animate width { duration: Motion.controls; easing: ease-out; }
+                }
+            }
+        }
+
+        if root.switchable: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: seg.preferred-width;
+            height: 34px;
+            border-radius: self.height / 2;
+            background: Design.pressed;
+            seg := HorizontalLayout {
+                padding: 3px;
+                spacing: 0px;
+                SortChip {
+                    text: "平铺";
+                    selected: !ReplyFeed.thread-tree;
+                    clicked => {
+                        ReplyFeed.thread-show-tree(false);
+                    }
+                }
+
+                SortChip {
+                    text: "树形";
+                    selected: ReplyFeed.thread-tree;
+                    clicked => {
+                        ReplyFeed.thread-show-tree(true);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 楼中楼的列表在平铺与树形之间换的时候整列换了一遍：先藏起来、下一帧淡入，
+// 免得新旧两种排法在一帧里硬切（#1004）。减弱动效时直接换。
+component ThreadFade {
+    in property <bool> mode;
+    out property <float> alpha: root.swapping ? 0 : 1;
+    property <bool> swapping;
+    changed mode => {
+        root.swapping = true;
+    }
+    Timer {
+        interval: 1ms;
+        running: root.swapping;
+        triggered => {
+            root.swapping = false;
+        }
+    }
+}
+
 // 根评论列表或一楼的楼中楼。放在外面的 ScrollView 里，自己不滚——详情页
 // 的播放区、标签与评论共用一条滚动（基线同）。翻页由外面按滚动位置调。
 export component ReplyList inherits VerticalLayout {
@@ -695,6 +890,8 @@ export component ReplyList inherits VerticalLayout {
     // 可见区上方的评论量到了真实高度，下面整体挪了这么多。摆它的页面要把滚动位置
     // 跟着挪（`content-y -= distance`），看着的内容才不跳（#935）。
     callback moved(length);
+    callback jump-by(length);
+    in property <length> jump-inset;
     alignment: start;
 
     if owned && (!ReplyFeed.thread-open || !root.thread-inline): VerticalLayout {
@@ -741,6 +938,9 @@ export component ReplyList inherits VerticalLayout {
         ReplySlots {
             viewport: root.media-viewport;
             list: 0;
+            can-jump: root.owned && root.host == "video";
+            jump-inset: root.jump-inset;
+            jump-by(distance) => { root.jump-by(distance); }
             count: ReplyFeed.items.length;
             slots: ReplyFeed.slots;
             spots: ReplyFeed.spots;
@@ -804,6 +1004,15 @@ export component ReplyList inherits VerticalLayout {
             divider: true;
         }
 
+        ThreadBar {
+            title: ReplyFeed.thread-items.length > 0 ? "相关回复" : "";
+            switchable: ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0;
+        }
+
+        inline-fade := ThreadFade {
+            mode: ReplyFeed.thread-tree;
+        }
+
         if ReplyFeed.thread-phase != FeedPhase.ready || ReplyFeed.thread-items.length == 0: State {
             phase: ReplyFeed.thread-phase;
             error: ReplyFeed.thread-error;
@@ -817,6 +1026,11 @@ export component ReplyList inherits VerticalLayout {
         ReplySlots {
             viewport: root.media-viewport;
             list: 1;
+            opacity: inline-fade.alpha;
+            animate opacity {
+                duration: inline-fade.alpha == 0 ? 0ms : Motion.enter;
+                easing: Motion.enter-ease;
+            }
             count: ReplyFeed.thread-items.length;
             slots: ReplyFeed.thread-slots;
             spots: ReplyFeed.thread-spots;
@@ -845,6 +1059,15 @@ export component ReplyThreadBody inherits Flickable {
     // 里的动图永远停在静帧（#799）。
     property <MediaViewport> media-viewport: MediaAnimation.clip-area(root.visible, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
     content-height: col.preferred-height;
+    body-fade := ThreadFade {
+        mode: ReplyFeed.thread-tree;
+    }
+    // 换了排法：整列从头排起，已经滚过「相关回复」那一行的话退回到它，
+    // 新的第一条就在眼前（楼主那条不必再露出来）。
+    changed tree-mode => {
+        root.content-y = max(root.content-y, -bar.y);
+    }
+    property <bool> tree-mode: ReplyFeed.thread-tree;
     changed content-y => {
         if -self.content-y + self.height + 240px >= self.content-height
             && ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-footer == FooterPhase.idle {
@@ -866,17 +1089,9 @@ export component ReplyThreadBody inherits Flickable {
             }
         }
 
-        HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            height: 44px;
-            Text {
-                text: ReplyFeed.thread-items.length > 0 ? "相关回复" : "";
-                color: Design.text-primary;
-                font-size: 14px;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
+        bar := ThreadBar {
+            title: ReplyFeed.thread-items.length > 0 ? "相关回复" : "";
+            switchable: ReplyFeed.thread-phase == FeedPhase.ready && ReplyFeed.thread-items.length > 0;
         }
 
         if ReplyFeed.thread-phase != FeedPhase.ready || ReplyFeed.thread-items.length == 0: State {
@@ -892,6 +1107,15 @@ export component ReplyThreadBody inherits Flickable {
         ReplySlots {
             viewport: root.media-viewport;
             list: 1;
+            opacity: body-fade.alpha;
+            animate opacity {
+                duration: body-fade.alpha == 0 ? 0ms : Motion.enter;
+                easing: Motion.enter-ease;
+            }
+            can-jump: ReplyFeed.host == "video";
+            jump-by(distance) => {
+                root.content-y = clamp(root.content-y - distance, min(0px, root.height - root.content-height), 0px);
+            }
             count: ReplyFeed.thread-items.length;
             slots: ReplyFeed.thread-slots;
             spots: ReplyFeed.thread-spots;

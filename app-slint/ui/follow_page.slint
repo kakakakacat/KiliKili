@@ -1,4 +1,5 @@
-import { Design } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
+import { SpaceStyle, SpaceSurface, SpaceIconButton } from "space_style.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // 关注列表、关注搜索与粉丝列表（#429，EPIC #351 模块 5）。照基线
@@ -138,14 +139,34 @@ export global Fans {
 // 右侧可选「关注 / 已关注」。
 export component UserRow inherits Rectangle {
     in property <FollowCard> item;
+    in property <bool> glass;
     callback clicked();
     callback long-pressed();
     callback button();
     // 长按：按下后 500ms 还没松开就算；右键直接算。
     property <bool> armed;
     property <bool> swallow-click;
-    height: 66px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    height: root.glass ? SpaceStyle.row : 66px;
+    background: root.glass ? (touch.has-hover ? Design.hover : Design.glass-surface)
+        : touch.has-hover ? Theme.hover-fill : transparent;
+    border-width: row-focus.has-focus ? SpaceStyle.hairline : 0px;
+    border-color: Design.accent;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.item.name;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: row-focus;
+    row-focus := FocusScope {
+        enabled: root.glass;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    if root.glass: Rectangle {
+        height: SpaceStyle.hairline;
+        y: parent.height - self.height;
+        background: Design.border-subtle.with-alpha(0.45);
+    }
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -183,12 +204,12 @@ export component UserRow inherits Rectangle {
     avatar := Rectangle {
         x: 12px;
         y: (parent.height - self.height) / 2;
-        width: 45px;
-        height: 45px;
+        width: root.glass ? SpaceStyle.inset * 2 : 45px;
+        height: self.width;
         Rectangle {
             border-radius: self.width / 2;
             clip: true;
-            background: Theme.surface-container-highest;
+            background: root.glass ? Design.pressed : Theme.surface-container-highest;
             Image {
                 width: parent.width;
                 height: parent.height;
@@ -204,7 +225,7 @@ export component UserRow inherits Rectangle {
             height: 14px;
             border-radius: 7px;
             border-width: 1.5px;
-            border-color: Theme.surface;
+            border-color: root.glass ? Design.glass-surface : Theme.surface;
             background: item.verify == 1 ? #4a9ff5 : #f5b301;
         }
     }
@@ -214,13 +235,27 @@ export component UserRow inherits Rectangle {
         x: parent.width - self.width - 12px;
         y: (parent.height - self.height) / 2;
         width: item.show-button ? btn-text.preferred-width + 30px : 0px;
-        height: 30px;
-        border-radius: 15px;
-        background: item.button-text != "" ? (btn-touch.has-hover ? Theme.hover-fill : transparent) : item.following ? Theme.on-inverse-surface : Theme.secondary-container;
+        height: root.glass ? SpaceStyle.hit : 30px;
+        border-radius: self.height / 2;
+        background: root.glass ? (btn-touch.pressed ? Design.pressed : btn-touch.has-hover ? Design.soft-accent : transparent)
+            : item.button-text != "" ? (btn-touch.has-hover ? Theme.hover-fill : transparent) : item.following ? Theme.on-inverse-surface : Theme.secondary-container;
+        accessible-role: AccessibleRole.button;
+        accessible-label: btn-text.text;
+        accessible-action-default => { if root.item.show-button { root.button(); } }
+        border-width: button-focus.has-focus ? SpaceStyle.hairline : 0px;
+        border-color: Design.accent;
+        forward-focus: button-focus;
+        button-focus := FocusScope {
+            enabled: root.glass && root.item.show-button;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == " " { root.button(); return accept; }
+                return reject;
+            }
+        }
         btn-text := Text {
             text: item.button-text != "" ? item.button-text : item.following ? "已关注" : "关注";
             font-size: item.button-text != "" ? 14px : 12px;
-            color: item.button-text != "" ? Theme.primary : item.following ? Theme.outline : Theme.on-secondary-container;
+            color: root.glass ? Design.accent : item.button-text != "" ? Theme.primary : item.following ? Theme.outline : Theme.on-secondary-container;
         }
 
         btn-touch := TouchArea {
@@ -239,14 +274,14 @@ export component UserRow inherits Rectangle {
         Text {
             text: item.name;
             font-size: 14px;
-            color: Theme.on-surface;
+            color: root.glass ? Design.text-primary : Theme.on-surface;
             overflow: elide;
         }
 
         if item.sign != "": Text {
             text: item.sign;
             font-size: 13px;
-            color: Theme.outline;
+            color: root.glass ? Design.text-secondary : Theme.outline;
             overflow: elide;
         }
     }
@@ -256,6 +291,7 @@ export component UserRow inherits Rectangle {
 // `UserGrid` 里，列数、行高、可见区都照它的；回调给的是第几条（`spot.index`）。
 export component UserSlots inherits SlotArea {
     in property <UserSlotSet> set;
+    in property <bool> glass;
     callback clicked(int);
     callback long-pressed(int);
     callback button(int);
@@ -266,6 +302,7 @@ export component UserSlots inherits SlotArea {
         y: spot.main;
         width: spot.cross-size;
         visible: spot.index >= 0;
+        glass: root.glass;
         item: row;
         clicked => {
             root.clicked(spot.index);
@@ -298,7 +335,8 @@ export component UserGrid inherits PullToRefresh {
     in property <length> top-pad: 0px;
     out property <int> cols: max(1, ceil(root.width / max-cell-w));
     out property <length> cell-w: root.width / cols;
-    out property <length> cell-h: 66px;
+    in property <bool> glass;
+    out property <length> cell-h: root.glass ? SpaceStyle.row : 66px;
     // 列表所在的页面露着（#938）：页面藏起来时可见区报 0，列表保持原样。
     in property <bool> active: true;
     // 滚动区露出来的那一块，给 `UserSlots` 的 `viewport`。
@@ -351,10 +389,10 @@ export component UserGrid inherits PullToRefresh {
                 height: cell-h;
                 Rectangle {
                     x: 12px;
-                    width: 45px;
-                    height: 45px;
-                    border-radius: 22.5px;
-                    background: Theme.surface-container-highest;
+                    width: root.glass ? 2 * SpaceStyle.inset : 45px;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: root.glass ? Design.pressed : Theme.surface-container-highest;
                 }
 
                 Rectangle {
@@ -413,37 +451,119 @@ export component UserGrid inherits PullToRefresh {
 
 export component TopBar inherits HorizontalLayout {
     in property <string> title;
+    // 许多旧页也复用这个顶栏，#989 只迁移明确选入的调用点。
+    in property <bool> glass;
     callback back();
     height: 52px;
-    padding-left: 6px;
-    padding-right: 8px;
+    padding-left: root.glass ? SpaceStyle.gap : 6px;
+    padding-right: SpaceStyle.gap;
     spacing: 4px;
-    IconButton {
+    if !root.glass: IconButton {
         y: (parent.height - self.height) / 2;
         icon: @image-url("icons/back.svg");
-        clicked => {
-            root.back();
-        }
+        clicked => { root.back(); }
     }
-
+    if root.glass: SpaceIconButton {
+        y: (parent.height - self.height) / 2;
+        label: "返回";
+        icon: @image-url("icons/back.svg");
+        clicked => { root.back(); }
+    }
     Text {
         text: root.title;
-        font-size: 18px;
-        color: Theme.on-surface;
+        font-size: root.glass ? Type.detail-title(Design.compact(root.width)).size : 18px;
+        font-weight: root.glass ? Type.detail-title(Design.compact(root.width)).weight : 400;
+        color: root.glass ? Design.text-primary : Theme.on-surface;
         overflow: elide;
         vertical-alignment: center;
         horizontal-stretch: 1;
     }
-
     @children
+}
+
+// 桌面的窄分组索引与手机 TabStrip 共用数据、下标和管理入口。
+component FollowGroupRail inherits SpaceSurface {
+    ScrollView {
+        content-width: self.visible-width;
+        content-height: groups.preferred-height;
+        groups := VerticalLayout {
+            width: parent.width;
+            padding: SpaceStyle.gap / 2;
+            alignment: start;
+            for name[i] in Follow.tabs: Rectangle {
+                property <bool> custom: i < Follow.tab-custom.length && Follow.tab-custom[i];
+                property <bool> selected: i == Follow.current-tab;
+                property <bool> armed;
+                property <bool> consumed;
+                height: SpaceStyle.hit;
+                border-radius: Design.cover-radius;
+                background: self.selected ? Design.soft-accent : touch.has-hover ? Design.hover : transparent;
+                animate background { duration: Motion.press; }
+                border-width: focus.has-focus ? SpaceStyle.hairline : 0px;
+                border-color: Design.accent;
+                accessible-role: tab;
+                accessible-label: name;
+                accessible-item-selected: self.selected;
+                accessible-action-default => { Follow.select-tab(i); }
+                forward-focus: focus;
+                focus := FocusScope {
+                    key-pressed(e) => {
+                        if e.text == Key.Return || e.text == " " { Follow.select-tab(i); return accept; }
+                        return reject;
+                    }
+                }
+                HorizontalLayout {
+                    padding: SpaceStyle.gap;
+                    Text {
+                        text: name;
+                        font-size: Type.tab.size;
+                        color: i == Follow.current-tab ? Design.accent : Design.text-primary;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if custom: Text {
+                        text: "≡";
+                        color: Design.text-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            parent.consumed = false;
+                            parent.armed = parent.custom;
+                        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && parent.custom {
+                            Follow.tag-menu(i);
+                        } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                            parent.armed = false;
+                        }
+                    }
+                    moved => { parent.armed = false; }
+                    clicked => { if !parent.consumed { Follow.select-tab(i); } }
+                }
+                Timer {
+                    interval: 500ms;
+                    running: parent.armed;
+                    triggered => {
+                        parent.armed = false;
+                        parent.consumed = true;
+                        Follow.tag-menu(i);
+                    }
+                }
+            }
+        }
+    }
 }
 
 export component FollowPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
     // 共同关注那一块的高度（标题 30 + 每人 66 + 「全部关注」42）；没有时 0。
     // 列表还没就绪时不摆（基线两块各自加载，这里跟列表一起露出）。
-    property <length> same-h: Follow.same-items.length > 0 && Follow.phase == FeedPhase.ready ? 30px + Follow.same-items.length * 66px + 42px : 0px;
+    property <length> same-h: Follow.same-items.length > 0 && Follow.phase == FeedPhase.ready ? 30px + Follow.same-items.length * SpaceStyle.row + 42px : 0px;
+
+    property <bool> wide-groups: Follow.owner && !Design.compact(root.width) && Follow.tabs.length > 0;
 
     // 调试出图（KK_NAV 的 follow-more）。
     public function show-more-menu() {
@@ -452,33 +572,38 @@ export component FollowPage inherits Rectangle {
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: Follow.title;
             back => {
                 root.back();
             }
-            if Follow.owner: IconButton {
+            if Follow.owner: SpaceIconButton {
                 y: (parent.height - self.height) / 2;
+                label: "新建分组";
                 icon: @image-url("icons/add.svg");
                 clicked => {
                     Follow.create-tag();
                 }
             }
-            if Follow.owner: IconButton {
+            if Follow.owner: SpaceIconButton {
                 y: (parent.height - self.height) / 2;
+                label: "关注分组排序";
                 icon: @image-url("icons/sort.svg");
                 clicked => {
                     Follow.sort-tags();
                 }
             }
-            if Follow.owner: IconButton {
+            if Follow.owner: SpaceIconButton {
                 y: (parent.height - self.height) / 2;
+                label: "搜索关注的人";
                 icon: @image-url("icons/search.svg");
                 clicked => {
                     Follow.search();
                 }
             }
-            if Follow.owner: IconButton {
+            if Follow.owner: SpaceIconButton {
                 y: (parent.height - self.height) / 2;
+                label: "更多";
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
                     more-menu.show();
@@ -486,7 +611,7 @@ export component FollowPage inherits Rectangle {
             }
         }
 
-        if Follow.tabs.length > 0: Rectangle {
+        if Follow.tabs.length > 0 && !root.wide-groups: Rectangle {
             height: 47px;
             TabStrip {
                 labels: Follow.tabs;
@@ -494,6 +619,11 @@ export component FollowPage inherits Rectangle {
                 position: pager.position;
                 side-padding: 4px;
                 managed: Follow.tab-custom;
+                indicator-height: 2px;
+                selected-color: Design.accent;
+                unselected-color: Design.text-secondary;
+                indicator-color: Design.accent;
+                hover-fill: Design.hover;
                 select(i) => { Follow.select-tab(i); }
                 manage(i) => { Follow.tag-menu(i); }
             }
@@ -505,115 +635,128 @@ export component FollowPage inherits Rectangle {
             }
         }
 
-        pager := TabPager {
+        HorizontalLayout {
+            padding-left: SpaceStyle.gap;
+            padding-right: SpaceStyle.gap;
+            spacing: SpaceStyle.gap;
             vertical-stretch: 1;
-            current: Follow.current-tab;
-            count: Follow.tabs.length;
-            select(i) => { Follow.select-tab(i); }
-            ActiveTabPage {
-                offset: pager.active-offset;
-                grid := UserGrid {
-                    active: root.visible;
-                    available: Follow.phase != FeedPhase.loading;
-                    refreshing: Follow.refreshing;
-                    refresh => { Follow.refresh(); }
-                    count: Follow.items.length;
-                    top-pad: root.same-h;
-                    phase: Follow.phase;
-                    error: Follow.error;
-                    footer: Follow.footer;
-                    footer-error: Follow.footer-error;
-                    scroll-token: Follow.scroll-token;
-                    // 给右下角的排序按钮让位（基线 `padding.bottom + 100`）。
-                    bottom-pad: Follow.owner ? 60px : 0px;
-                    load-more => {
-                        Follow.load-more();
-                    }
-                    retry => {
-                        Follow.retry();
-                    }
-                    // 我们的共同关注（#468）：标题行 +「查看更多」、前三个人、「全部关注」。
-                    Rectangle {
-                        visible: root.same-h > 0;
-                        x: 0;
-                        y: 0;
-                        width: grid.width;
-                        height: root.same-h;
-                        Text {
-                            x: 16px;
-                            y: 0;
-                            height: 30px;
-                            text: "我们的共同关注";
-                            color: Theme.on-surface-variant;
-                            vertical-alignment: center;
+            if root.wide-groups: FollowGroupRail {
+                width: clamp(root.width / 6, SpaceStyle.hit * 3, SpaceStyle.hit * 4.5);
+            }
+            pager := TabPager {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+                current: Follow.current-tab;
+                count: Follow.tabs.length;
+                select(i) => { Follow.select-tab(i); }
+                ActiveTabPage {
+                    offset: pager.active-offset;
+                    grid := UserGrid {
+                        glass: true;
+                        active: root.visible;
+                        available: Follow.phase != FeedPhase.loading;
+                        refreshing: Follow.refreshing;
+                        refresh => { Follow.refresh(); }
+                        count: Follow.items.length;
+                        top-pad: root.same-h;
+                        phase: Follow.phase;
+                        error: Follow.error;
+                        footer: Follow.footer;
+                        footer-error: Follow.footer-error;
+                        scroll-token: Follow.scroll-token;
+                        // 给右下角的排序按钮让位（基线 `padding.bottom + 100`）。
+                        bottom-pad: Follow.owner ? 60px : 0px;
+                        load-more => {
+                            Follow.load-more();
                         }
-
+                        retry => {
+                            Follow.retry();
+                        }
+                        // 我们的共同关注（#468）：标题行 +「查看更多」、前三个人、「全部关注」。
                         Rectangle {
-                            x: parent.width - self.width - 16px;
-                            y: 0;
-                            width: more-row.preferred-width;
-                            height: 30px;
-                            more-row := HorizontalLayout {
-                                Text {
-                                    text: "查看更多";
-                                    color: Theme.outline;
-                                    vertical-alignment: center;
-                                }
-
-                                Image {
-                                    y: (parent.height - self.height) / 2;
-                                    width: 22px;
-                                    height: 22px;
-                                    source: @image-url("icons/chevron_right.svg");
-                                    colorize: Theme.outline;
-                                }
-                            }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    Follow.same-more();
-                                }
-                            }
-                        }
-
-                        for item[index] in Follow.same-items: UserRow {
-                            item: item;
+                            visible: root.same-h > 0;
                             x: 0;
-                            y: 30px + index * 66px;
-                            width: parent.width;
-                            clicked => {
-                                Follow.same-clicked(index);
+                            y: 0;
+                            width: grid.width;
+                            height: root.same-h;
+                            Text {
+                                x: 16px;
+                                y: 0;
+                                height: 30px;
+                                text: "我们的共同关注";
+                                color: Theme.on-surface-variant;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle {
+                                x: parent.width - self.width - 16px;
+                                y: 0;
+                                width: more-row.preferred-width;
+                                height: 30px;
+                                more-row := HorizontalLayout {
+                                    Text {
+                                        text: "查看更多";
+                                        color: Theme.outline;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Image {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 22px;
+                                        height: 22px;
+                                        source: @image-url("icons/chevron_right.svg");
+                                        colorize: Theme.outline;
+                                    }
+                                }
+
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        Follow.same-more();
+                                    }
+                                }
+                            }
+
+                            for item[index] in Follow.same-items: UserRow {
+                                glass: true;
+                                item: item;
+                                x: 0;
+                                y: 30px + index * SpaceStyle.row;
+                                width: parent.width;
+                                clicked => {
+                                    Follow.same-clicked(index);
+                                }
+                            }
+
+                            Text {
+                                x: 16px;
+                                y: parent.height - 6px - self.height;
+                                text: "全部关注";
+                                color: Theme.on-surface-variant;
                             }
                         }
 
-                        Text {
-                            x: 16px;
-                            y: parent.height - 6px - self.height;
-                            text: "全部关注";
-                            color: Theme.on-surface-variant;
-                        }
-                    }
-
-                    UserSlots {
-                        x: 0;
-                        y: grid.top-pad;
-                        width: grid.width;
-                        viewport: grid.viewport;
-                        lanes: grid.cols;
-                        fixed-size: grid.cell-h;
-                        set: Follow.slots;
-                        arrange(view, fresh) => {
-                            return Follow.arrange(view, fresh);
-                        }
-                        moved(distance) => {
-                            grid.shift(distance);
-                        }
-                        clicked(i) => {
-                            Follow.clicked(i);
-                        }
-                        button(i) => {
-                            Follow.button(i);
+                        UserSlots {
+                            glass: true;
+                            x: 0;
+                            y: grid.top-pad;
+                            width: grid.width;
+                            viewport: grid.viewport;
+                            lanes: grid.cols;
+                            fixed-size: grid.cell-h;
+                            set: Follow.slots;
+                            arrange(view, fresh) => {
+                                return Follow.arrange(view, fresh);
+                            }
+                            moved(distance) => {
+                                grid.shift(distance);
+                            }
+                            clicked(i) => {
+                                Follow.clicked(i);
+                            }
+                            button(i) => {
+                                Follow.button(i);
+                            }
                         }
                     }
                 }
@@ -626,9 +769,11 @@ export component FollowPage inherits Rectangle {
         x: parent.width - self.width - 16px;
         y: parent.height - self.height - 16px;
         width: fab-row.preferred-width + 32px;
-        height: 52px;
-        border-radius: 16px;
-        background: Theme.primary-container;
+        height: SpaceStyle.hit;
+        border-radius: self.height / 2;
+        border-width: SpaceStyle.hairline;
+        border-color: Design.glass-edge;
+        background: Design.glass-dialog;
         drop-shadow-blur: 6px;
         drop-shadow-offset-y: 2px;
         drop-shadow-color: #00000033;
@@ -648,7 +793,7 @@ export component FollowPage inherits Rectangle {
                 text: Follow.order-title;
                 font-size: 14px;
                 font-weight: 500;
-                color: Theme.on-secondary-container;
+                color: Design.accent;
                 vertical-alignment: center;
             }
         }
@@ -748,7 +893,7 @@ export component FollowPage inherits Rectangle {
 
 export component FollowSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     public function focus-input() {
         input.focus();
@@ -841,6 +986,7 @@ export component FollowSearchPage inherits Rectangle {
                 color: Theme.outline;
             }
             grid := UserGrid {
+                glass: true;
                 active: root.visible;
                 visible: FollowSearch.searched;
                 width: parent.width;
@@ -858,6 +1004,7 @@ export component FollowSearchPage inherits Rectangle {
                     FollowSearch.retry();
                 }
                 UserSlots {
+                    glass: true;
                     x: 0;
                     y: 0;
                     width: grid.width;
@@ -882,10 +1029,11 @@ export component FollowSearchPage inherits Rectangle {
 
 export component FansPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: Fans.title;
             back => {
                 root.back();
@@ -893,6 +1041,7 @@ export component FansPage inherits Rectangle {
         }
 
         grid := UserGrid {
+            glass: true;
             active: root.visible;
             available: Fans.phase != FeedPhase.loading;
             refreshing: Fans.refreshing;
@@ -911,6 +1060,7 @@ export component FansPage inherits Rectangle {
                 Fans.retry();
             }
             UserSlots {
+                glass: true;
                 x: 0;
                 y: 0;
                 width: grid.width;

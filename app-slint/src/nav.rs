@@ -11,7 +11,7 @@
 //! 29 UP 主空间（#459）、30 最近投币 / 点赞全量页（#461）、39 动态（#490）、40 动态详情（#494）、
 //! 41 图文 / 专栏详情、42 文集（#495）、43 话题、44 话题推荐（#496）、50 直播间（#566）、51 直播弹幕屏蔽（#571）、52 消息、53 二级会话列表（#553）、54 回复我的、55 @我（#554）、56 收到的赞、57 点赞详情、58 系统通知（#555）、61 私信详情（#556）、62 私信会话设置（#558）、63 消息设置、65 消息屏蔽词（#559）、64 直播全部标签（#572）、67 通讯录（#560）、80 设置首页、81 设置分类二级页（#615）、85 错误日志（#628）、131 问题反馈（#794）、87 设置搜索（#629）、90 离线缓存、91 正在缓存、92 离线缓存搜索（#650）、96 离线缓存合集分 P、97 离线缓存条目页（#651）、100 音频页（#653）、
 //! 102 比赛详情、103 部落（#656）、110 音乐详情、111 使用该 BGM 的视频（#655）、116 番剧点评（#658）、
-//! 120 番剧 / 影视索引（#657）、130 内置网页（#661）。
+//! 120 番剧 / 影视索引（#657）、130 内置网页（#661）、132 粉丝勋章（#1006）。
 //! 栈空 = 首页（`page == 0`）。
 //!
 //! UP 主空间同详情页，栈里记 mid：空间里点粉丝、再点进另一个人的空间，返回时
@@ -235,6 +235,21 @@ pub fn open_video(bvid: &str) {
     push(Entry::Video(bvid.to_owned()));
     set_page(VIDEO_PAGE);
     crate::detail::open(bvid);
+}
+
+/// 评论入口只在这次打开时定位，返回旧视频不会重复消费锚点。
+pub fn open_video_comment(
+    bvid: &str,
+    resume: Option<crate::detail::Resume>,
+    jump: bili_domain::reply_jump::ReplyJump,
+) {
+    if bvid.is_empty() {
+        return;
+    }
+    leave_play_all_unless_on_detail();
+    push(Entry::Video(bvid.to_owned()));
+    set_page(VIDEO_PAGE);
+    crate::detail::open_comment(bvid, resume, jump);
 }
 
 /// 打开一条视频并从观看记录的位置续播（#422）。返回栈里只记 BV 号：
@@ -511,6 +526,11 @@ pub fn back() {
         return;
     }
     // 直播间的切换路线面板与「未开播」框（#566）。
+    // 粉丝勋章的删除须知、展示设置、直播间勋章选择框（#1006）：叠在所有页面上面，
+    // 选择框开在直播间发弹幕面板之上，所以排在直播间前面。
+    if crate::fans_medal::close_top() {
+        return;
+    }
     if crate::live_room::close_top() {
         return;
     }
@@ -772,6 +792,15 @@ pub fn switch_root(p: i32) {
     }
     NEXT_DIR.set(0);
     set_page(p);
+}
+
+/// 返回栈里还有没有直播间 `room_id`（#1005：压了别的页时直播观看心跳不停，
+/// 直播间出栈才停）。
+pub fn has_live(room_id: i64) -> bool {
+    STATE.with_borrow(|s| {
+        s.as_ref()
+            .is_some_and(|s| s.stack.contains(&Entry::Live(room_id)))
+    })
 }
 
 /// 当前栈顶是不是首页（鼠标侧键据此决定吃不吃这次按键）。

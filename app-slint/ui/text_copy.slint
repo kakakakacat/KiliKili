@@ -13,9 +13,13 @@
 // 打开这里的小菜单（`TextCopy.menu-open`）。刻意不做：跨多个元素拖选、
 // 表情以图片参与选择、选区高亮按行合并（#726 范围外）。
 
-import { TextEdit, Button } from "std-widgets.slint";
+import { Design, Motion, Type } from "design.slint";
+import { BottomSheet } from "bottom_sheet.slint";
+import { SharedDialogPanel } from "shared_dialog_panel.slint";
+import { MineToolAction } from "mine_tools_chrome.slint";
+import { TextEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { FadeIn } from "pop_in.slint";
+import { PopIn } from "pop_in.slint";
 
 export global TextCopy {
     // ---- Rust 写入 ----
@@ -23,6 +27,8 @@ export global TextCopy {
     in property <string> text;
     in-out property <bool> menu-open;
     in-out property <bool> dialog-open;
+    in-out property <length> anchor-x;
+    in-out property <length> anchor-y;
 
     // ---- 意图 ----
     // 视频简介长按：把简介原文交给 Rust 收尾后开小菜单。
@@ -38,11 +44,16 @@ export global TextCopy {
 export component CopyPress inherits TouchArea {
     callback held();
     property <bool> armed;
+    function show-source() {
+        TextCopy.anchor-x = root.absolute-position.x + root.mouse-x;
+        TextCopy.anchor-y = root.absolute-position.y + root.mouse-y;
+        root.held();
+    }
     pointer-event(e) => {
         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
             self.armed = true;
         } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-            self.held();
+            root.show-source();
         } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
             self.armed = false;
         }
@@ -52,141 +63,148 @@ export component CopyPress inherits TouchArea {
         running: root.armed;
         triggered => {
             root.armed = false;
-            root.held();
+            root.show-source();
         }
     }
 }
 
-component Scrim inherits FadeIn {
-    callback dismiss();
-    background: #00000066;
-    TouchArea {
-        clicked => {
-            root.dismiss();
-        }
+component CopyMenuRows inherits VerticalLayout {
+    callback choose(int);
+    padding: Design.content-gap / 2;
+    spacing: 4px;
+    MineToolAction {
+        width: parent.width - 2 * root.padding;
+        label: "复制全部";
+        icon: @image-url("icons/copy.svg");
+        clicked => { root.choose(1); }
     }
-}
-
-component MenuItem inherits Rectangle {
-    in property <string> text;
-    callback clicked();
-    height: 48px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
-    Text {
-        x: 20px;
-        text: root.text;
-        color: Theme.on-surface;
-        font-size: 14px;
-        vertical-alignment: center;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
+    MineToolAction {
+        width: parent.width - 2 * root.padding;
+        label: "自由复制";
+        clicked => { root.choose(2); }
     }
 }
 
 // 自由复制框（基线 `showReplyCopyDialog`：宽 380 的对话框，里面是可选择的正文）。
-component FreeCopyDialog inherits Rectangle {
+component FreeCopyDialog inherits SharedDialogPanel {
     in property <length> max-h;
-    height: col.preferred-height;
-    border-radius: 16px;
-    background: Theme.surface;
-    TouchArea { }
-
+    callback dismiss();
+    height: min(col.preferred-height, root.max-h);
     col := VerticalLayout {
-        padding: 20px;
-        spacing: 12px;
+        padding: Design.content-gap;
+        spacing: Design.content-gap / 2;
         Text {
             text: "自由复制";
-            color: Theme.on-surface;
-            font-size: 18px;
+            color: Design.text-primary;
+            font-size: Type.group.size;
+            font-weight: Type.group.weight;
         }
-
         edit := TextEdit {
             text: TextCopy.text;
             read-only: true;
-            wrap: word-wrap;
-            font-size: 15px;
-            height: min(max(120px, self.preferred-height), root.max-h - 140px);
+            wrap: char-wrap;
+            font-size: Type.body.size;
+            height: min(max(120px, self.preferred-height), max(0px, root.max-h - 118px));
         }
-
         HorizontalLayout {
-            spacing: 8px;
+            spacing: 4px;
             alignment: end;
-            Button {
-                text: "全选";
-                clicked => {
-                    edit.select-all();
-                }
-            }
-
-            Button {
-                text: "复制所选";
-                clicked => {
-                    edit.copy();
-                }
-            }
-
-            Button {
-                text: "关闭";
-                primary: true;
-                clicked => {
-                    TextCopy.dialog-open = false;
-                }
-            }
+            MineToolAction { label: "全选"; clicked => { edit.select-all(); } }
+            MineToolAction { label: "复制所选"; primary: true; clicked => { edit.copy(); } }
+            MineToolAction { label: "关闭"; active: !root.closing; clicked => { root.dismiss(); } }
         }
     }
 }
 
-// 叠在所有页面上面（app.slint 放置）。
+// 顶层仍是既有的长按入口。触屏沿用底部浮层；桌面贴实际按下点，不另加复制业务。
 export component TextCopyLayer inherits Rectangle {
-    if TextCopy.menu-open: Scrim {
-        dismiss => {
-            TextCopy.menu-open = false;
-        }
+    property <bool> sheet: Theme.touch || Design.compact(root.width);
+    function invoke-menu(action: int) {
+        if action == 1 { TextCopy.copy-all(); }
+        else if action == 2 { TextCopy.free-copy(); }
+        else { TextCopy.menu-open = false; }
     }
-    if TextCopy.menu-open: Rectangle {
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        width: min(root.width, 560px);
-        height: 2 * 48px + 16px;
-        background: Theme.surface-container-low;
-        drop-shadow-blur: 12px;
-        drop-shadow-color: #00000066;
-        border-top-left-radius: 12px;
-        border-top-right-radius: 12px;
-        TouchArea { }
-
-        VerticalLayout {
-            padding-top: 8px;
-            padding-bottom: 8px;
-            MenuItem {
-                text: "复制全部";
-                clicked => {
-                    TextCopy.copy-all();
-                }
-            }
-
-            MenuItem {
-                text: "自由复制";
-                clicked => {
-                    TextCopy.free-copy();
+    if TextCopy.menu-open && root.sheet: mobile-menu := BottomSheet {
+        property <int> selection;
+        panel-width-limit: 560px;
+        panel-background: Design.glass-dialog;
+        scrim: Design.modal-scrim;
+        initial-height: sheet-rows.preferred-height + self.handle-height;
+        dismiss => { root.invoke-menu(self.selection); }
+        sheet-rows := CopyMenuRows {
+            choose(action) => {
+                if mobile-menu.selection == 0 {
+                    mobile-menu.selection = action;
+                    mobile-menu.close();
                 }
             }
         }
     }
-
-    if TextCopy.dialog-open: Scrim {
-        dismiss => {
-            TextCopy.dialog-open = false;
+    if TextCopy.menu-open && !root.sheet: desktop-menu := FocusScope {
+        width: 100%;
+        height: 100%;
+        property <int> selection;
+        function close-menu(action: int) {
+            if !popup.closing {
+                self.selection = action;
+                popup.closing = true;
+            }
+        }
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape || e.text == Key.Back { self.close-menu(0); return accept; }
+            return reject;
+        }
+        Timer {
+            interval: max(1ms, Motion.pop-exit);
+            running: popup.closing;
+            triggered => { root.invoke-menu(desktop-menu.selection); }
+        }
+        TouchArea { clicked => { desktop-menu.close-menu(0); } }
+        popup := PopIn {
+            property <length> anchor-x: TextCopy.anchor-x - root.absolute-position.x;
+            property <length> anchor-y: TextCopy.anchor-y - root.absolute-position.y;
+            width: min(246px, max(0px, root.width - 16px));
+            height: desktop-rows.preferred-height;
+            x: clamp(anchor-x, 8px, max(8px, root.width - self.width - 8px));
+            y: clamp(anchor-y + self.height > root.height ? anchor-y - self.height : anchor-y, 8px, max(8px, root.height - self.height - 8px));
+            border-radius: Design.cover-radius;
+            border-width: 1px;
+            border-color: Design.glass-edge;
+            background: Design.glass-dialog;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: Design.glass-shadow;
+            TouchArea { }
+            desktop-rows := CopyMenuRows {
+                choose(action) => { desktop-menu.close-menu(action); }
+            }
         }
     }
-    if TextCopy.dialog-open: FreeCopyDialog {
-        width: min(380px, root.width - 32px);
-        x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2;
-        max-h: root.height;
+    if TextCopy.dialog-open: copy-dialog := FocusScope {
+        width: 100%;
+        height: 100%;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape || e.text == Key.Back { panel.closing = true; return accept; }
+            return reject;
+        }
+        Timer {
+            interval: max(1ms, Motion.dialog-exit);
+            running: panel.closing;
+            triggered => { TextCopy.dialog-open = false; }
+        }
+        Rectangle {
+            background: Design.modal-scrim;
+            opacity: panel.closing ? 0 : 1;
+            animate opacity { duration: Motion.dialog-exit; easing: Motion.exit-ease; }
+            TouchArea { clicked => { panel.closing = true; } }
+            panel := FreeCopyDialog {
+                width: min(450px, max(0px, root.width - 24px));
+                x: (root.width - self.width) / 2;
+                y: (root.height - self.height) / 2;
+                max-h: max(0px, root.height - 24px);
+                dismiss => { self.closing = true; }
+            }
+        }
     }
 }

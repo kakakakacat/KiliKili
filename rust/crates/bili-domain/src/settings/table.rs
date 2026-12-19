@@ -27,6 +27,14 @@ const CUSTOM_INT: Constraint = IntRange {
     max: i64::MAX,
 };
 
+/// 换下来的旧默认值：存储或备份里存着这些值，等于用户从没改过这一项——当初
+/// 存进去多半只是点了「重置」（它把当时的默认值原样写回）。读进来时丢掉，
+/// 回落到表里的现行默认值；用户自己填的其他值不动。
+///
+/// 只在旧默认值**已经不能用**时才往这里加（例：空降助手旧服务器停服，#997），
+/// 单纯换个更好的默认值不加——那会悄悄改掉用户可能是有意选的值。
+pub(super) const RETIRED_DEFAULTS: &[(&str, &str)] = &[("blockServer", "https://www.bsbsb.top")];
+
 const fn spec(key: &'static str, ty: SettingType, default: DefaultValue) -> SettingSpec {
     SettingSpec {
         key,
@@ -226,6 +234,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("enableAutoExit", true),
     b("enableOnlineTotal", false),
     b("keyboardControl", true),
+    // 进直播间自动佩戴该主播的粉丝勋章（#1006，上游 `autoWearMedal`）。
+    b("autoWearMedal", false),
     b("pauseOnMinimize", false),
     i("pgcSkipType", 1).with(Index(5)),
     i("audioPlayMode", 1).with(Index(5)),
@@ -260,9 +270,17 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("enableQuickDouble", true),
     b("fullScreenGestureReverse", false),
     b("enableBackgroundPlay", true),
-    b("continuePlayInBackground", false),
+    // iOS 默认按系统媒体方式退后台不断播；显式保存的选择优先于默认值。
+    by(
+        "continuePlayInBackground",
+        SettingType::Bool,
+        Cond::Ios,
+        Lit::Bool(true),
+        Lit::Bool(false),
+    ),
     // ---------------------------------------------------------------- 推荐
-    b("enableSaveLastData", true),
+    // 成功时替换；只有存过 true 才沿用成功后追加上一批的兼容行为（#1038）。
+    b("enableSaveLastData", false),
     i("minDurationForRcmd", 0).with(CUSTOM_INT),
     i("minPlayForRcmd", 0).with(CUSTOM_INT),
     i("minLikeRatioForRecommend", 0).with(CUSTOM_INT),
@@ -349,7 +367,7 @@ pub(super) const TABLE: &[SettingSpec] = &[
             41.887_902_047_863_91,
         ])),
     ),
-    b("enableHttp2", false).reboot(),
+    b("enableHttp2", true).reboot(),
     by(
         "slideDismissReplyPage",
         Bool,
@@ -456,7 +474,9 @@ pub(super) const TABLE: &[SettingSpec] = &[
     // 空表示还没生成；基线第一次读时随机生成 32 位十六进制并写回，由宿主做。
     unset("blockUserID", Str),
     b("blockToast", true),
-    s("blockServer", "https://www.bsbsb.top"),
+    // 2026-12 起旧默认 `https://www.bsbsb.top` 已停服（#997，上游 `e80cf062c`），
+    // 存着旧默认值的按「没设置」读，见 [`RETIRED_DEFAULTS`]。
+    s("blockServer", "https://bsb.prts.cc"),
     by(
         "blockTrack",
         Bool,
@@ -470,6 +490,7 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("pipNoDanmaku", false),
     b("showVipDanmaku", true),
     b("mergeDanmaku", false),
+    b("portraitDanmakuMask", false),
     i("danmakuWeight", 0),
     spec(
         "danmakuBlockType",

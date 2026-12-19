@@ -1,13 +1,15 @@
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 登录设备页与日志表格页（#412）。照基线 `LoginDevicesPage`（设备名、
 // 「最近登录时间 地点」、本机标记）与 `LogPage`（标题、带竖线的三列表格、
-// 表头底色、最宽 680）。数据与表头、列宽都由 Rust（src/user_logs.rs）写入，
+// 表头底色）；#990 采用玻璃表格。数据与表头、列宽都由 Rust（src/user_logs.rs）写入，
 // 这里只摆放。
-import { ScrollView, Button } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
-import { SubPageBar } from "popular_page.slint";
+import { Design } from "design.slint";
+import { AccountAction, AccountHeader } from "account_security_style.slint";
+import { SettingsSubpageStyle, SettingsSubpagePanel } from "settings_subpage_style.slint";
 import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 import { MediaAnimation } from "media_image.slint";
 
@@ -59,29 +61,36 @@ export global UserLogs {
 component StateBlock inherits Rectangle {
     in property <FeedPhase> phase;
     in property <string> error;
+    in property <string> empty-label: "没有记录";
     callback retry();
     if phase == FeedPhase.loading: CatLoading {
-        width: 32px;
-        height: 32px;
+        width: Design.content-gap * 2;
+        height: self.width;
     }
-    if phase != FeedPhase.loading: VerticalLayout {
-        alignment: center;
-        spacing: 12px;
-        padding: 16px;
-        Text {
-            horizontal-alignment: center;
-            text: phase == FeedPhase.error ? error : "没有数据";
-            color: Theme.outline;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
+    if phase != FeedPhase.loading: SettingsSubpagePanel {
+        width: SettingsSubpageStyle.column(parent.width);
+        height: state-content.preferred-height;
+        state-content := VerticalLayout {
             alignment: center;
-            Button {
-                text: "重试";
-                clicked => {
-                    retry();
-                }
+            spacing: SettingsSubpageStyle.group-gap;
+            padding: SettingsSubpageStyle.inset;
+            Text {
+                horizontal-alignment: center;
+                text: root.phase == FeedPhase.error ? "加载失败" : root.empty-label;
+                font-size: 16px;
+                font-weight: 600;
+                color: Design.text-primary;
+                wrap: word-wrap;
+            }
+            if root.phase == FeedPhase.error: Text {
+                horizontal-alignment: center;
+                text: root.error;
+                color: Design.text-secondary;
+                wrap: char-wrap;
+            }
+            AccountAction {
+                label: "重试";
+                activate => { root.retry(); }
             }
         }
     }
@@ -89,11 +98,11 @@ component StateBlock inherits Rectangle {
 
 export component LoginDevicesPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    property <color> divider: Theme.outline.with-alpha(0.1);
+    background: SettingsSubpageStyle.background;
+    property <color> divider: Design.border-subtle;
 
     VerticalLayout {
-        SubPageBar {
+        AccountHeader {
             title: "登录设备";
             back => {
                 root.back();
@@ -109,6 +118,7 @@ export component LoginDevicesPage inherits Rectangle {
                 height: body.height;
                 phase: UserLogs.device-phase;
                 error: UserLogs.device-error;
+                empty-label: "没有登录设备";
                 retry => {
                     UserLogs.open-devices();
                 }
@@ -124,70 +134,75 @@ export component LoginDevicesPage inherits Rectangle {
                 refresh => { UserLogs.open-devices(); }
                 device-list := ScrollView {
                     visible: UserLogs.device-phase == FeedPhase.ready && UserLogs.devices.length > 0;
-                    // 内容最宽 ~ 平板竖屏（基线 `constraintWidth()` 的默认 625）。
-                    property <length> w: min(self.visible-width, 625px);
-                    content-height: list.preferred-height;
-                    list := VerticalLayout {
-                        x: (parent.visible-width - parent.w) / 2;
-                        width: parent.w;
-                        SlotArea {
-                            viewport: MediaAnimation.clip-area(root.visible, device-list.absolute-position.x, device-list.absolute-position.y, device-list.visible-width, device-list.visible-height);
-                            extent: UserLogs.device-extent;
-                            arrange(view, fresh) => {
-                                return UserLogs.arrange(0, view, fresh);
-                            }
-                            moved(distance) => {
-                                device-list.content-y -= distance;
-                            }
-                            for d[i] in UserLogs.device-slots: VerticalLayout {
-                                property <SlotSpot> spot: UserLogs.device-spots[i];
-                                property <SlotSize> measured: { index: spot.index, size: self.height };
-                                y: spot.main;
-                                width: parent.width;
-                                height: self.preferred-height;
-                                visible: spot.index >= 0;
-                                init => {
-                                    UserLogs.sized(0, measured, true);
+                    content-height: device-card.height + SettingsSubpageStyle.inset;
+                    device-card := SettingsSubpagePanel {
+                        x: (device-list.visible-width - self.width) / 2;
+                        y: SettingsSubpageStyle.group-gap;
+                        width: SettingsSubpageStyle.column(device-list.visible-width);
+                        height: list.preferred-height;
+                        list := VerticalLayout {
+                            spacing: 0px;
+                            padding: 1px; // 不让可回收行越过细边框。
+                            SlotArea {
+                                viewport: MediaAnimation.clip-area(root.visible, device-list.absolute-position.x, device-list.absolute-position.y, device-list.visible-width, device-list.visible-height);
+                                extent: UserLogs.device-extent;
+                                arrange(view, fresh) => {
+                                    return UserLogs.arrange(0, view, fresh);
                                 }
-                                changed measured => {
-                                    UserLogs.sized(0, measured, false);
+                                moved(distance) => {
+                                    device-list.content-y -= distance;
                                 }
-                                // 行与行之间的分隔线（第一行上面没有）。槽位会换着摆，不用 `if`。
-                                Rectangle {
-                                    height: spot.index > 0 ? 1px : 0px;
-                                    background: root.divider;
-                                }
-                                // dense ListTile：左右 16，上下 8。
-                                HorizontalLayout {
-                                    padding-left: 16px;
-                                    padding-right: 16px;
-                                    padding-top: 8px;
-                                    padding-bottom: 8px;
-                                    spacing: 16px;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 2px;
-                                        Text {
-                                            text: d.name;
-                                            font-size: 14px;
-                                            color: Theme.on-surface;
-                                            wrap: word-wrap;
-                                        }
-
-                                        Text {
-                                            text: d.detail;
-                                            font-size: 13px;
-                                            color: Theme.outline;
-                                            wrap: word-wrap;
-                                        }
+                                for d[i] in UserLogs.device-slots: VerticalLayout {
+                                    property <SlotSpot> spot: UserLogs.device-spots[i];
+                                    property <SlotSize> measured: { index: spot.index, size: self.height };
+                                    y: spot.main;
+                                    width: parent.width;
+                                    height: self.preferred-height;
+                                    visible: spot.index >= 0;
+                                    init => {
+                                        UserLogs.sized(0, measured, true);
                                     }
+                                    changed measured => {
+                                        UserLogs.sized(0, measured, false);
+                                    }
+                                    // 行与行之间的分隔线（第一行上面没有）。槽位会换着摆，不用 `if`。
+                                    Rectangle {
+                                        height: spot.index > 0 ? 1px : 0px;
+                                        background: root.divider;
+                                    }
+                                    HorizontalLayout {
+                                        min-height: SettingsSubpageStyle.min-row;
+                                        padding-left: SettingsSubpageStyle.group-gap;
+                                        padding-right: SettingsSubpageStyle.group-gap;
+                                        padding-top: SettingsSubpageStyle.group-gap / 2;
+                                        padding-bottom: SettingsSubpageStyle.group-gap / 2;
+                                        spacing: SettingsSubpageStyle.group-gap;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text {
+                                                text: d.name;
+                                                font-size: 14px;
+                                                color: Design.text-primary;
+                                                wrap: word-wrap;
+                                            }
 
-                                    if d.current: Text {
-                                        text: "(本机)";
-                                        font-size: 13px;
-                                        color: Theme.outline;
-                                        vertical-alignment: center;
-                                        width: self.preferred-width;
+                                            Text {
+                                                text: d.detail;
+                                                font-size: 13px;
+                                                color: Design.text-secondary;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+
+                                        if d.current: Text {
+                                            text: "本机";
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            color: Theme.primary;
+                                            vertical-alignment: center;
+                                            width: self.preferred-width;
+                                        }
                                     }
                                 }
                             }
@@ -199,66 +214,52 @@ export component LoginDevicesPage inherits Rectangle {
     }
 }
 
-// 表格的一行：竖线 | 格 | 竖线 | 格 | 竖线 | 格 | 竖线，格宽按 flex 分。
+// 三列仍按 Rust 提供的 flex 分。每格独立换行，行高取最高一格。
+component LogCell inherits Text {
+    in property <bool> is-header;
+    font-size: 13px;
+    font-weight: self.is-header ? 600 : 400;
+    color: self.is-header ? Design.text-primary : Design.text-secondary;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    wrap: char-wrap;
+}
+
 component LogLine inherits Rectangle {
     in property <LogRow> line;
     in property <bool> is-header;
-    in property <color> divider;
     property <int> total: max(1, UserLogs.flex[0] + UserLogs.flex[1] + UserLogs.flex[2]);
-    property <length> avail: self.width - 4px;
-    property <length> pad: is-header ? 6px : 8px;
-    // 行高取三格里最高的那格（基线 IntrinsicHeight），矮的格子竖直居中（Center）。
-    height: max(max(t0.preferred-height, t1.preferred-height), t2.preferred-height) + 2 * pad;
-
-    Rectangle { x: 0; width: 1px; background: divider; }
-    t0 := Text {
-        x: 1px;
-        y: (root.height - self.height) / 2;
-        width: avail * UserLogs.flex[0] / total;
-        height: self.preferred-height;
-        text: line.a;
-        font-size: 13px;
-        font-weight: is-header ? 700 : 400;
-        color: Theme.on-surface;
-        horizontal-alignment: center;
-        wrap: word-wrap;
+    property <length> inside: SettingsSubpageStyle.group-gap / 2;
+    property <length> available: max(1px, self.width - 4 * inside);
+    height: max(SettingsSubpageStyle.min-row,
+        max(max(t0.preferred-height, t1.preferred-height), t2.preferred-height) + 2 * inside);
+    t0 := LogCell {
+        x: root.inside;
+        text: root.line.a;
+        is-header: root.is-header;
+        width: root.available * UserLogs.flex[0] / root.total;
     }
-    Rectangle { x: t0.x + t0.width; width: 1px; background: divider; }
-    t1 := Text {
-        x: t0.x + t0.width + 1px;
-        y: (root.height - self.height) / 2;
-        width: avail * UserLogs.flex[1] / total;
-        height: self.preferred-height;
-        text: line.b;
-        font-size: 13px;
-        font-weight: is-header ? 700 : 400;
-        color: Theme.on-surface;
-        horizontal-alignment: center;
-        wrap: word-wrap;
+    t1 := LogCell {
+        x: t0.x + t0.width + root.inside;
+        text: root.line.b;
+        is-header: root.is-header;
+        width: root.available * UserLogs.flex[1] / root.total;
     }
-    Rectangle { x: t1.x + t1.width; width: 1px; background: divider; }
-    t2 := Text {
-        x: t1.x + t1.width + 1px;
-        y: (root.height - self.height) / 2;
-        width: root.width - 1px - self.x;
-        height: self.preferred-height;
-        text: line.c;
-        font-size: 13px;
-        font-weight: is-header ? 700 : 400;
-        color: Theme.on-surface;
-        horizontal-alignment: center;
-        wrap: word-wrap;
+    t2 := LogCell {
+        x: t1.x + t1.width + root.inside;
+        text: root.line.c;
+        is-header: root.is-header;
+        width: root.available * UserLogs.flex[2] / root.total;
     }
-    Rectangle { x: root.width - 1px; width: 1px; background: divider; }
 }
 
 export component LogTablePage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    property <color> divider: Theme.outline.with-alpha(0.1);
+    background: SettingsSubpageStyle.background;
+    property <color> divider: Design.border-subtle;
 
     VerticalLayout {
-        SubPageBar {
+        AccountHeader {
             title: UserLogs.title;
             back => {
                 root.back();
@@ -284,53 +285,50 @@ export component LogTablePage inherits Rectangle {
                 y: 0;
                 width: body.width;
                 height: body.height;
-                // 基线：最宽 680，左右各留 10，底部留 100。
-                property <length> w: min(self.visible-width - 20px, 680px);
-                content-height: table.preferred-height + 100px;
-                table := VerticalLayout {
-                    x: (parent.visible-width - parent.w) / 2;
-                    y: 0;
-                    width: parent.w;
-                    Rectangle { height: 1px; background: root.divider; }
-                    Rectangle {
-                        background: Theme.on-inverse-surface;
-                        height: header-line.height;
-                        header-line := LogLine {
-                            width: parent.width;
-                            line: UserLogs.header;
-                            is-header: true;
-                            divider: root.divider;
-                        }
-                    }
-                    Rectangle { height: 1px; background: root.divider; }
-                    // 每行连着它下面那条分隔线一起摆，最后一行的就是表格的底边。
-                    SlotArea {
-                        viewport: MediaAnimation.clip-area(root.visible, log-list.absolute-position.x, log-list.absolute-position.y, log-list.visible-width, log-list.visible-height);
-                        extent: UserLogs.row-extent;
-                        arrange(view, fresh) => {
-                            return UserLogs.arrange(1, view, fresh);
-                        }
-                        moved(distance) => {
-                            log-list.content-y -= distance;
-                        }
-                        for r[i] in UserLogs.row-slots: VerticalLayout {
-                            property <SlotSpot> spot: UserLogs.row-spots[i];
-                            property <SlotSize> measured: { index: spot.index, size: self.height };
-                            y: spot.main;
-                            width: parent.width;
-                            height: self.preferred-height;
-                            visible: spot.index >= 0;
-                            init => {
-                                UserLogs.sized(1, measured, true);
+                content-height: log-card.height + SettingsSubpageStyle.inset;
+                log-card := SettingsSubpagePanel {
+                    x: (log-list.visible-width - self.width) / 2;
+                    y: SettingsSubpageStyle.group-gap;
+                    width: SettingsSubpageStyle.column(log-list.visible-width);
+                    height: table.preferred-height;
+                    table := VerticalLayout {
+                        padding: 1px; // 保留玻璃边框。
+                        Rectangle {
+                            background: Design.hover;
+                            height: header-line.height;
+                            header-line := LogLine {
+                                width: parent.width;
+                                line: UserLogs.header;
+                                is-header: true;
                             }
-                            changed measured => {
-                                UserLogs.sized(1, measured, false);
+                        }
+                        Rectangle { height: 1px; background: root.divider; }
+                        // 每行连着它下面那条分隔线一起摆，最后一行的就是表格的底边。
+                        SlotArea {
+                            viewport: MediaAnimation.clip-area(root.visible, log-list.absolute-position.x, log-list.absolute-position.y, log-list.visible-width, log-list.visible-height);
+                            extent: UserLogs.row-extent;
+                            arrange(view, fresh) => {
+                                return UserLogs.arrange(1, view, fresh);
                             }
-                            LogLine {
-                                line: r;
-                                divider: root.divider;
+                            moved(distance) => {
+                                log-list.content-y -= distance;
                             }
-                            Rectangle { height: 1px; background: root.divider; }
+                            for r[i] in UserLogs.row-slots: VerticalLayout {
+                                property <SlotSpot> spot: UserLogs.row-spots[i];
+                                property <SlotSize> measured: { index: spot.index, size: self.height };
+                                y: spot.main;
+                                width: parent.width;
+                                height: self.preferred-height;
+                                visible: spot.index >= 0;
+                                init => {
+                                    UserLogs.sized(1, measured, true);
+                                }
+                                changed measured => {
+                                    UserLogs.sized(1, measured, false);
+                                }
+                                LogLine { line: r; }
+                                Rectangle { height: 1px; background: root.divider; }
+                            }
                         }
                     }
                 }

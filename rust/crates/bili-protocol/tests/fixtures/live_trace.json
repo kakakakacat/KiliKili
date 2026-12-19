@@ -1,0 +1,126 @@
+{
+  "protocol_version": 1,
+  "generator": "tool/fixture-gen/live_trace_fixture.py",
+  "room": {
+    "parent_area_id": 9,
+    "area_id": 371,
+    "room_id": 100001
+  },
+  "live_buvid": "AUTO0000000000000001",
+  "uuid": "0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9",
+  "id_seq0": "[9,371,0,100001]",
+  "device": "[\"AUTO0000000000000001\",\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\"]",
+  "cases": [
+    {
+      "name": "each_rule_alone_0",
+      "seq_id": 1,
+      "ets": 1765900000,
+      "time": 60,
+      "ts_ms": 1765900060123,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":1,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900000,\"time\":60,\"ts\":1765900060123}",
+      "secret_key": "seacasdgyijfhofiuxoannn0",
+      "secret_rule": [
+        0
+      ],
+      "s": "98e2d4832286175451fe673ad4c9f320"
+    },
+    {
+      "name": "each_rule_alone_1",
+      "seq_id": 2,
+      "ets": 1765900001,
+      "time": 60,
+      "ts_ms": 1765900060124,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":2,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900001,\"time\":60,\"ts\":1765900060124}",
+      "secret_key": "seacasdgyijfhofiuxoannn1",
+      "secret_rule": [
+        1
+      ],
+      "s": "0e52920a9742a53a22ed45cf270bbb3c250226a1"
+    },
+    {
+      "name": "each_rule_alone_2",
+      "seq_id": 3,
+      "ets": 1765900002,
+      "time": 60,
+      "ts_ms": 1765900060125,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":3,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900002,\"time\":60,\"ts\":1765900060125}",
+      "secret_key": "seacasdgyijfhofiuxoannn2",
+      "secret_rule": [
+        2
+      ],
+      "s": "bfc8b79f0ea1ebfd2d4025b0eb2cbe9d8a5ec146996d689a868e5e05c22b4def"
+    },
+    {
+      "name": "each_rule_alone_3",
+      "seq_id": 4,
+      "ets": 1765900003,
+      "time": 60,
+      "ts_ms": 1765900060126,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":4,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900003,\"time\":60,\"ts\":1765900060126}",
+      "secret_key": "seacasdgyijfhofiuxoannn3",
+      "secret_rule": [
+        3
+      ],
+      "s": "aae7699579b7c00fb3e8850222ea4ac95b9fa559b103d8f02553bdf0"
+    },
+    {
+      "name": "each_rule_alone_4",
+      "seq_id": 5,
+      "ets": 1765900004,
+      "time": 60,
+      "ts_ms": 1765900060127,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":5,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900004,\"time\":60,\"ts\":1765900060127}",
+      "secret_key": "seacasdgyijfhofiuxoannn4",
+      "secret_rule": [
+        4
+      ],
+      "s": "78a82a8590d1e9d82f9f8b3178be6f14f7adf47ed42bd2338083c9872dbc7bfc0628d6d1616fe12cb383245b1ae7aee1ac2f9c4388480ea36ff7d1b72b6fa245"
+    },
+    {
+      "name": "each_rule_alone_5",
+      "seq_id": 6,
+      "ets": 1765900005,
+      "time": 60,
+      "ts_ms": 1765900060128,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":6,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900005,\"time\":60,\"ts\":1765900060128}",
+      "secret_key": "seacasdgyijfhofiuxoannn5",
+      "secret_rule": [
+        5
+      ],
+      "s": "3732b109b1bfd200aa0d2d2fc8ac700ac0c5c54cda7b8c7b1b9c4324471a50968781d3cdabfc344e6cb4ea8b4308f103"
+    },
+    {
+      "name": "rolling_all_six",
+      "seq_id": 7,
+      "ets": 1765900006,
+      "time": 60,
+      "ts_ms": 1765900060129,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":7,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900006,\"time\":60,\"ts\":1765900060129}",
+      "secret_key": "seacasdgyijfhofiuxoannn6",
+      "secret_rule": [
+        2,
+        5,
+        1,
+        4,
+        3,
+        0
+      ],
+      "s": "c1ac3cf6fdb9aab75bd60e6561f6c4ec"
+    },
+    {
+      "name": "repeated_rule",
+      "seq_id": 8,
+      "ets": 1765900007,
+      "time": 60,
+      "ts_ms": 1765900060130,
+      "payload": "{\"platform\":\"web\",\"parent_id\":9,\"area_id\":371,\"seq_id\":8,\"room_id\":100001,\"buvid\":\"AUTO0000000000000001\",\"uuid\":\"0f1e2d3c-4b5a-4987-a6b5-c4d3e2f1a0b9\",\"ets\":1765900007,\"time\":60,\"ts\":1765900060130}",
+      "secret_key": "seacasdgyijfhofiuxoannn7",
+      "secret_rule": [
+        1,
+        1,
+        2
+      ],
+      "s": "1f76ab88e07e7d705e3c73e12d35a246bccc3996b654c38bc502a317472f459d"
+    }
+  ]
+}

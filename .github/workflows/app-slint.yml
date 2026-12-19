@@ -110,13 +110,16 @@ jobs:
           workspaces: app-slint
           save-if: false
 
+      - name: Validate committed Cargo.lock
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
       - name: Format
         run: cargo fmt --check
 
       - name: Clippy
         run: |
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then export CARGO_BUILD_JOBS=2; fi
-          cargo clippy --all-targets -- -D warnings
+          cargo clippy --locked --all-targets -- -D warnings
 
       - name: Show resources
         if: always()
@@ -126,7 +129,7 @@ jobs:
           du -sh target 2>/dev/null || true
 
       - name: Test
-        run: cargo test
+        run: cargo test --locked
 
       - name: Show resources after test
         if: always()

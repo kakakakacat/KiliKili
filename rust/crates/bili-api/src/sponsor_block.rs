@@ -19,21 +19,25 @@
 
 use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::sponsor_block::submit::NewSegment;
-use bili_domain::sponsor_block::{SkipSegment, SponsorUserInfo};
+use bili_domain::sponsor_block::{SegmentSource, SkipSegment, SponsorUserInfo};
 use serde::Deserialize;
 
 use crate::http::{HttpGet, HttpPost, HttpTransport, Idempotency, PostBody, RequestContext};
 use crate::request::PreparedRequest;
 
-/// 默认服务器，与基线 `HttpString.sponsorBlockBaseUrl` 同值。用户可在空降助手
-/// 设置页改（设置项 `blockServer`，默认值同此）；设置页的「重置」写回这个值。
-pub const DEFAULT_BASE_URL: &str = "https://www.bsbsb.top";
+/// 默认服务器。用户可在空降助手设置页改（设置项 `blockServer`，默认值同此）；
+/// 设置页的「重置」写回这个值。
+///
+/// 基线 `HttpString.sponsorBlockBaseUrl` 是 `https://www.bsbsb.top`，2026-12 已
+/// 停服（各接口 404）；上游 `e80cf062c` 换成了这个（#997）。
+pub const DEFAULT_BASE_URL: &str = "https://bsb.prts.cc";
 
-/// 接口路径。与基线 `v0.1.0:lib/http/sponsor_block_api.dart` 保持一致。
+/// 接口路径。与基线 `v0.1.0:lib/http/sponsor_block_api.dart` 保持一致，
+/// 只有状态检测随上游 `e80cf062c` 从 `status/uptime` 换成了 `ready`（#997）。
 pub mod path {
     pub const SKIP_SEGMENTS: &str = "skipSegments";
     pub const USER_INFO: &str = "userInfo";
-    pub const UPTIME_STATUS: &str = "status/uptime";
+    pub const READY: &str = "ready";
     pub const PORT_VIDEO: &str = "portVideo";
     pub const VOTE_ON_SPONSOR_TIME: &str = "voteOnSponsorTime";
     pub const VIEWED_VIDEO_SPONSOR_TIME: &str = "viewedVideoSponsorTime";
@@ -132,28 +136,24 @@ pub async fn fetch_user_info<T: HttpTransport>(
     Ok(dto.into_domain())
 }
 
-/// 服务器是否在线。
+/// 服务器是否在线：`GET ready` 回 200 即在线，响应体不看（上游 `e80cf062c`，
+/// #997）。返回 `Ok(())` 即在线。
 ///
-/// 基线的判定是「200 且响应体是纯数字」——那串数字是服务端的 uptime。
-/// 返回 `Ok(())` 即在线。
+/// 基线查的是 `status/uptime`、要求响应体是数字；刻意没留那条作回退——
+/// 换下来的旧服务器已经停服，新服务器两条都通，留着只会多一个分支。
 ///
 /// # Errors
-/// 见 [`status_error`]；响应体不是数字时为 `Protocol`。
-pub async fn fetch_uptime_status<T: HttpTransport>(
+/// 见 [`status_error`]。
+pub async fn fetch_ready<T: HttpTransport>(
     transport: &T,
     ctx: &RequestContext,
     base_url: &str,
 ) -> Result<(), DomainError> {
     let req = PreparedRequest {
-        path: path::UPTIME_STATUS,
+        path: path::READY,
         query: Vec::new(),
     };
-    let body = send(transport, ctx, base_url, &req).await?;
-    if body.trim().parse::<f64>().is_ok() {
-        Ok(())
-    } else {
-        Err(DomainError::new(ErrorKind::Protocol, "uptime 响应不是数字"))
-    }
+    send(transport, ctx, base_url, &req).await.map(drop)
 }
 
 /// 查这个稿件绑定的 YouTube 视频 id。
@@ -520,6 +520,7 @@ impl SegmentDto {
         let (start, end) = (*segment.first()?, *segment.get(1)?);
 
         Some(SkipSegment {
+            source: SegmentSource::SponsorBlock,
             uuid: self.uuid?,
             category: self.category?,
             action_type: self.action_type,
@@ -922,5 +923,50 @@ mod tests {
         ))
         .expect_err("409 是失败");
         assert!(e.detail().contains("重复提交"));
+    }
+
+    /// 只收 GET 的桩：记下地址，回固定状态码。
+    struct GetRecorder {
+        status: u16,
+        body: &'static str,
+        url: Mutex<Option<String>>,
+    }
+
+    impl HttpTransport for GetRecorder {
+        async fn get(&self, request: HttpGet) -> Result<HttpResponse, DomainError> {
+            *self.url.lock().expect("锁未被毒化") = Some(request.url);
+            Ok(HttpResponse {
+                status: self.status,
+                body: self.body.to_owned(),
+            })
+        }
+
+        async fn post(&self, _request: HttpPost) -> Result<HttpResponse, DomainError> {
+            Err(DomainError::new(ErrorKind::Protocol, "状态检测不该发 POST"))
+        }
+    }
+
+    #[test]
+    fn ready_is_online_on_any_200_body() {
+        // #997：新服务器 `ready` 的响应体不是数字，只看状态码。
+        let t = GetRecorder {
+            status: 200,
+            body: "OK",
+            url: Mutex::new(None),
+        };
+        block_on(fetch_ready(&t, &write_ctx(), "https://sb.example.invalid/")).expect("200 即在线");
+        assert_eq!(
+            t.url.lock().expect("锁未被毒化").as_deref(),
+            Some("https://sb.example.invalid/api/ready")
+        );
+
+        let t = GetRecorder {
+            status: 404,
+            body: "",
+            url: Mutex::new(None),
+        };
+        let e = block_on(fetch_ready(&t, &write_ctx(), "https://sb.example.invalid"))
+            .expect_err("非 200 是不在线");
+        assert_eq!(e.code(), Some(404));
     }
 }

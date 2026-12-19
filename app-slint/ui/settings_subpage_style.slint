@@ -1,0 +1,93 @@
+// #985-B 的轻量玻璃面板。页面级组件、回调和宿主状态仍留在各设置页。
+import { Design, Motion } from "design.slint";
+import { Theme } from "theme.slint";
+
+export global SettingsSubpageStyle {
+    // Limit long lines on desktop; reference width of the approved 1060px draft.
+    out property <length> max-column-width: 744px;
+    out property <length> inset: Design.fluid(20 / 390, Design.content-gap, 24px);
+    out property <length> group-gap: Design.content-gap * 0.75;
+    out property <length> min-row: 48px;
+    out property <length> hit: 44px;
+    out property <color> background: Theme.surface.mix(Design.canvas, 0.88);
+    out property <color> selected-fill: Design.soft-accent.mix(Theme.primary, 0.88);
+    public pure function column(available: length) -> length {
+        return min(max(1px, available - 2 * self.inset), self.max-column-width);
+    }
+}
+
+export component SettingsSubpagePanel inherits Rectangle {
+    background: Design.glass-surface;
+    border-color: Design.border-subtle;
+    border-width: 1px;
+    border-radius: Design.glass-radius;
+    clip: true;
+}
+
+export component SettingsSubpageSection inherits Text {
+    color: Design.text-secondary;
+    font-size: 13px;
+    font-weight: 600;
+    wrap: word-wrap;
+}
+
+// 一行操作文字和标注不共享同一个固定坐标。
+export component SettingsSubpageButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> accent;
+    callback activate();
+    height: max(SettingsSubpageStyle.hit, caption.preferred-height + SettingsSubpageStyle.group-gap);
+    border-radius: Design.cover-radius;
+    border-width: key.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    background: root.selected || root.accent ? SettingsSubpageStyle.selected-fill
+        : mouse.has-hover ? Design.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.activate(); }
+    forward-focus: key;
+    caption := Text {
+        x: SettingsSubpageStyle.group-gap / 2;
+        width: max(1px, root.width - 2 * self.x);
+        text: root.label;
+        font-size: 14px;
+        font-weight: root.selected || root.accent ? 600 : 400;
+        color: root.selected || root.accent ? Theme.primary : Design.text-primary;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    key := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " { root.activate(); return accept; }
+            return reject;
+        }
+    }
+    mouse := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+}
+
+// 开关（基线 Material `Switch`，缩到 0.8）。只画，不吃点击：点击由所在的行或
+// 分栏开关的那块处理。
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> glass;
+    width: 42px;
+    height: root.glass ? 24px : 26px;
+    border-radius: self.height / 2;
+    background: on ? Theme.primary : root.glass ? Design.track : Theme.surface-container-highest;
+    border-width: on || root.glass ? 0px : 2px;
+    border-color: Theme.outline;
+    Rectangle {
+        width: on || root.glass ? 18px : 13px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: on ? parent.width - self.width - 4px : root.glass ? 3px : 6px;
+        y: (parent.height - self.height) / 2;
+        background: on ? Theme.on-primary : root.glass ? Design.on-image : Theme.outline;
+        animate x, width { duration: Motion.controls; }
+    }
+}

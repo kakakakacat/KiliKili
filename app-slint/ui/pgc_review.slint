@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { DiscoveryBar, DiscoveryIcon, DiscoveryStyle, DiscoveryTab } from "discovery_style.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 番剧点评页（#658，EPIC #357 模块 11），对应基线 `v0.1.0:lib/pages/pgc_review/*`。
 //
@@ -13,10 +15,7 @@ import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { LevelTag } from "level_tag.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
-import { Tab } from "history_page.slint";
-import { IconButton } from "popular_page.slint";
 import { FadeIn } from "pop_in.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotArea, SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
@@ -153,7 +152,10 @@ component ReviewItem inherits Rectangle {
     property <bool> swallow-click;
 
     height: box.preferred-height;
-    background: touch.has-hover && root.long ? Theme.hover-fill : transparent;
+    background: touch.has-hover && root.long ? Design.hover : Design.glass-surface;
+    border-radius: Design.glass-radius;
+    border-width: 1px;
+    border-color: DiscoveryStyle.edge;
     touch := TouchArea {
         mouse-cursor: root.long ? MouseCursor.pointer : MouseCursor.default;
         pointer-event(e) => {
@@ -188,8 +190,8 @@ component ReviewItem inherits Rectangle {
     }
 
     box := VerticalLayout {
-        padding: 12px;
-        spacing: 5px;
+        padding: DiscoveryStyle.inset;
+        spacing: DiscoveryStyle.gap;
 
         HorizontalLayout {
             spacing: 10px;
@@ -304,7 +306,7 @@ component ReviewItem inherits Rectangle {
 
 component Scrim inherits FadeIn {
     callback dismiss();
-    background: #00000066;
+    background: Design.modal-scrim;
     TouchArea {
         clicked => {
             root.dismiss();
@@ -336,8 +338,10 @@ component DialogOption inherits Rectangle {
 // 小对话框（基线 `SimpleDialog`）：一列选项。
 component OptionDialog inherits Rectangle {
     height: col.preferred-height;
-    border-radius: 16px;
-    background: Theme.surface-container-low;
+    border-radius: Design.glass-radius;
+    background: Design.glass-dialog;
+    border-width: 1px;
+    border-color: Design.glass-edge;
     clip: true;
     TouchArea { }
     col := VerticalLayout {
@@ -352,11 +356,13 @@ component PostSheet inherits Rectangle {
     // 基线 50 号星星。
     property <length> star: 50px;
     height: col.preferred-height;
-    background: Theme.surface-container-low;
-    border-top-left-radius: 12px;
-    border-top-right-radius: 12px;
+    background: Design.glass-dialog;
+    border-top-left-radius: Design.glass-radius;
+    border-top-right-radius: Design.glass-radius;
+    border-width: 1px;
+    border-color: Design.glass-edge;
     drop-shadow-blur: 12px;
-    drop-shadow-color: #00000066;
+    drop-shadow-color: Design.glass-shadow;
     TouchArea { }
 
     col := VerticalLayout {
@@ -373,8 +379,8 @@ component PostSheet inherits Rectangle {
                 horizontal-stretch: 1;
             }
 
-            IconButton {
-                y: (parent.height - self.height) / 2;
+            DiscoveryIcon {
+                label: "关闭";
                 icon: @image-url("icons/close.svg");
                 clicked => {
                     PgcReview.post-open = false;
@@ -490,6 +496,8 @@ export component ReviewSlots inherits SlotArea {
         property <SlotSize> measured: { index: spot.index, size: self.height };
         x: 0px;
         y: spot.main;
+        padding-left: DiscoveryStyle.inset;
+        padding-right: DiscoveryStyle.inset;
         width: root.width;
         height: self.preferred-height;
         visible: spot.index >= 0;
@@ -500,8 +508,7 @@ export component ReviewSlots inherits SlotArea {
         }
 
         Rectangle {
-            height: 1px;
-            background: Theme.outline.with-alpha(0.1);
+            height: DiscoveryStyle.gap;
         }
 
         init => {
@@ -516,7 +523,7 @@ export component ReviewSlots inherits SlotArea {
 // 番剧点评（基线 `PgcReviewPage`）。
 export component PgcReviewPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
     // 单栏，宽屏时居中。
     property <length> col-w: min(root.width, 720px);
     property <bool> show-list: PgcReview.phase == FeedPhase.ready && PgcReview.rows.length > 0;
@@ -536,7 +543,7 @@ export component PgcReviewPage inherits Rectangle {
     }
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: "点评";
             back => {
                 root.back();
@@ -544,9 +551,12 @@ export component PgcReviewPage inherits Rectangle {
         }
 
         HorizontalLayout {
-            height: 46px;
-            alignment: start;
-            for t[i] in PgcReview.tabs: Tab {
+            height: DiscoveryStyle.hit;
+            padding-left: DiscoveryStyle.inset;
+            padding-right: DiscoveryStyle.inset;
+            spacing: DiscoveryStyle.gap / 2;
+            alignment: center;
+            for t[i] in PgcReview.tabs: DiscoveryTab {
                 text: t;
                 selected: i == PgcReview.current-tab;
                 clicked => {
@@ -557,9 +567,9 @@ export component PgcReviewPage inherits Rectangle {
 
         // 表头（基线 `_buildHeader`）：总数、排序。
         HorizontalLayout {
-            height: 36px;
-            padding-left: 12px;
-            padding-right: 6px;
+            height: DiscoveryStyle.hit;
+            padding-left: DiscoveryStyle.inset;
+            padding-right: DiscoveryStyle.inset;
             Text {
                 text: PgcReview.count-label;
                 color: Theme.on-surface;
@@ -570,8 +580,10 @@ export component PgcReviewPage inherits Rectangle {
 
             Rectangle {
                 width: sort-row.preferred-width + 16px;
-                border-radius: 4px;
-                background: sort-touch.has-hover ? Theme.hover-fill : transparent;
+                border-radius: self.height / 2;
+                background: sort-touch.has-hover ? Design.hover : Design.glass-surface;
+                border-width: 1px;
+                border-color: DiscoveryStyle.edge;
                 sort-row := HorizontalLayout {
                     x: 8px;
                     width: self.preferred-width;
@@ -752,8 +764,10 @@ export component PgcReviewPage inherits Rectangle {
         Rectangle {
             width: min(root.width - 48px, 320px);
             height: confirm-col.preferred-height;
-            border-radius: 16px;
-            background: Theme.surface;
+            border-radius: Design.glass-radius;
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
             TouchArea { }
             confirm-col := VerticalLayout {
                 padding: 20px;

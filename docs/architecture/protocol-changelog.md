@@ -42,6 +42,7 @@ fixture（它们带有同一个版本号，对不上时 golden 测试会失败�
 | 登录请求面：设备号（16 随机字节 + 7 字节 BCD 本地时间 + 8 随机字节 + 和校验）、`login_session_id`（md5(buvid+毫秒)）、密码与 `dt` 的 RSA PKCS#1 v1.5 加密及 `dt` 多出的一层百分号编码 | 2026-11-16，S14 / issue #65 | 无独立生成器，核对方向相反，见下 | `bili-protocol/src/login_ids.rs`、`login_crypto.rs` 的单测，`bili-api/tests/login_golden.rs`，`v0.1.0:test/services/rust/login_parity_test.dart` |
 | Slint 搜索结果请求头（搜索域名 origin / referer、浏览器 UA，覆盖默认匿名头） | 2026-11-29，issue #364 | 对照 Flutter `RustSearch._searchHeaders`；搜索词用脱敏样例 | `bili-api/src/search.rs::result_headers_replace_default_identity` |
 | 投屏取流 `/x/tv/playurl` 的 APP 参数集（`access_key` 与 `mobile_access_key` 同值成对出现、`is_proj=1`、`fourk=1`、`protocol=0`、`qn` 缺省 80、UGC/PGC 的 `object_id`/`playurl_type` 二选一） | 2026-11-30，issue #390 | 独立 Python 算签名期望（`tests/fixtures/tv_play_url/request.json`） | `bili-api/tests/tv_play_url_golden.rs`、`030ec0ca1:test/services/rust/tv_play_url_parity_test.dart`（已随 #454 删除） |
+| 直播观看心跳 `x25Kn` E/X（`live-trace.bilibili.com`）：`id` / `device` 的紧凑 JSON、`X` 的 `s`（固定键序明文按 `secret_rule` 滚动 HMAC-MD5/SHA1/SHA256/SHA224/SHA512/SHA384，每步输入是上一步的小写十六进制）、两条的 WBI 参数集（全在 POST 查询串上、csrf 在签名里；`E` 的 `heart_beat=[]` 签进 `w_rid` 但不上线，同上游 dio 行为） | 2026-12-17，issue #1005 | 独立 Python（标准库 `hmac` / `hashlib`），`tool/fixture-gen/live_trace_fixture.py` | `bili-protocol/tests/live_trace_golden.rs`、`bili-api/tests/live_trace_golden.rs` |
 
 APP 签名与 WBI 是两套，差异（盐、时间字段、签名字段、值的编码口径）列在
 `bili-protocol/src/app_sign.rs` 的模块文档里。两者在当前参数集上碰巧同
@@ -359,3 +360,18 @@ UP 身份标识」时多带 `checkbox_type=4`（基线有参数、没有调用�
 不在账号表里，落主账号。fixture 是手写的形状样例（`tests/fixtures/pgc/episode_community.*`），
 没有登录态真机验证。番剧页的三连同时补上基线的 origin / `bangumi/play/ss…` referer /
 桌面 UA 三个头（`bili_api::video_write::pgc_triple_request` 本身不变）。
+
+
+## 2026-12-17：粉丝勋章管理与直播间自动佩戴（#1006）
+
+上游 PiliPlus `6a1090102` 新增的七条直播域接口加到 `bili_api::fans_medal`：
+`fansMedal/panel`（`page` / `page_size`，`room_id` / `target_id` 给了才带）、
+`fansMedal/user_medal_info`（`uid` / `up_uid`）、`labs/ConfigPlugs` 三条 GET，
+`fansMedal/wear`（`medal_id`、`target_id=0`、`room_id=0`）、`fansMedal/take_off`、
+`fansMedal/web_room/del_medal`（`medal_id`）、`labs/EditPlugs`（`key` / `status`）四条表单写，
+都带 `csrf_token` + `csrf`（`CsrfIn::BodyWithToken`）。删除定为 `Unsafe`、其余写为
+`Idempotent`。都不在账号表里，落主账号。fixture 是按上游模型手写的形状样例
+（`tests/fixtures/fans_medal/`），请求面由 `tests/fans_medal_golden.rs` 的记录传输桩钉住；
+没有登录态真机验证。与上游的一处差别：进直播间判断自动佩戴取的是主账号的
+`user_medal_info`，不是「记录观看」槽位的 `getInfoByUser`（理由见
+`app-slint/src/live_room/medal.rs`）。

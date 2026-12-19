@@ -1,5 +1,15 @@
-# Slint 桌面版的 macOS 安装包（#450）：通用二进制（Apple Silicon + Intel）的
-# KiliKili.app，装在 dmg 里。
+# Slint 桌面版的 macOS 安装包（#450）：按芯片出两个 dmg（#967），
+# `KiliKili_mac_<版本>_arm64.dmg`（M 系列）与 `KiliKili_mac_<版本>_x86_64.dmg`
+#（Intel），各装一个只含对应架构的 KiliKili.app。原先是一个通用二进制的包
+#（0.2.0 为 101 MB），拆开后每个用户只下自己那一半。
+#
+# 文件名与应用内更新的挑包规则（bili_domain::app_update::platform_tokens）
+# 对应，改名时两边一起改。名字里刻意不再含 `macos`：已发布的旧版按 `macos`
+# 挑第一个附件、不看架构，改名后旧版匹配不到，会打开 Release 页让用户自己选，
+# 而不是给 Intel 用户下到 arm64 包。
+#
+# 仍是一个 job：托管 macOS runner 很难排到（0.2.1 就因此缺了 macOS 包），拆成
+# 两个 job 要排两次队。两种架构照旧各编一遍，只是不再 lipo -create 合并。
 #
 # 只手动触发（或被 build.yml 调用），不挂 PR。验证构建：
 #
@@ -46,7 +56,9 @@ jobs:
       # 托管 macOS runner 只有 7 GB 内存，kilikili-slint 单个 rustc 的峰值在
       # 10 GB 量级（app-slint.yml 的记录），不让两个大 crate 同时编。
       CARGO_BUILD_JOBS: 2
-      APP: build/KiliKili.app
+      # 两个包的 .app 分开放：build/<架构>/KiliKili.app。架构名用 Apple 的写法
+      #（lipo / 文件名里的 arm64、x86_64），冒号后是对应的 Rust target。
+      ARCHS: "arm64:aarch64-apple-darwin x86_64:x86_64-apple-darwin"
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -136,20 +148,16 @@ jobs:
             cargo build --profile "$KK_RUST_PROFILE" --locked --target "$t"
           done
 
-      - name: 组装 KiliKili.app
+      - name: 组装两个 KiliKili.app
         run: |
           set -euo pipefail
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 
-          lipo -create -output "$APP/Contents/MacOS/kilikili" \
-            app-slint/target/aarch64-apple-darwin/$KK_RUST_PROFILE/kilikili-slint \
-            app-slint/target/x86_64-apple-darwin/$KK_RUST_PROFILE/kilikili-slint
-          lipo -info "$APP/Contents/MacOS/kilikili"
-
+          # 两个包共用的部分（Info.plist、图标）先做一份，再分别拷进去。
+          COMMON="$RUNNER_TEMP/app-common"
+          mkdir -p "$COMMON"
           sed -e "s/@VERSION@/${file_version}/" -e "s/@BUILD@/${build_number}/" \
-            app-slint/packaging/macos/Info.plist > "$APP/Contents/Info.plist"
-          plutil -lint "$APP/Contents/Info.plist"
-          printf 'APPL????' > "$APP/Contents/PkgInfo"
+            app-slint/packaging/macos/Info.plist > "$COMMON/Info.plist"
+          plutil -lint "$COMMON/Info.plist"
 
           # 图标：从 1024 的 png 生成整套尺寸再打成 icns。
           ICONSET="$RUNNER_TEMP/AppIcon.iconset"
@@ -160,83 +168,164 @@ jobs:
             d=$((s * 2))
             sips -z "$d" "$d" "$SRC" --out "$ICONSET/icon_${s}x${s}@2x.png" > /dev/null
           done
-          iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+          iconutil -c icns "$ICONSET" -o "$COMMON/AppIcon.icns"
 
-          # ditto 保留框架里的符号链接（Versions/Current 等），cp 有时会展开。
-          for fw in "$RUNNER_TEMP"/libmpv/*.xcframework/macos-arm64_x86_64/*.framework; do
-            ditto "$fw" "$APP/Contents/Frameworks/$(basename "$fw")"
-          done
-          ls "$APP/Contents/Frameworks"
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            target="${pair#*:}"
+            APP="build/$arch/KiliKili.app"
+            printf '== 组装 %s（%s）==\n' "$APP" "$target"
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 
-          # 自检：rpath 在、Mpv 依赖的框架都随包带了。缺一个的话播放页才会
-          # 报「找不到 libmpv」，这里提前红。
-          otool -l "$APP/Contents/MacOS/kilikili" | grep -A2 LC_RPATH | grep -q '@executable_path/../Frameworks' \
-            || { printf '可执行文件里没有 @executable_path/../Frameworks 这条 rpath（app-slint/build.rs）\n'; exit 1; }
-          missing=0
-          for fw in "$APP"/Contents/Frameworks/*.framework; do
-            name="$(basename "$fw" .framework)"
-            while read -r dep; do
-              f="${dep#@rpath/}"
-              if [ ! -e "$APP/Contents/Frameworks/$f" ]; then
-                printf '%s 依赖 %s，包里没有\n' "$name" "$dep"
-                missing=1
+            cp "app-slint/target/$target/$KK_RUST_PROFILE/kilikili-slint" "$APP/Contents/MacOS/kilikili"
+            cp "$COMMON/Info.plist" "$APP/Contents/Info.plist"
+            printf 'APPL????' > "$APP/Contents/PkgInfo"
+            cp "$COMMON/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+            # ditto 保留框架里的符号链接（Versions/Current 等），cp 有时会展开。
+            for fw in "$RUNNER_TEMP"/libmpv/*.xcframework/macos-arm64_x86_64/*.framework; do
+              ditto "$fw" "$APP/Contents/Frameworks/$(basename "$fw")"
+            done
+
+            # libmpv 的框架是双架构的，按包拆出目标架构。只动实体文件
+            #（find -type f 不跟符号链接），Versions/Current 这类链接原样保留。
+            # 拆过的二进制原有签名作废，下一步「签名」统一重签——必须先拆后签。
+            while IFS= read -r -d '' f; do
+              archs="$(lipo -archs "$f" 2>/dev/null)" || continue   # 不是 Mach-O
+              if [ "$archs" != "$arch" ]; then
+                lipo -thin "$arch" "$f" -output "$f.thin"
+                mv "$f.thin" "$f"
               fi
-            done < <(otool -L "$fw/$name" | awk 'NR > 1 && $1 ~ /^@rpath\// { print $1 }')
+            done < <(find "$APP/Contents/Frameworks" -type f -print0)
+            ls "$APP/Contents/Frameworks"
           done
-          exit "$missing"
 
-      - name: 签名 .app
+      # 两个包都跑：架构单一、rpath 在、Mpv 依赖的框架都随包带了。缺框架的话
+      # 播放页才会报「找不到 libmpv」，架构混了的话包体白白变大，这里提前红。
+      - name: 自检两个 KiliKili.app
+        run: |
+          set -euo pipefail
+          bad=0
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            APP="build/$arch/KiliKili.app"
+            printf '== 自检 %s ==\n' "$APP"
+
+            # 可执行文件与 Frameworks 下每个 Mach-O 都只含目标架构。
+            n=0
+            while IFS= read -r -d '' f; do
+              archs="$(lipo -archs "$f" 2>/dev/null)" || continue
+              n=$((n + 1))
+              if [ "$archs" != "$arch" ]; then
+                printf '架构不对：%s 含 %s，应只含 %s\n' "${f#"$APP"/}" "$archs" "$arch"
+                bad=1
+              fi
+            done < <(find "$APP/Contents/MacOS" "$APP/Contents/Frameworks" -type f -print0)
+            printf '%s 个 Mach-O 文件，均只含 %s\n' "$n" "$arch"
+            lipo -info "$APP/Contents/MacOS/kilikili"
+
+            # 每个 framework 的 Versions/Current 等符号链接还在（拆架构时不能被展开）。
+            for fw in "$APP"/Contents/Frameworks/*.framework; do
+              name="$(basename "$fw" .framework)"
+              if [ -d "$fw/Versions" ] && [ ! -L "$fw/Versions/Current" ]; then
+                printf '%s 的 Versions/Current 不是符号链接\n' "$name"
+                bad=1
+              fi
+              if [ ! -e "$fw/$name" ]; then
+                printf '%s 缺主二进制 %s\n' "$name" "$fw/$name"
+                bad=1
+              fi
+            done
+
+            # 先存下来再比：管道里接 grep -q 会提前关读端，pipefail 下误判失败。
+            rpaths="$(otool -l "$APP/Contents/MacOS/kilikili" | grep -A2 LC_RPATH || true)"
+            case "$rpaths" in
+              *'@executable_path/../Frameworks'*) ;;
+              *)
+                printf '%s：可执行文件里没有 @executable_path/../Frameworks 这条 rpath（app-slint/build.rs）\n' "$arch"
+                bad=1
+                ;;
+            esac
+            for fw in "$APP"/Contents/Frameworks/*.framework; do
+              name="$(basename "$fw" .framework)"
+              while read -r dep; do
+                f="${dep#@rpath/}"
+                if [ ! -e "$APP/Contents/Frameworks/$f" ]; then
+                  printf '%s：%s 依赖 %s，包里没有\n' "$arch" "$name" "$dep"
+                  bad=1
+                fi
+              done < <(otool -L "$fw/$name" | awk 'NR > 1 && $1 ~ /^@rpath\// { print $1 }')
+            done
+          done
+          exit "$bad"
+
+      - name: 签名两个 .app
         env:
           SIGNING: ${{ steps.signing.outputs.signing }}
           IDENTITY: ${{ steps.signing.outputs.identity }}
         run: |
           set -euo pipefail
-          if [ "$SIGNING" != "true" ]; then
-            # Apple Silicon 上不签名的代码根本加载不了；lipo 合出来的二进制与
-            # 第三方框架各自的签名也不一定完整。统一 ad-hoc 签一遍。
-            codesign --force --deep --sign - "$APP"
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            APP="build/$arch/KiliKili.app"
+            printf '== 签名 %s ==\n' "$APP"
+            if [ "$SIGNING" != "true" ]; then
+              # Apple Silicon 上不签名的代码根本加载不了；lipo 拆过的框架原有
+              # 签名也已作废。统一 ad-hoc 签一遍。
+              codesign --force --deep --sign - "$APP"
+              codesign --verify --deep --strict --verbose=2 "$APP"
+              continue
+            fi
+
+            # 由内向外签：嵌套代码必须先签，外层才签得住。
+            # 不用 --deep——Apple 已不推荐，且它对嵌套框架的处理并不可靠。
+            for fw in "$APP"/Contents/Frameworks/*.framework; do
+              printf '签名嵌套代码: %s\n' "$fw"
+              codesign --force --timestamp --options runtime --sign "$IDENTITY" "$fw"
+            done
+
+            # 不开 App Sandbox（数据在 ~/Library/Application Support/KiliKili），
+            # 不需要 entitlements。hardened runtime 是公证的硬要求。
+            codesign --force --timestamp --options runtime --sign "$IDENTITY" "$APP"
+
             codesign --verify --deep --strict --verbose=2 "$APP"
-            exit 0
-          fi
-
-          # 由内向外签：嵌套代码必须先签，外层才签得住。
-          # 不用 --deep——Apple 已不推荐，且它对嵌套框架的处理并不可靠。
-          for fw in "$APP"/Contents/Frameworks/*.framework; do
-            printf '签名嵌套代码: %s\n' "$fw"
-            codesign --force --timestamp --options runtime --sign "$IDENTITY" "$fw"
+            codesign --display --verbose=4 "$APP" 2>&1 | grep -E 'Authority|TeamIdentifier|flags'
           done
-
-          # 不开 App Sandbox（数据在 ~/Library/Application Support/KiliKili），
-          # 不需要 entitlements。hardened runtime 是公证的硬要求。
-          codesign --force --timestamp --options runtime --sign "$IDENTITY" "$APP"
-
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign --display --verbose=4 "$APP" 2>&1 | grep -E 'Authority|TeamIdentifier|flags'
 
       - name: 打 DMG
         run: |
           set -euo pipefail
-          STAGE="$RUNNER_TEMP/dmg"
-          mkdir -p "$STAGE"
-          ditto "$APP" "$STAGE/KiliKili.app"
-          ln -s /Applications "$STAGE/Applications"
-          hdiutil create -volname KiliKili -srcfolder "$STAGE" -ov -format UDZO \
-            "KiliKili_macos_${file_version}.dmg"
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            STAGE="$RUNNER_TEMP/dmg-$arch"
+            mkdir -p "$STAGE"
+            ditto "build/$arch/KiliKili.app" "$STAGE/KiliKili.app"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname KiliKili -srcfolder "$STAGE" -ov -format UDZO \
+              "KiliKili_mac_${file_version}_${arch}.dmg"
+          done
 
-      # 下限只拦「明显不是应用」：通用二进制加 libmpv 框架，压缩后也远大于此。
+      # 下限只拦「明显不是应用」：单架构可执行文件加 libmpv 框架，压缩后也远大于此。
       - name: 校验产物体积
         run: |
-          f="KiliKili_macos_${file_version}.dmg"
-          if [ ! -f "$f" ]; then
-            printf "缺失: %s\n" "$f"
-            exit 1
-          fi
-          size="$(stat -f%z "$f")"
-          printf "%s = %s 字节\n" "$f" "$size"
-          if [ "$size" -lt 20000000 ]; then
-            printf "体积过小，dmg 很可能不完整\n"
-            exit 1
-          fi
+          set -euo pipefail
+          bad=0
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            f="KiliKili_mac_${file_version}_${arch}.dmg"
+            if [ ! -f "$f" ]; then
+              printf "缺失: %s\n" "$f"
+              bad=1
+              continue
+            fi
+            size="$(stat -f%z "$f")"
+            printf "%s = %s 字节\n" "$f" "$size"
+            if [ "$size" -lt 20000000 ]; then
+              printf "体积过小，dmg 很可能不完整\n"
+              bad=1
+            fi
+          done
+          exit "$bad"
 
       # DMG 本身也要签：Gatekeeper 校验的是用户双击的那个文件。
       # 公证（notarize）与签名是两件事——只签名的包在 macOS 10.15+ 上仍会被
@@ -250,10 +339,12 @@ jobs:
           NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
         run: |
           set -euo pipefail
-          DMG="KiliKili_macos_${file_version}.dmg"
-
-          codesign --force --timestamp --sign "$IDENTITY" "$DMG"
-          codesign --verify --strict --verbose=2 "$DMG"
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            DMG="KiliKili_mac_${file_version}_${arch}.dmg"
+            codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+            codesign --verify --strict --verbose=2 "$DMG"
+          done
 
           if [ -z "${NOTARY_KEY_BASE64:-}" ]; then
             printf '::warning title=macOS 产物未公证::DMG 已签名，但未配置公证凭据（MACOS_NOTARY_KEY_BASE64）；未公证的包在 macOS 10.15+ 上首次打开仍会被 Gatekeeper 拦下。\n'
@@ -262,36 +353,42 @@ jobs:
 
           KEY="$RUNNER_TEMP/notary.p8"
           printf '%s' "$NOTARY_KEY_BASE64" | base64 --decode > "$KEY"
-          JSON="$RUNNER_TEMP/notary.json"
+          trap 'rm -f "$KEY"' EXIT
 
-          set +e
-          xcrun notarytool submit "$DMG" \
-            --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
-            --wait --timeout 30m --output-format json > "$JSON"
-          rc=$?
-          set -e
+          # 两个包各公证一次，任何一个被拒都红。
+          for pair in $ARCHS; do
+            arch="${pair%%:*}"
+            DMG="KiliKili_mac_${file_version}_${arch}.dmg"
+            JSON="$RUNNER_TEMP/notary-$arch.json"
+            printf '== 公证 %s ==\n' "$DMG"
 
-          SUBMISSION_ID="$(jq -r '.id // empty' "$JSON" 2>/dev/null || true)"
-          STATUS="$(jq -r '.status // empty' "$JSON" 2>/dev/null || true)"
-          printf '公证结果: %s (id=%s)\n' "${STATUS:-未知}" "${SUBMISSION_ID:-无}"
+            set +e
+            xcrun notarytool submit "$DMG" \
+              --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+              --wait --timeout 30m --output-format json > "$JSON"
+            rc=$?
+            set -e
 
-          if [ "$rc" -ne 0 ] || [ "$STATUS" != "Accepted" ]; then
-            # 公证被拒时，真正的原因只在这份日志里（通常是某个嵌套二进制
-            # 没签、没开 hardened runtime，或缺时间戳）。不打出来就只剩
-            # 一句 Invalid，下一个人无从查起。
-            if [ -n "$SUBMISSION_ID" ]; then
-              xcrun notarytool log "$SUBMISSION_ID" \
-                --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+            SUBMISSION_ID="$(jq -r '.id // empty' "$JSON" 2>/dev/null || true)"
+            STATUS="$(jq -r '.status // empty' "$JSON" 2>/dev/null || true)"
+            printf '公证结果: %s (id=%s)\n' "${STATUS:-未知}" "${SUBMISSION_ID:-无}"
+
+            if [ "$rc" -ne 0 ] || [ "$STATUS" != "Accepted" ]; then
+              # 公证被拒时，真正的原因只在这份日志里（通常是某个嵌套二进制
+              # 没签、没开 hardened runtime，或缺时间戳）。不打出来就只剩
+              # 一句 Invalid，下一个人无从查起。
+              if [ -n "$SUBMISSION_ID" ]; then
+                xcrun notarytool log "$SUBMISSION_ID" \
+                  --key "$KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+              fi
+              exit 1
             fi
-            rm -f "$KEY"
-            exit 1
-          fi
-          rm -f "$KEY"
 
-          xcrun stapler staple "$DMG"
-          xcrun stapler validate "$DMG"
-          # 按 Gatekeeper 实际放行 DMG 的那条策略复核一次。
-          spctl -a -t open --context context:primary-signature -vv "$DMG"
+            xcrun stapler staple "$DMG"
+            xcrun stapler validate "$DMG"
+            # 按 Gatekeeper 实际放行 DMG 的那条策略复核一次。
+            spctl -a -t open --context context:primary-signature -vv "$DMG"
+          done
 
       - name: 未签名时的提示
         if: ${{ steps.signing.outputs.signing != 'true' }}
@@ -307,17 +404,31 @@ jobs:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
           files: |
-            KiliKili_macos_*.dmg
+            KiliKili_mac_*_arm64.dmg
+            KiliKili_mac_*_x86_64.dmg
 
       # 带 tag 的发布包已经进了上面的 Release。public 仓库的 Release 附件不计入
       # Actions 存储，产物那份却是计费的——同一个包存两遍，#279 的 4.87 GB 就是
       # 这么堆起来的，堆满之后 GitHub 会账号级停掉整个仓库的 Actions。
       # retention-days 比仓库默认的 7 天更短：验证包看完即弃。
-      - name: Upload macos release
+      #
+      # archive: false 一次只能传一个文件（产物名就是文件名本身），两个 dmg
+      # 分两步传。
+      - name: Upload macOS arm64 release
         if: ${{ inputs.tag == '' }}
         uses: actions/upload-artifact@v7
         with:
           archive: false
-          name: macOS-release
-          path: KiliKili_macos_*.dmg
+          name: macOS-arm64-release
+          path: KiliKili_mac_*_arm64.dmg
+          retention-days: 2
+
+      # 同上，只在非发布构建里留一份短期产物（#279）。
+      - name: Upload macOS x86_64 release
+        if: ${{ inputs.tag == '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: macOS-x86_64-release
+          path: KiliKili_mac_*_x86_64.dmg
           retention-days: 2

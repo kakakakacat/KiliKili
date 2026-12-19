@@ -1,3 +1,4 @@
+import { Design, Type } from "design.slint";
 // UP 主空间的「收藏」「追番」「课堂」「小店」四个一级标签（#465，EPIC #352 模块 6）。
 //
 // 照基线：
@@ -109,7 +110,7 @@ component FavGroupView inherits Rectangle {
         y: 0;
         width: root.w;
         height: 44px;
-        background: head-touch.has-hover ? Theme.hover-fill : transparent;
+        background: head-touch.has-hover ? Design.hover : transparent;
         HorizontalLayout {
             padding-left: 12px;
             padding-right: 12px;
@@ -119,13 +120,13 @@ component FavGroupView inherits Rectangle {
                 width: 24px;
                 height: 24px;
                 source: group.expanded ? @image-url("icons/arrow_up.svg") : @image-url("icons/arrow_down.svg");
-                colorize: Theme.outline;
+                colorize: Design.text-secondary;
             }
 
             Text {
                 text: group.name;
                 font-size: 14px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -133,7 +134,7 @@ component FavGroupView inherits Rectangle {
             Text {
                 text: group.count;
                 font-size: 13px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 vertical-alignment: center;
             }
 
@@ -174,10 +175,10 @@ component FavGroupView inherits Rectangle {
         y: 44px + grid-h + 7px;
         width: root.w;
         height: 40px;
-        background: more-touch.has-hover ? Theme.hover-fill : transparent;
+        background: more-touch.has-hover ? Design.hover : transparent;
         Text {
             text: "查看更多内容";
-            color: Theme.primary;
+            color: Design.accent;
         }
 
         more-touch := TouchArea {
@@ -195,7 +196,7 @@ component ShopTile inherits Rectangle {
     callback clicked();
     border-radius: 6px;
     clip: true;
-    background: touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+    background: touch.has-hover ? Design.hover : Design.glass-surface;
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -209,7 +210,7 @@ component ShopTile inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.width;
-        background: Theme.surface-container-highest;
+        background: Design.pressed;
         Image {
             width: parent.width;
             height: parent.height;
@@ -229,7 +230,7 @@ component ShopTile inherits Rectangle {
             height: 40px;
             text: item.title;
             font-size: 14px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             wrap: word-wrap;
             overflow: elide;
             vertical-alignment: top;
@@ -246,13 +247,13 @@ component ShopTile inherits Rectangle {
             if item.price-prefix != "": Text {
                 text: item.price-prefix;
                 font-size: 11px;
-                color: Theme.primary;
+                color: Design.accent;
                 vertical-alignment: center;
             }
             if item.price != "": Text {
                 text: item.price;
                 font-weight: 500;
-                color: Theme.primary;
+                color: Design.accent;
                 vertical-alignment: center;
             }
             Rectangle {
@@ -262,7 +263,7 @@ component ShopTile inherits Rectangle {
             if item.benefits != "": Text {
                 text: item.benefits;
                 font-size: 11px;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -271,7 +272,7 @@ component ShopTile inherits Rectangle {
         if item.source != "": Text {
             text: item.source;
             font-size: 11px;
-            color: Theme.primary;
+            color: Design.accent;
             overflow: elide;
         }
     }
@@ -329,7 +330,7 @@ export component SpaceTabsBody inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         text: "加载中…";
-        color: Theme.outline;
+        color: Design.text-secondary;
     }
 
     if SpaceTabs.phase == FeedPhase.error: Rectangle {
@@ -455,10 +456,10 @@ export component SpaceTabsBody inherits Rectangle {
             width: shop-more-text.preferred-width + 32px;
             height: 36px;
             border-radius: 18px;
-            background: shop-touch.has-hover ? Theme.hover-fill : Theme.surface-container-highest;
+            background: shop-touch.has-hover ? Design.hover : Design.pressed;
             shop-more-text := Text {
                 text: SpaceTabs.shop-more;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             shop-touch := TouchArea {

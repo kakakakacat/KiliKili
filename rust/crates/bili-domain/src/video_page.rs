@@ -49,6 +49,9 @@ pub struct VideoShot {
 /// 播放信息：续播位置、字幕、分段看点、互动视频入口。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlayInfo {
+    /// 服务端人像遮罩地址；缺失时普通弹幕。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask_url: Option<String>,
     pub last_play_cid: Option<i64>,
     /// 原样顺序。基线在构造模型时就按「中文优先、AI 字幕靠后」排了序，
     /// 那是界面偏好而非协议，留给宿主（ADR-011 决策二）。

@@ -1,0 +1,205 @@
+{
+  "schema": "kilikili.account-security.v1",
+  "issue": 990,
+  "issue_url": "https://github.com/kakakakacat/KiliKili/issues/990",
+  "status": "owner-approved",
+  "review_revision": "acb866b9",
+  "reviewed_repo_commit": "01207f38c79a32069762296cfd6b6379682e0a24",
+  "summary": "沿用既有账号入口和登录方式，只评审账号分配、设备与记录、可达的全页登录及风控外框；不重做 #702 主登录面板。",
+  "source_files": [
+    "app-slint/ui/accounts_page.slint",
+    "app-slint/ui/user_logs.slint",
+    "app-slint/ui/login_page.slint",
+    "app-slint/ui/account_security_style.slint"
+  ],
+  "references": [
+    "https://github.com/kakakakacat/KiliKili/blob/01207f38c79a32069762296cfd6b6379682e0a24/docs/design/KiliKili-Guest-Login-Spec-v1.0.md",
+    "https://github.com/kakakakacat/KiliKili/blob/01207f38c79a32069762296cfd6b6379682e0a24/app-slint/src/accounts.rs#L65-L73",
+    "https://github.com/kakakakacat/KiliKili/blob/01207f38c79a32069762296cfd6b6379682e0a24/app-slint/ui/app.slint#L1365-L1375"
+  ],
+  "skill": ".agents/skills/kilikili-ui-design/SKILL.md",
+  "colors": {
+    "provenance": "Inherited from KiliKili semantic skin tokens. Browser computed style is available from selected layer; illustrative values do not override skins.",
+    "files": [
+      "app-slint/ui/design.slint",
+      "app-slint/ui/theme.slint"
+    ],
+    "header": "same canvas as content",
+    "glass": "translucent fill + thin rim, opaque fallback, no scrolling/video-wide live blur",
+    "accent": "KiliKili accent; text+2px short underline for inline tabs, not circular backing"
+  },
+  "sizing": {
+    "provenance": "Derived/mockup values, not production pixels; app content area, safe insets platform-owned",
+    "narrow_samples": [
+      360,
+      402,
+      440
+    ],
+    "desktop_samples": [
+      1280,
+      1512,
+      1536
+    ],
+    "compact_breakpoint": "reuse Design.compact and current wide layout rules",
+    "touch_target_logical_min": 44,
+    "cover": "16:10 for video; square music, existing source aspect for native media",
+    "content_column": "SettingsSubpageStyle.column(available); 744px token cap; compact folds the account identity card under the assignment card.",
+    "assignment_options": "Two equal columns on narrow layouts, three when available; rows grow with local account count; mixed quick selection has no selected option.",
+    "mobile_login_navigation": "Two or four options per row depending on available width; desktop has a side rail.",
+    "dialogs": "Modal title and actions stay fixed; body is independently scrollable, with solid fallback for clean contrast.",
+    "native_captcha": "Window sizing retains app-slint/src/geetest_webview.rs::bounds on desktop."
+  },
+  "motion": {
+    "provenance": "Derived from repo design defaults. Per-state notes override. Existing application rule wins for OS-owned back or fixed flows.",
+    "easing": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "page": {
+      "enter_ms": 240,
+      "exit_ms": 170
+    },
+    "center_dialog": {
+      "enter_ms": 220,
+      "exit_ms": 150,
+      "from_scale": 0.96
+    },
+    "sheet": {
+      "enter_ms": 280,
+      "exit_ms": 180,
+      "drag": "1:1 when currently supported"
+    },
+    "anchor_menu": {
+      "enter_ms": 160,
+      "exit_ms": 110,
+      "from_scale": 0.92
+    },
+    "feedback_ms": 120,
+    "reduced_motion_ms": 0,
+    "interruption": "From current visual progress; Esc/back only dismisses top permitted layer; restore trigger and scroll state",
+    "implementation": "Global secondary page transition remains inherited; logout overlay drives opacity with Motion.dialog-enter/exit and a local 0.96 scale at both ends; phone risk/CAPTCHA retain host-owned mount/dismissal and inherited FadeIn. No delay added to verification, session mutation, or native WebView. No new gestures."
+  },
+  "assets": {
+    "production": [
+      "app-slint/ui/icons/kk_back.svg",
+      "app-slint/ui/icons/close.svg",
+      "app-slint/ui/icons/check.svg",
+      "app-slint/ui/icons/refresh.svg",
+      "app-slint/ui/icons/download.svg",
+      "app-slint/ui/icons/copy.svg",
+      "app-slint/ui/icons/cookie.svg"
+    ],
+    "new": [],
+    "fixtures": "Only synthetic accounts, mock times and reserved IPs; no credential, phone number, live QR, or challenge."
+  },
+  "states": [
+    {
+      "id": "accounts",
+      "title": "账号管理",
+      "notes": "把请求身份分配与多选登出分为两块；更改分配即时，无保存按钮。"
+    },
+    {
+      "id": "accounts-logout",
+      "title": "确认登出",
+      "notes": "保留「点错了／仅登出／确认」三条路径；明确本地移除和服务端登出不同。"
+    },
+    {
+      "id": "accounts-busy",
+      "title": "账号管理 · 正在登出",
+      "notes": "二次确认结束后保持原列表，执行中的登出按钮置灰。"
+    },
+    {
+      "id": "accounts-empty",
+      "title": "未添加账号",
+      "notes": "无账号时无需展示假身份，匿名项保持可读。"
+    },
+    {
+      "id": "devices",
+      "title": "登录设备",
+      "notes": "保留设备名、最近登录时间与地点、本机标记的只读列表，不新增移除按钮。"
+    },
+    {
+      "id": "devices-empty",
+      "title": "登录设备 · 空列表",
+      "notes": "列表为空与加载失败分开。"
+    },
+    {
+      "id": "devices-error",
+      "title": "登录设备 · 加载失败",
+      "notes": "只显示当前设备列表的失败与重试。"
+    },
+    {
+      "id": "log-login",
+      "title": "登录记录",
+      "notes": "固定三列；数据是脱敏合成占位。"
+    },
+    {
+      "id": "log-coin",
+      "title": "硬币记录",
+      "notes": "固定三列；数据是脱敏合成占位。"
+    },
+    {
+      "id": "log-exp",
+      "title": "经验记录",
+      "notes": "固定三列；数据是脱敏合成占位。"
+    },
+    {
+      "id": "log-error",
+      "title": "登录记录 · 未登录",
+      "notes": "选择不到主账号时，不请求记录接口。"
+    },
+    {
+      "id": "login-qr",
+      "title": "旧全页登录 · 扫码",
+      "notes": "「账号管理 → 添加账号」仍可进入旧全页。保留刷新、保存与复制动作的结构，不出现真实二维码或网址。"
+    },
+    {
+      "id": "login-qr-expired",
+      "title": "旧全页扫码 · 已过期",
+      "notes": "无可扫的真二维码，过期只有刷新路径。"
+    },
+    {
+      "id": "login-qr-error",
+      "title": "旧全页扫码 · 获取失败",
+      "notes": "失败不是过期，错误块不显示白底二维码或旧倒计时。"
+    },
+    {
+      "id": "login-password",
+      "title": "旧全页登录 · 密码",
+      "notes": "表单内容是空占位，不向外部提交。"
+    },
+    {
+      "id": "login-sms",
+      "title": "旧全页登录 · 短信",
+      "notes": "国家/地区号与验证码发送并非同一个控件；冷却只沿用已有状态。"
+    },
+    {
+      "id": "login-cookie",
+      "title": "旧全页登录 · Cookie",
+      "notes": "保留明确限制，样式不暗示完整功能。"
+    },
+    {
+      "id": "login-risk",
+      "title": "登录风控 · 手机号验证",
+      "notes": "必须验证时留在来处；不发短信、不展示真实号码。"
+    },
+    {
+      "id": "login-risk-busy",
+      "title": "手机号验证 · 正在处理",
+      "notes": "处理时保持取消可用，禁用验证码和确认，正文滚动与动作底栏分离。"
+    },
+    {
+      "id": "login-captcha",
+      "title": "登录风控 · 人机验证",
+      "notes": "只重做外壳，验证内容归原生 WebView，设计稿不包含验证码或操作。"
+    }
+  ],
+  "boundaries": {
+    "auth": "#702 login panel unaffected. Runtime actions retain existing Rust callbacks, input types, password masking, native IME and country-code model.",
+    "qr": "Ready shows remaining time; expired retains existing image/refresh and retained URL actions where available; failure has retry/refresh, no stale countdown.",
+    "log": "Existing host-supplied columns, flex, models, extents and reload remain; last row can wrap. No invented pagination.",
+    "sibling": "#993 owns general antifraud and report presentation."
+  }
+}

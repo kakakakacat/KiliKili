@@ -10,6 +10,12 @@ description = "易变协议：WBI 签名、风控参数、协议版本化。与 
 [dependencies]
 base64 = "0.22"
 md-5 = "0.10"
+# 直播观看心跳 `x25Kn/X` 的 `s` 签名（#1005）：按服务端下发的规则依次做
+# HMAC-MD5/SHA1/SHA256/SHA224/SHA512/SHA384。与 md-5 同属 RustCrypto、同一代
+# `digest` 0.10，不另引一套摘要实现。
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
 percent-encoding = "2.3"
 # 登录密码的 RSA 加密。纯 Rust 实现：Android NDK 与 iOS 上都不必额外带
 # 一份 OpenSSL（与 reqwest 选 rustls 是同一个理由）。

@@ -186,7 +186,7 @@ pub fn install(
     actions::install(app);
     g.on_toggle_play(toggle_play);
     g.on_prev(|| switch_by(|q, ready| q.play_prev(ready)));
-    g.on_next(|| switch_by(|q, ready| q.play_next(false, ready)));
+    g.on_next(|| switch_by(|q, ready| q.play_next(ready)));
     g.on_drag(|f| {
         with_state(|s| {
             s.dragging = true;

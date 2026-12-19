@@ -1,3 +1,4 @@
+import { MineToolAction, MineToolConfirm } from "mine_tools_chrome.slint";
 import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
@@ -10,10 +11,8 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // `bili_domain::mine`），这里只摆放、把点击交回去。「播放全部」见 play_all.slint（#433）。
 import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { CardText, Stat } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { IconButton } from "popular_page.slint";
-import { Badge, MenuRow, SelectBar, ConfirmLayer, Tab } from "history_page.slint";
+import { Badge, MenuRow, ToolSelectBar, ToolsLayout, ToolButton } from "history_page.slint";
 import { PlayAllFab } from "play_all.slint";
 import { PopIn } from "pop_in.slint";
 import { SlotArea, SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
@@ -137,30 +136,24 @@ export global LaterSearch {
 // `topStats` / `topDuration`），右下角是移除按钮（基线 `trailing`）。
 component LaterTile inherits Rectangle {
     in property <LaterCard> item;
-    in property <bool> flat;
+    in property <length> thumbnail-width;
+    // 最窄的封面无法同时分三层放角标、时间和分集名；分集名改放到标题旁的元信息。
+    property <bool> sub-on-cover: thumbnail-width >= 90px;
     callback clicked();
     callback long-pressed();
     callback remove();
-    property <length> inset: flat ? 0px : 8px;
     // 长按：按下后 500ms 还没松开就算（基线移动端长按、桌面右键都进多选）。
     property <bool> armed;
     property <bool> swallow-click;
 
-    border-radius: flat ? 0px : Theme.card-radius;
-    clip: !flat;
-    background: flat ? transparent : Theme.surface-container-low;
-    drop-shadow-blur: flat ? 0px : 3px;
-    drop-shadow-offset-y: flat ? 0px : 1px;
-    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+    border-radius: Design.cover-radius;
+    background: item.checked ? Theme.primary-container
+        : touch.has-hover ? Design.hover : transparent;
 
-    if flat: Rectangle {
-        x: -Theme.hover-bleed;
-        y: -Theme.hover-bleed;
-        width: parent.width + 2 * Theme.hover-bleed;
-        height: parent.height + 2 * Theme.hover-bleed;
-        border-radius: Theme.card-radius + Theme.hover-bleed;
-        background: touch.has-hover ? Theme.hover-fill : transparent;
-        animate background { duration: 120ms; }
+    if !item.checked: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Design.border-subtle;
     }
 
     touch := TouchArea {
@@ -194,12 +187,12 @@ component LaterTile inherits Rectangle {
     }
 
     cover-area := Rectangle {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height - Theme.card-text-extent;
+        x: 2px;
+        y: (parent.height - self.height) / 2;
+        width: root.thumbnail-width;
+        height: self.width * Design.cover-aspect;
         background: Theme.surface-container-highest;
-        border-radius: flat ? Theme.card-radius : 0px;
+        border-radius: ToolsLayout.thumb-radius;
         clip: true;
 
         Image {
@@ -209,42 +202,7 @@ component LaterTile inherits Rectangle {
             image-fit: cover;
         }
 
-        if item.view != "" || item.danmaku != "" || item.duration != "": Rectangle {
-            y: 0;
-            height: 48px;
-            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
-            HorizontalLayout {
-                padding-left: 8px;
-                padding-right: 8px;
-                padding-top: 5px;
-                padding-bottom: 14px;
-                spacing: 6px;
-                alignment: space-between;
-                HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    if item.view != "": Stat {
-                        icon: @image-url("icons/play.svg");
-                        text: item.view;
-                    }
-                    if item.danmaku != "": Stat {
-                        icon: @image-url("icons/danmaku.svg");
-                        text: item.danmaku;
-                    }
-                }
-
-                Text {
-                    text: item.duration;
-                    color: white;
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                    min-width: self.preferred-width;
-                    horizontal-stretch: 0;
-                }
-            }
-        }
-
-        if item.sub != "": Rectangle {
+        if root.sub-on-cover && item.sub != "": Rectangle {
             y: parent.height - self.height;
             height: 30px;
             background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
@@ -259,6 +217,30 @@ component LaterTile inherits Rectangle {
             }
         }
 
+        if item.duration != "": Rectangle {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - (item.show-bar ? 5px : 3px) - (root.sub-on-cover && item.sub != "" ? 16px : 0px);
+            width: min(parent.width - 8px, time.preferred-width + 8px);
+            height: time.preferred-height + 2px;
+            border-radius: ToolsLayout.label-radius;
+            background: Design.scrim;
+            time := Text {
+                x: 4px;
+                width: parent.width - 8px;
+                text: item.duration;
+                color: Design.on-image;
+                font-size: 10px;
+                overflow: elide;
+            }
+        }
+
+        if item.badge != "": Badge {
+            x: parent.width - self.width - 4px;
+            y: 4px;
+            text: item.badge;
+            error: item.badge-error;
+        }
+
         if item.show-bar: Rectangle {
             y: parent.height - 3px;
             height: 3px;
@@ -271,26 +253,18 @@ component LaterTile inherits Rectangle {
         }
     }
 
-    if item.badge != "": Badge {
-        x: root.width - self.width - 6px;
-        y: item.badge-low ? 54px : 6px;
-        text: item.badge;
-        error: item.badge-error;
-    }
-
-    text-area := Rectangle {
-        x: 0;
-        y: cover-area.height;
-        width: parent.width;
-        height: Theme.card-text-extent;
-        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
-
+    Rectangle {
+        x: cover-area.x + cover-area.width + ToolsLayout.row-gap;
+        y: 0;
+        width: max(0px, parent.width - self.x);
+        height: parent.height;
         close := Rectangle {
-            x: parent.width - self.width - 2px;
-            y: parent.line-mid - self.height / 2;
-            width: 29px;
-            height: 29px;
-            border-radius: 14.5px;
+            x: parent.width - self.width;
+            y: 0px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            visible: !item.checked;
             background: close-touch.has-hover ? Theme.hover-fill : transparent;
             Image {
                 source: @image-url("icons/close.svg");
@@ -307,53 +281,53 @@ component LaterTile inherits Rectangle {
             }
         }
 
-        pill := Rectangle {
-            x: inset;
-            y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
-            visible: item.up-name != "";
-            width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
-            height: pill-text.preferred-height + 2px;
-            border-radius: self.height / 2;
-            background: Theme.primary;
-            pill-text := Text {
-                text: item.up-name;
-                font-size: 11px;
-                font-weight: 500;
-                color: Theme.on-primary;
+        VerticalLayout {
+            x: 0;
+            width: max(0px, parent.width - close.width);
+            height: parent.height;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: item.title;
+                font-size: Theme.title-font-size;
+                font-weight: 600;
+                color: Design.text-primary;
+                height: Theme.title-font-size * Theme.title-line-height * 2;
+                vertical-alignment: center;
+                wrap: word-wrap;
                 overflow: elide;
-                width: min(self.preferred-width, text-area.width * 0.5);
             }
-        }
+            if item.up-name != "" || (!root.sub-on-cover && item.sub != ""): Text {
+                text: item.up-name + (!root.sub-on-cover && item.sub != "" ? item.sub : "");
+                color: Design.text-secondary;
+                font-size: ToolsLayout.detail-size;
+                overflow: elide;
+            }
 
-        Text {
-            x: inset;
-            y: 6px;
-            width: close.x - 4px - inset;
-            height: Theme.title-font-size * Theme.title-line-height * 2;
-            text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
-            font-size: Theme.title-font-size;
-            color: Theme.on-surface;
-            wrap: word-wrap;
-            overflow: elide;
-            vertical-alignment: top;
+            if item.view != "" || item.danmaku != "": Text {
+                text: (item.view != "" ? "播放 " + item.view : "") + (item.view != "" && item.danmaku != "" ? " · " : "") + (item.danmaku != "" ? "弹幕 " + item.danmaku : "");
+                font-size: ToolsLayout.detail-size;
+                color: Design.text-secondary;
+                overflow: elide;
+            }
         }
     }
 
-    // 多选遮罩（基线 selectMask）。
+    // 保留行点击；选中反馈不盖住标题与封面。
     if item.checked: Rectangle {
-        border-radius: root.border-radius;
-        background: #00000080;
-        Rectangle {
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: Theme.primary;
-            Image {
-                source: @image-url("icons/check.svg");
-                width: 26px;
-                height: 26px;
-                colorize: Theme.on-primary;
-            }
+        width: 26px;
+        height: self.width;
+        x: parent.width - self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        Image {
+            source: @image-url("icons/check.svg");
+            width: 16px;
+            height: 16px;
+            colorize: Theme.primary;
         }
     }
 }
@@ -385,16 +359,17 @@ export component LaterGrid inherits PullToRefresh {
         list.content-y = 0;
     }
 
-    property <bool> flat: Theme.flat(self.width);
-    property <length> pad: flat ? Theme.flat-grid-padding : 0px;
-    property <length> gap-x: flat ? Theme.flat-cross-spacing : Theme.grid-cross-spacing;
-    property <length> gap-y: flat ? Theme.flat-main-spacing : Theme.grid-main-spacing;
-    property <length> margin: flat ? 0px : Theme.card-margin;
-    property <length> top: flat ? Theme.hover-bleed : Theme.card-margin;
-    property <length> avail: self.width - 2 * pad;
-    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + gap-x)));
+    property <length> pad: ToolsLayout.inset(self.width);
+    property <length> avail: max(1px, self.width - 2 * pad);
+    // 每列保留可读的标题空间；横屏与桌面共用双列，不改变 SlotArea 数据模型。
+    property <int> cols: avail >= 620px ? 2 : 1;
+    property <length> gap-x: cols > 1 ? clamp(self.width * 0.02, Design.content-gap, 22px) : 0px;
+    property <length> gap-y: 0px;
+    property <length> margin: 0px;
+    property <length> top: 0px;
+    property <length> tile-thumbnail: ToolsLayout.thumbnail(self.width, cols);
     property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
-    property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <length> cell-h: max(tile-thumbnail * Design.cover-aspect, 4 * Theme.title-font-size * Theme.title-line-height) + 2 * ToolsLayout.row-gap;
     property <int> rows: ceil(items.length / cols);
     property <length> prefetch: cell-h + self.height / 2;
     property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
@@ -420,11 +395,11 @@ export component LaterGrid inherits PullToRefresh {
             height: cell-h + gap-y;
             for c in cols: Rectangle {
                 x: pad + c * (cell-w + gap-x) + margin;
-                y: top;
-                width: cell-w - 2 * margin;
-                height: cell-h - 2 * margin;
-                border-radius: Theme.card-radius;
-                background: Theme.surface-container-highest;
+                y: (cell-h - self.height) / 2;
+                width: tile-thumbnail;
+                height: tile-thumbnail * Design.cover-aspect;
+                border-radius: ToolsLayout.thumb-radius;
+                background: Design.pressed;
             }
         }
     }
@@ -477,7 +452,7 @@ export component LaterGrid inherits PullToRefresh {
                 property <SlotSpot> spot: root.set.spots[i];
                 visible: spot.index >= 0;
                 item: row;
-                flat: flat;
+                thumbnail-width: tile-thumbnail;
                 x: spot.cross + margin;
                 y: spot.main + top;
                 width: cell-w - 2 * margin;
@@ -566,7 +541,9 @@ export component DropText inherits Rectangle {
 
 export component LaterPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
+    // 窄屏把排序与清空放到第二行，标题不和点击区争宽。
+    property <bool> compact-toolbar: self.width < 330px;
 
     // 调试出图（KK_NAV 的 later-sort-menu / later-clear-menu）。
     public function show-sort-menu() {
@@ -578,12 +555,13 @@ export component LaterPage inherits Rectangle {
 
     VerticalLayout {
         if !Later.selecting: HorizontalLayout {
-            height: 52px;
-            padding-left: 6px;
-            padding-right: 8px;
+            height: ToolsLayout.header-height;
+            padding-left: ToolsLayout.inset(root.width);
+            padding-right: ToolsLayout.inset(root.width);
             spacing: 4px;
-            IconButton {
+            ToolButton {
                 y: (parent.height - self.height) / 2;
+                label: "返回";
                 icon: @image-url("icons/back.svg");
                 clicked => {
                     root.back();
@@ -592,38 +570,64 @@ export component LaterPage inherits Rectangle {
 
             Text {
                 text: "稍后再看";
-                font-size: 18px;
-                color: Theme.on-surface;
+                font-size: clamp(root.width * 0.0515, 17px, 22px);
+                font-weight: 700;
+                color: Design.text-primary;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
             }
 
-            IconButton {
+            ToolButton {
                 y: (parent.height - self.height) / 2;
+                label: "搜索";
                 icon: @image-url("icons/search.svg");
                 clicked => {
                     Later.search();
                 }
             }
 
-            DropText {
+            if !root.compact-toolbar: MineToolAction {
                 y: (parent.height - self.height) / 2;
-                text: Later.asc ? "最早添加" : "最近添加";
+                label: Later.asc ? "最早添加" : "最近添加";
                 clicked => {
                     sort-menu.show();
                 }
             }
 
-            DropText {
+            if !root.compact-toolbar: MineToolAction {
                 y: (parent.height - self.height) / 2;
-                text: "清空";
+                label: "清空";
+                destructive: true;
                 clicked => {
                     clear-menu.show();
                 }
             }
         }
-        if Later.selecting: SelectBar {
+        if !Later.selecting && root.compact-toolbar: HorizontalLayout {
+            height: ToolsLayout.action-size;
+            padding-left: ToolsLayout.inset(root.width);
+            padding-right: ToolsLayout.inset(root.width);
+            spacing: 4px;
+            alignment: end;
+            MineToolAction {
+                y: (parent.height - self.height) / 2;
+                label: Later.asc ? "最早添加" : "最近添加";
+                clicked => {
+                    sort-menu.show();
+                }
+            }
+
+            MineToolAction {
+                y: (parent.height - self.height) / 2;
+                label: "清空";
+                destructive: true;
+                clicked => {
+                    clear-menu.show();
+                }
+            }
+        }
+        if Later.selecting: ToolSelectBar {
             count: Later.checked-count;
             copy-move: true;
             cancel => {
@@ -644,20 +648,30 @@ export component LaterPage inherits Rectangle {
         }
 
         Rectangle {
-            height: 47px;
+            height: ToolsLayout.header-height;
             TabStrip {
                 labels: Later.tabs;
                 current: Later.current-tab;
                 position: pager.position;
-                fill: true;
-                side-padding: 0px;
+                x: ToolsLayout.inset(root.width);
+                width: max(0px, parent.width - 2 * self.x);
+                y: (parent.height - self.height) / 2;
+                height: ToolsLayout.action-size;
+                side-padding: 3px;
+                spacing: 3px;
+                chip: true;
+                chip-on: Design.glass-surface;
+                chip-off: Design.pressed;
+
                 select(i) => { Later.select-tab(i); }
             }
 
             Rectangle {
+                x: ToolsLayout.inset(root.width);
+                width: max(0px, parent.width - 2 * self.x);
                 y: parent.height - 1px;
                 height: 1px;
-                background: Theme.outline-variant.with-alpha(0.5);
+                background: Design.border-subtle;
             }
         }
 
@@ -706,7 +720,7 @@ export component LaterPage inherits Rectangle {
 
     // 「播放全部」（#433）：基线 FAB，多选时不显示。
     if !Later.selecting && Later.items.length > 0: PlayAllFab {
-        x: parent.width - self.width - 16px;
+        x: parent.width - self.width - ToolsLayout.inset(root.width);
         y: parent.height - self.height - 16px;
         clicked => {
             Later.play-all();
@@ -716,8 +730,8 @@ export component LaterPage inherits Rectangle {
     sort-menu := PopupWindow {
         width: 150px;
         height: 2 * 38px + 16px;
-        x: root.width - self.width - 70px;
-        y: 48px;
+        x: root.width - self.width - max(70px, ToolsLayout.inset(root.width) + 56px);
+        y: ToolsLayout.header-height + (root.compact-toolbar ? ToolsLayout.action-size : 0px) - 4px;
         PopIn {
             // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
             border-radius: 14px;
@@ -754,8 +768,8 @@ export component LaterPage inherits Rectangle {
     clear-menu := PopupWindow {
         width: 150px;
         height: 3 * 38px + 16px;
-        x: root.width - self.width - 8px;
-        y: 48px;
+        x: root.width - self.width - ToolsLayout.inset(root.width);
+        y: ToolsLayout.header-height + (root.compact-toolbar ? ToolsLayout.action-size : 0px) - 4px;
         PopIn {
             // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
             border-radius: 14px;
@@ -796,10 +810,11 @@ export component LaterPage inherits Rectangle {
         }
     }
 
-    if Later.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: Later.confirm-text != "";
         title: Later.confirm-title;
         text: Later.confirm-text;
-        ok: Later.confirm-ok;
+        confirm: Later.confirm-ok;
         accept => {
             Later.confirm-accept();
         }
@@ -811,7 +826,7 @@ export component LaterPage inherits Rectangle {
 
 export component LaterSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     public function focus-input() {
         input.focus();
@@ -820,14 +835,15 @@ export component LaterSearchPage inherits Rectangle {
     VerticalLayout {
         // 输入框常驻（多选条叠在上面）：外面要能给它焦点。
         Rectangle {
-            height: 56px;
+            height: ToolsLayout.header-height;
             HorizontalLayout {
                 visible: !LaterSearch.selecting;
-                padding-left: 6px;
-                padding-right: 10px;
+                padding-left: ToolsLayout.inset(root.width);
+                padding-right: ToolsLayout.inset(root.width);
                 spacing: 6px;
-                IconButton {
+                ToolButton {
                     y: (parent.height - self.height) / 2;
+                    label: "返回";
                     icon: @image-url("icons/back.svg");
                     clicked => {
                         root.back();
@@ -836,9 +852,11 @@ export component LaterSearchPage inherits Rectangle {
 
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    height: ToolsLayout.action-size;
+                    border-radius: self.height / 2;
+                    background: Design.glass-surface;
+                    border-width: 1px;
+                    border-color: Design.glass-edge;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 4px;
@@ -892,8 +910,9 @@ export component LaterSearchPage inherits Rectangle {
                     }
                 }
 
-                IconButton {
+                ToolButton {
                     y: (parent.height - self.height) / 2;
+                    label: "搜索";
                     icon: @image-url("icons/search.svg");
                     clicked => {
                         LaterSearch.submit();
@@ -901,8 +920,8 @@ export component LaterSearchPage inherits Rectangle {
                 }
             }
             if LaterSearch.selecting: Rectangle {
-                background: Theme.surface;
-                SelectBar {
+                background: Design.canvas;
+                ToolSelectBar {
                     count: LaterSearch.checked-count;
                     copy-move: true;
                     cancel => {
@@ -962,10 +981,11 @@ export component LaterSearchPage inherits Rectangle {
         }
     }
 
-    if LaterSearch.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: LaterSearch.confirm-text != "";
         title: LaterSearch.confirm-title;
         text: LaterSearch.confirm-text;
-        ok: LaterSearch.confirm-ok;
+        confirm: LaterSearch.confirm-ok;
         accept => {
             LaterSearch.confirm-accept();
         }

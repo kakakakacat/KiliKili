@@ -8,11 +8,12 @@
 //
 // 配色怎么算、选了什么、存什么都在 Rust（src/settings/theme_pick.rs、
 // font_pick.rs、display_mode.rs），这里只摆。
-import { Design } from "design.slint";
+import { Design, Motion, Type } from "design.slint";
 import { Theme } from "theme.slint";
 import { TopBar } from "follow_page.slint";
 import { IconButton } from "popular_page.slint";
 import { Slider, ListView } from "std-widgets.slint";
+import { SettingsSubpageStyle, SettingsSubpagePanel, SettingsSubpageSection } from "settings_subpage_style.slint";
 
 // 色板的一格：配色由 Rust 按当前风格与深浅色算好。
 export struct ThemeSwatch {
@@ -94,71 +95,120 @@ export global DisplayModeSetting {
 
 component TextAction inherits Rectangle {
     in property <string> text;
+    in property <bool> primary;
     callback clicked();
-    height: 40px;
-    width: t.preferred-width + 24px;
-    border-radius: 20px;
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    height: SettingsSubpageStyle.hit;
+    width: t.preferred-width + Design.content-gap * 1.5;
+    border-radius: Design.cover-radius;
+    background: touch.pressed ? Theme.pressed-fill : touch.has-hover ? Design.hover
+        : root.primary ? SettingsSubpageStyle.selected-fill : transparent;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     t := Text {
         text: root.text;
-        font-size: 14px;
+        font-size: Type.body.size;
         color: Theme.primary;
+        horizontal-alignment: center;
         vertical-alignment: center;
     }
-
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
+        clicked => { root.clicked(); }
     }
 }
 
-// 设置页风格的一行：标题、副标题、右边的值。
+// 高度由已换行的行内容决定，说明文字不与右侧值共享同一文本框。
 component ListRow inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <string> value;
     in property <bool> enabled: true;
+    in property <bool> separator;
     callback clicked();
-    height: max(56px, texts.preferred-height + 16px);
-    background: touch.has-hover && root.enabled ? Theme.hover-fill : transparent;
-    opacity: root.enabled ? 1 : 0.38;
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 24px;
-        spacing: 16px;
-        texts := VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            Text {
-                text: root.title;
-                font-size: 16px;
-                color: Theme.on-surface;
+    height: max(SettingsSubpageStyle.min-row, box.preferred-height);
+    background: touch.has-hover && root.enabled ? Design.hover : transparent;
+    opacity: root.enabled ? 1 : 0.60;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.primary;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
             }
-
-            if root.subtitle != "": Text {
-                text: root.subtitle;
-                font-size: 13px;
-                color: Theme.outline;
-            }
-        }
-
-        if root.value != "": Text {
-            text: root.value;
-            font-size: 14px;
-            color: Theme.on-surface-variant;
-            vertical-alignment: center;
+            return reject;
         }
     }
-
+    if root.separator: Rectangle {
+        x: Design.content-gap;
+        y: 0;
+        width: max(0px, root.width - 2 * self.x);
+        height: 1px; // 分隔线不计入行高。
+        background: Design.border-subtle;
+    }
+    box := HorizontalLayout {
+        padding: Design.content-gap / 2;
+        padding-left: Design.content-gap;
+        padding-right: Design.content-gap;
+        spacing: Design.content-gap * 0.75;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Type.body.size;
+                color: Design.text-primary;
+                wrap: word-wrap;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                wrap: char-wrap;
+            }
+        }
+        if root.value != "": Text {
+            max-width: root.width / 3;
+            text: root.value;
+            font-size: Type.meta.size;
+            color: Design.text-secondary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            wrap: char-wrap;
+        }
+        @children
+    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
+        clicked => { root.clicked(); }
     }
+}
+
+component AppearanceGroup inherits SettingsSubpagePanel {
+    preferred-height: rows.preferred-height;
+    rows := VerticalLayout { @children }
 }
 
 component CheckMark inherits Rectangle {
@@ -192,12 +242,18 @@ component RadioMark inherits Rectangle {
     }
 }
 
+global AppearanceStyle {
+    // 50 px 色样与 44 px 的设置最小点击目标取同一套尺寸。
+    out property <length> swatch-width: SettingsSubpageStyle.hit + 6px;
+    out property <length> swatch-height: self.swatch-width + 3px + Type.meta.line;
+}
+
 // 基线 `ColorPalette`：圆里上半 primary、左下 tertiary、右下 primaryContainer。
 component Swatch inherits Rectangle {
     in property <ThemeSwatch> s;
     callback clicked();
-    width: 50px;
-    height: 50px + 3px + 16px;
+    width: AppearanceStyle.swatch-width;
+    height: AppearanceStyle.swatch-height;
     VerticalLayout {
         spacing: 3px;
         Rectangle {
@@ -268,192 +324,208 @@ component Swatch inherits Rectangle {
     }
 }
 
-// 对话框外壳：半透明底、点外面取消。
+// 遮罩和卡片按同一状态退场；滚动正文独立，短横屏也保留底部操作。
 component DialogShell inherits Rectangle {
+    in property <bool> open;
+    in property <bool> actions;
     in property <string> title;
-    in property <length> box-width: 340px;
     callback cancel();
-    background: #00000052;
-    TouchArea {
-        clicked => {
-            root.cancel();
-        }
+    callback confirm();
+    property <bool> retained;
+    property <length> inset: SettingsSubpageStyle.inset;
+    property <length> footer-height: root.actions ? SettingsSubpageStyle.hit + Design.content-gap : 0px;
+    changed open => { if root.open { root.retained = true; } }
+    visible: root.open || root.retained;
+    opacity: root.open ? 1 : 0;
+    background: Design.modal-scrim;
+    animate opacity {
+        duration: root.open ? Motion.dialog-enter : Motion.dialog-exit;
+        easing: root.open ? Motion.enter-ease : Motion.exit-ease;
     }
-
-    Rectangle {
-        width: min(root.width - 48px, root.box-width);
-        height: min(box.preferred-height, root.height - 48px);
-        border-radius: 24px;
-        clip: true;
-        // 玻璃对话框（#769）：较实的半透明底、亮边、投影。
+    Timer {
+        running: root.retained && !root.open;
+        interval: max(1ms, Motion.dialog-exit);
+        triggered => { root.retained = false; }
+    }
+    TouchArea { clicked => { if root.open { root.cancel(); } } }
+    SettingsSubpagePanel {
+        width: min(max(1px, root.width - 2 * root.inset), 402px); // 评审稿对话框宽度上限。
+        height: min(max(1px, root.height - 2 * root.inset),
+            heading.height + content.preferred-height + root.footer-height + 3 * Design.content-gap);
         background: Design.glass-dialog;
-        border-width: 1px;
-        border-color: Design.glass-edge;
-        drop-shadow-blur: 32px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: #20132240;
-        TouchArea { }
-
-        box := VerticalLayout {
-            padding-top: 24px;
-            padding-bottom: 16px;
-            spacing: 12px;
-            HorizontalLayout {
-                padding-left: 24px;
-                padding-right: 24px;
-                Text {
-                    text: root.title;
-                    font-size: 22px;
-                    color: Theme.on-surface;
-                }
-            }
-
-            @children
+        transform-scale: root.open ? 1 : 0.96;
+        animate transform-scale {
+            duration: root.open ? Motion.dialog-enter : Motion.dialog-exit;
+            easing: root.open ? Motion.enter-ease : Motion.exit-ease;
         }
+        TouchArea {}
+        heading := Text {
+            x: Design.content-gap;
+            y: Design.content-gap;
+            width: max(1px, parent.width - 2 * self.x);
+            height: self.preferred-height;
+            text: root.title;
+            font-size: Type.detail-title(Design.compact(root.width)).size;
+            font-weight: 700;
+            color: Design.text-primary;
+            wrap: word-wrap;
+        }
+        Flickable {
+            x: Design.content-gap;
+            y: heading.y + heading.height + Design.content-gap;
+            width: max(1px, parent.width - 2 * self.x);
+            height: max(1px, parent.height - self.y - Design.content-gap - root.footer-height);
+            content-height: content.preferred-height;
+            content := VerticalLayout {
+                width: parent.width;
+                height: self.preferred-height;
+                spacing: SettingsSubpageStyle.group-gap;
+                @children
+            }
+        }
+        if root.actions: HorizontalLayout {
+            x: Design.content-gap;
+            y: parent.height - Design.content-gap - SettingsSubpageStyle.hit;
+            width: max(1px, parent.width - 2 * self.x);
+            height: SettingsSubpageStyle.hit;
+            alignment: end;
+            spacing: Design.content-gap / 2;
+            TextAction {
+                text: "取消";
+                clicked => { root.cancel(); }
+            }
+            TextAction {
+                text: "确定";
+                primary: true;
+                clicked => { root.confirm(); }
+            }
+        }
+        // 关闭淡出期间不允许第二次提交。
+        if !root.open: TouchArea {}
     }
 }
 
 export component ThemeSettingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    // Flickable 不放进布局（放进 VerticalLayout 时内容宽度会跟着首选宽度走）。
-    TopBar {
-        x: 0;
+    background: SettingsSubpageStyle.background;
+    property <length> column: SettingsSubpageStyle.column(root.width);
+    head := TopBar {
+        x: (root.width - self.width) / 2;
         y: 0;
-        width: root.width;
+        width: root.column;
         title: "选择应用主题";
-        back => {
-            root.back();
-        }
+        back => { root.back(); }
     }
 
     Flickable {
         x: 0;
-        y: 52px;
+        y: head.height;
         width: root.width;
-        height: root.height - 52px;
+        height: max(1px, root.height - self.y);
         content-height: content.preferred-height;
         content := VerticalLayout {
-            width: parent.width;
-            padding-bottom: 100px;
-            ListRow {
-                title: "主题模式";
-                subtitle: ThemeSetting.mode-subtitle;
-                clicked => {
-                    ThemeSetting.tap-mode();
+            x: (root.width - self.width) / 2;
+            width: root.column;
+            height: self.preferred-height;
+            padding-top: SettingsSubpageStyle.group-gap;
+            padding-bottom: SettingsSubpageStyle.inset;
+            spacing: SettingsSubpageStyle.group-gap;
+            SettingsSubpageSection { text: "外观"; }
+            AppearanceGroup {
+                ListRow {
+                    title: "主题模式";
+                    subtitle: ThemeSetting.mode-subtitle;
+                    clicked => { ThemeSetting.tap-mode(); }
                 }
-            }
-
-            ListRow {
-                title: "调色板风格";
-                value: ThemeSetting.variant-label;
-                enabled: !ThemeSetting.dynamic;
-                clicked => {
-                    ThemeSetting.tap-variant();
+                ListRow {
+                    title: "调色板风格";
+                    value: ThemeSetting.variant-label;
+                    enabled: !ThemeSetting.dynamic;
+                    separator: true;
+                    clicked => { ThemeSetting.tap-variant(); }
                 }
-            }
-
-            if ThemeSetting.show-dynamic: Rectangle {
-                height: 56px;
-                background: dyn-touch.has-hover ? Theme.hover-fill : transparent;
-                HorizontalLayout {
-                    padding-left: 16px;
-                    spacing: 16px;
+                if ThemeSetting.show-dynamic: ListRow {
+                    title: "动态取色";
+                    separator: true;
+                    clicked => { ThemeSetting.toggle-dynamic(); }
                     VerticalLayout {
                         alignment: center;
-                        CheckMark {
-                            on: ThemeSetting.dynamic;
-                        }
-                    }
-
-                    Text {
-                        text: "动态取色";
-                        font-size: 16px;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                }
-
-                dyn-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        ThemeSetting.toggle-dynamic();
+                        CheckMark { on: ThemeSetting.dynamic; }
                     }
                 }
             }
-
-            if !ThemeSetting.dynamic: grid := Rectangle {
-                // 基线 `Wrap(spacing: 22, runSpacing: 18, alignment: center)`，外边距 12。
-                property <length> cell-w: 50px;
-                property <length> cell-h: 69px;
-                property <int> cols: max(1, floor((self.width - 24px + 22px) / (cell-w + 22px)));
+            if !ThemeSetting.dynamic: SettingsSubpageSection { text: "预设配色"; }
+            if !ThemeSetting.dynamic: grid := SettingsSubpagePanel {
+                // 保留每格的三色预览；同一行尽量放 5 格，极窄屏自动减列。
+                property <length> cell-w: AppearanceStyle.swatch-width;
+                property <length> cell-h: AppearanceStyle.swatch-height;
+                property <length> gap: Design.content-gap / 2;
+                property <int> cols: min(5, max(1, floor((self.width - self.gap) / (cell-w + self.gap))));
                 property <int> rows: ceil(ThemeSetting.swatches.length / cols);
-                property <length> used: cols * (cell-w + 22px) - 22px;
-                height: 24px + rows * (cell-h + 18px) - 18px;
+                property <length> used: cols * cell-w + (cols - 1) * self.gap;
+                height: max(1px, (rows + 1) * self.gap + rows * cell-h);
                 for sw[i] in ThemeSetting.swatches: Swatch {
-                    x: (grid.width - grid.used) / 2 + mod(i, grid.cols) * (grid.cell-w + 22px);
-                    y: 12px + floor(i / grid.cols) * (grid.cell-h + 18px);
+                    x: (grid.width - grid.used) / 2 + mod(i, grid.cols) * (grid.cell-w + grid.gap);
+                    y: grid.gap + floor(i / grid.cols) * (grid.cell-h + grid.gap);
                     s: sw;
-                    clicked => {
-                        ThemeSetting.pick-swatch(i);
-                    }
+                    clicked => { ThemeSetting.pick-swatch(i); }
                 }
             }
         }
     }
 
-    if ThemeSetting.choice-open: DialogShell {
+    DialogShell {
+        open: ThemeSetting.choice-open;
         title: ThemeSetting.choice-title;
         cancel => {
             ThemeSetting.choice-cancel();
         }
-        Flickable {
-            height: min(opts.preferred-height, 420px);
-            content-height: opts.preferred-height;
-            opts := VerticalLayout {
-                width: parent.width;
-                for o[k] in ThemeSetting.choice-options: Rectangle {
-                    height: 48px;
-                    background: opt-touch.has-hover ? Theme.hover-fill : transparent;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 24px;
-                        spacing: 16px;
-                        VerticalLayout {
-                            alignment: center;
-                            RadioMark {
-                                on: k == ThemeSetting.choice-selected;
-                            }
-                        }
-
-                        Text {
-                            text: o;
-                            font-size: 16px;
-                            color: Theme.on-surface;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
+        for o[k] in ThemeSetting.choice-options: Rectangle {
+            height: max(SettingsSubpageStyle.min-row, choice-row.preferred-height);
+            background: opt-touch.has-hover ? Theme.hover-fill : transparent;
+            choice-row := HorizontalLayout {
+                padding-top: Design.content-gap / 2;
+                padding-bottom: Design.content-gap / 2;
+                padding-left: 16px;
+                padding-right: 24px;
+                spacing: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    RadioMark {
+                        on: k == ThemeSetting.choice-selected;
                     }
+                }
 
-                    opt-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            ThemeSetting.choice-pick(k);
-                        }
-                    }
+                Text {
+                    text: o;
+                    wrap: word-wrap;
+                    font-size: 16px;
+                    color: Theme.on-surface;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            opt-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    ThemeSetting.choice-pick(k);
                 }
             }
         }
     }
 
-    if ThemeSetting.picker-open: DialogShell {
-        title: "Color Picker";
+    DialogShell {
+        open: ThemeSetting.picker-open;
+        actions: true;
+        title: "自定义颜色";
+        confirm => { ThemeSetting.picker-ok(); }
         cancel => {
             ThemeSetting.picker-cancel();
         }
         Rectangle {
-            height: 100px;
+            height: SettingsSubpageStyle.hit;
+            border-radius: Design.cover-radius;
             background: ThemeSetting.picker-color;
         }
 
@@ -520,48 +592,11 @@ export component ThemeSettingPage inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
-            padding-right: 16px;
-            alignment: end;
-            Rectangle {
-                width: cancel-t.preferred-width + 24px;
-                height: 40px;
-                cancel-t := Text {
-                    text: "取消";
-                    font-size: 14px;
-                    color: Theme.outline;
-                }
-
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        ThemeSetting.picker-cancel();
-                    }
-                }
-            }
-
-            Rectangle {
-                width: ok-t.preferred-width + 24px;
-                height: 40px;
-                ok-t := Text {
-                    text: "确定";
-                    font-size: 14px;
-                    color: Theme.primary;
-                }
-
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        ThemeSetting.picker-ok();
-                    }
-                }
-            }
-        }
     }
 }
 
-// 字体设置的一栏（字重 / 字号）：上面一条分隔线。
-component SliderBar inherits Rectangle {
+// 字重与字号的读数分栏，滑杆占满下一行，不与预览文案抢宽度。
+component SliderBar inherits SettingsSubpagePanel {
     in property <string> title;
     in property <string> low;
     in property <string> high;
@@ -571,183 +606,156 @@ component SliderBar inherits Rectangle {
     in property <float> value;
     in property <string> label;
     callback moved(float);
-    height: 48px;
-    Rectangle {
-        y: 0;
-        height: 1px;
-        background: Theme.primary.with-alpha(0.3);
-    }
-
-    HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
-        spacing: 8px;
-        Text {
-            text: root.title;
-            font-size: 14px;
-            font-weight: 700;
-            color: Theme.on-surface;
-            vertical-alignment: center;
+    preferred-height: values.preferred-height;
+    values := VerticalLayout {
+        padding: Design.content-gap;
+        spacing: Design.content-gap / 2;
+        HorizontalLayout {
+            spacing: Design.content-gap / 2;
+            Text {
+                text: root.title;
+                font-size: Type.body.size;
+                font-weight: 600;
+                color: Design.text-primary;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.label;
+                font-size: Type.body.size;
+                color: Theme.primary;
+                wrap: word-wrap;
+            }
         }
-
-        Text {
-            width: 40px;
-            text: root.low;
-            font-size: 14px;
-            color: Theme.on-surface;
-            vertical-alignment: center;
-        }
-
         Slider {
-            horizontal-stretch: 1;
             minimum: root.minimum;
             maximum: root.maximum;
             step: root.step;
             value: root.value;
-            changed(v) => {
-                root.moved(v);
+            changed(v) => { root.moved(v); }
+        }
+        HorizontalLayout {
+            Text {
+                text: root.low;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+                horizontal-stretch: 1;
             }
-        }
-
-        Text {
-            width: 50px;
-            text: root.label;
-            font-size: 13px;
-            color: Theme.primary;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-
-        Text {
-            text: root.high;
-            font-size: 14px;
-            color: Theme.on-surface;
-            vertical-alignment: center;
+            Text {
+                text: root.high;
+                font-size: Type.meta.size;
+                color: Design.text-secondary;
+            }
         }
     }
 }
 
 export component FontSettingPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    VerticalLayout {
-        TopBar {
-            title: "App字体设置";
-            back => {
-                root.back();
-            }
-            TextAction {
-                y: (parent.height - self.height) / 2;
-                text: "重置";
-                clicked => {
-                    FontSetting.reset();
-                }
-            }
-
-            TextAction {
-                y: (parent.height - self.height) / 2;
-                text: "确定";
-                clicked => {
-                    FontSetting.save();
-                }
-            }
+    background: SettingsSubpageStyle.background;
+    property <length> column: SettingsSubpageStyle.column(root.width);
+    head := TopBar {
+        x: (root.width - self.width) / 2;
+        width: root.column;
+        y: 0;
+        title: "App 字体设置";
+        back => { root.back(); }
+        TextAction {
+            y: (parent.height - self.height) / 2;
+            text: "重置";
+            clicked => { FontSetting.reset(); }
         }
-
-        // 预览（基线竖屏上下各占一半）。
-        Rectangle {
-            vertical-stretch: 1;
-            Text {
-                text: FontSetting.sample;
-                font-family: FontSetting.preview-family;
-                font-weight: FontSetting.preview-weight;
-                font-size: 14px * FontSetting.scale;
-                color: Theme.on-surface;
-                horizontal-alignment: left;
-                vertical-alignment: center;
-            }
-        }
-
-        Rectangle {
-            height: 1px;
-            background: Theme.primary.with-alpha(0.3);
-        }
-
-        VerticalLayout {
-            vertical-stretch: 1;
-            HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                height: 42px;
-                spacing: 8px;
-                Text {
-                    text: "字体：";
-                    font-size: 15px;
-                    font-weight: 700;
-                    color: Theme.on-surface;
-                    vertical-alignment: center;
-                }
-
-                Text {
-                    text: FontSetting.current-label;
-                    font-family: FontSetting.preview-family;
-                    font-size: 15px;
-                    color: Theme.on-surface;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                }
-
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    width: 32px;
-                    height: 32px;
-                    icon: @image-url("icons/add.svg");
-                    clicked => {
-                        FontSetting.import();
+    }
+    Flickable {
+        x: 0;
+        y: head.height;
+        width: root.width;
+        height: max(1px, root.height - self.y);
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            x: (root.width - self.width) / 2;
+            width: root.column;
+            height: self.preferred-height;
+            padding-top: SettingsSubpageStyle.group-gap;
+            padding-bottom: SettingsSubpageStyle.inset;
+            spacing: SettingsSubpageStyle.group-gap;
+            AppearanceGroup {
+                VerticalLayout {
+                    padding: Design.content-gap;
+                    spacing: Design.content-gap / 2;
+                    SettingsSubpageSection { text: "字体预览"; }
+                    Text {
+                        text: FontSetting.sample;
+                        font-family: FontSetting.preview-family;
+                        font-weight: FontSetting.preview-weight;
+                        font-size: Type.detail-title(Design.compact(root.width)).size * FontSetting.scale;
+                        color: Design.text-primary;
+                        wrap: char-wrap;
                     }
                 }
             }
-
-            ListView {
-                vertical-stretch: 1;
-                for f[i] in FontSetting.rows: Rectangle {
-                    height: 45px;
-                    background: f.selected ? Theme.on-inverse-surface : font-touch.has-hover ? Theme.hover-fill : transparent;
-                    font-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            FontSetting.pick(i);
+            SettingsSubpageSection { text: "字体"; }
+            AppearanceGroup {
+                ListRow {
+                    title: "导入字体";
+                    subtitle: FontSetting.current-label;
+                    clicked => { FontSetting.import(); }
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            width: 20px;
+                            height: self.width;
+                            source: @image-url("icons/add.svg");
+                            colorize: Theme.primary;
                         }
                     }
-
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 12px;
-                        Text {
-                            text: f.label;
-                            font-family: f.family;
-                            font-size: 16px;
-                            color: Theme.on-surface;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                            overflow: elide;
+                }
+                // 系统导入的字体列表可增长，限制列表视口并保留原 ListView 虚拟化。
+                if FontSetting.rows.length > 0: ListView {
+                    height: min(3, FontSetting.rows.length) * SettingsSubpageStyle.min-row;
+                    for f[i] in FontSetting.rows: Rectangle {
+                        height: SettingsSubpageStyle.min-row;
+                        background: f.selected ? SettingsSubpageStyle.selected-fill
+                            : font-touch.has-hover ? Design.hover : transparent;
+                        accessible-role: button;
+                        accessible-label: f.label;
+                        accessible-action-default => { FontSetting.pick(i); }
+                        font-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { FontSetting.pick(i); }
                         }
-
-                        if f.removable: IconButton {
-                            y: (parent.height - self.height) / 2;
-                            width: 38px;
-                            height: 38px;
-                            icon: @image-url("icons/close.svg");
-                            clicked => {
-                                FontSetting.remove(i);
+                        HorizontalLayout {
+                            padding-left: Design.content-gap;
+                            padding-right: Design.content-gap / 2;
+                            spacing: Design.content-gap / 2;
+                            Text {
+                                text: f.label;
+                                font-family: f.family;
+                                font-size: Type.body.size;
+                                color: Design.text-primary;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            if f.selected: Text {
+                                text: "已选";
+                                font-size: Type.meta.size;
+                                color: Theme.primary;
+                                vertical-alignment: center;
+                            }
+                            if f.removable: IconButton {
+                                y: (parent.height - self.height) / 2;
+                                width: SettingsSubpageStyle.hit;
+                                height: SettingsSubpageStyle.hit;
+                                icon: @image-url("icons/close.svg");
+                                clicked => { FontSetting.remove(i); }
                             }
                         }
                     }
                 }
             }
-
             SliderBar {
-                title: "字重：";
+                title: "字重";
                 low: "w100";
                 high: "w900";
                 minimum: 0;
@@ -755,13 +763,10 @@ export component FontSettingPage inherits Rectangle {
                 step: 1;
                 value: FontSetting.weight-index;
                 label: FontSetting.weight-label;
-                moved(v) => {
-                    FontSetting.weight-moved(v);
-                }
+                moved(v) => { FontSetting.weight-moved(v); }
             }
-
             SliderBar {
-                title: "字号：";
+                title: "字号";
                 low: "小";
                 high: "大";
                 minimum: 0.85;
@@ -769,9 +774,13 @@ export component FontSettingPage inherits Rectangle {
                 step: 0.05;
                 value: FontSetting.scale;
                 label: FontSetting.scale-label;
-                moved(v) => {
-                    FontSetting.scale-moved(v);
-                }
+                moved(v) => { FontSetting.scale-moved(v); }
+            }
+            TextAction {
+                text: "确定";
+                primary: true;
+                width: root.column;
+                clicked => { FontSetting.save(); }
             }
         }
     }
@@ -779,55 +788,50 @@ export component FontSettingPage inherits Rectangle {
 
 export component DisplayModePage inherits Rectangle {
     callback back();
-    background: Theme.surface;
-    VerticalLayout {
-        TopBar {
-            title: "屏幕帧率设置";
-            back => {
-                root.back();
-            }
-        }
-
-        HorizontalLayout {
-            padding-left: 25px;
-            height: 36px;
+    background: SettingsSubpageStyle.background;
+    property <length> column: SettingsSubpageStyle.column(root.width);
+    head := TopBar {
+        x: (root.width - self.width) / 2;
+        y: 0;
+        width: root.column;
+        title: "屏幕帧率设置";
+        back => { root.back(); }
+    }
+    if DisplayModeSetting.modes.length == 0: AppearanceGroup {
+        x: (root.width - self.width) / 2;
+        y: head.height + SettingsSubpageStyle.group-gap;
+        width: root.column;
+        height: self.preferred-height;
+        VerticalLayout {
+            padding: Design.content-gap;
+            spacing: Design.content-gap / 2;
+            SettingsSubpageSection { text: "当前没有可选模式"; }
             Text {
-                text: "没有生效？重启app试试";
-                font-size: 14px;
-                color: Theme.outline;
-                vertical-alignment: center;
+                text: "系统未返回可用的屏幕模式。没有生效？重启 App 试试。";
+                color: Design.text-secondary;
+                font-size: Type.body.size;
+                wrap: word-wrap;
             }
         }
-
-        ListView {
-            vertical-stretch: 1;
-            for m[i] in DisplayModeSetting.modes: Rectangle {
-                height: 56px;
-                background: mode-touch.has-hover ? Theme.hover-fill : transparent;
-                HorizontalLayout {
-                    padding-left: 16px;
-                    padding-right: 24px;
-                    spacing: 16px;
+    }
+    if DisplayModeSetting.modes.length > 0: SettingsSubpagePanel {
+        x: (root.width - self.width) / 2;
+        y: head.height + SettingsSubpageStyle.group-gap;
+        width: root.column;
+        height: max(1px, root.height - self.y - SettingsSubpageStyle.inset);
+        VerticalLayout {
+            padding: Design.content-gap;
+            spacing: SettingsSubpageStyle.group-gap;
+            SettingsSubpageSection { text: "没有生效？重启 App 试试"; }
+            ListView {
+                vertical-stretch: 1;
+                for m[i] in DisplayModeSetting.modes: ListRow {
+                    title: m;
+                    separator: i > 0;
+                    clicked => { DisplayModeSetting.pick(i); }
                     VerticalLayout {
                         alignment: center;
-                        RadioMark {
-                            on: i == DisplayModeSetting.selected;
-                        }
-                    }
-
-                    Text {
-                        text: m;
-                        font-size: 16px;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                }
-
-                mode-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        DisplayModeSetting.pick(i);
+                        RadioMark { on: i == DisplayModeSetting.selected; }
                     }
                 }
             }

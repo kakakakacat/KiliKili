@@ -136,6 +136,9 @@ pub struct ArticleNode {
     pub strikethrough: bool,
     /// 文字颜色 ARGB。宿主要先过 [`color_readable`]，看不清就不用。
     pub color: Option<u32>,
+    /// 深色主题下的文字颜色（图文的 `word.dark_color`，上游 `cf9f08fb6`，#1002）。
+    /// 没给时深色主题也用 [`Self::color`]；同样要过 [`color_readable`]。
+    pub dark_color: Option<u32>,
     /// `RICH_TEXT_NODE_TYPE_*` 原文；`None` 表示「只是一段链接」（老专栏的
     /// `<a>`），按富文本上色但不配图标。
     pub rich_type: Option<String>,
@@ -435,6 +438,20 @@ pub fn parse_hex_color(raw: &str) -> Option<u32> {
     Some(0xFF00_0000 | value)
 }
 
+/// 图文正文里的颜色：`#rrggbb`，或 CSS 变量带回退值的写法
+/// `var(--Re6, #E23D3D)`——取回退值（上游 `cf9f08fb6` 的 `_parseColor`，#1002）。
+/// 变量名本身没有意义（那是网页端主题表里的键），只能靠回退值。
+#[must_use]
+pub fn parse_word_color(raw: &str) -> Option<u32> {
+    let raw = raw.trim();
+    if let Some(inner) = raw.strip_prefix("var(") {
+        let inner = inner.strip_suffix(')')?;
+        let (_, fallback) = inner.rsplit_once(',')?;
+        return parse_hex_color(fallback.trim());
+    }
+    parse_hex_color(raw)
+}
+
 /// 基线 `Color.computeLuminance`（WCAG 相对亮度）。
 #[must_use]
 pub fn relative_luminance(argb: u32) -> f64 {
@@ -732,6 +749,11 @@ mod tests {
         assert!(!color_readable(0xFFFF_FF99, white));
         assert_eq!(parse_hex_color("#ff0000"), Some(0xFFFF_0000));
         assert_eq!(parse_hex_color("ff0000"), None);
+        assert_eq!(parse_word_color("#E23D3D"), Some(0xFFE2_3D3D));
+        assert_eq!(parse_word_color("var(--Re6, #E23D3D)"), Some(0xFFE2_3D3D));
+        assert_eq!(parse_word_color("var(--Re6,#e23d3d)"), Some(0xFFE2_3D3D));
+        assert_eq!(parse_word_color("var(--Re6)"), None);
+        assert_eq!(parse_word_color("red"), None);
     }
 
     #[test]

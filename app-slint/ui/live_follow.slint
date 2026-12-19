@@ -1,3 +1,4 @@
+import { DiscoveryBar, DiscoveryStyle } from "discovery_style.slint";
 // 关注的直播页（#575，EPIC #355 模块 9）。照基线 `LiveFollowPage`：
 //
 // - 顶栏标题是「N人正在直播」，接口还没回来（或没给 `live_count`）时是
@@ -7,8 +8,6 @@
 //
 // 取数、分页、到底判断都在 Rust（src/feeds/live_follow.rs），这里只摆放、
 // 把点击交回去。
-import { Theme } from "theme.slint";
-import { TopBar } from "follow_page.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 
@@ -30,39 +29,44 @@ export global LiveFollow {
 
 export component LiveFollowPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: LiveFollow.title;
             back => {
                 root.back();
             }
         }
 
-        FeedGrid {
-            pull-enabled: true;
-            refreshing: LiveFollow.phase == FeedPhase.loading;
-            refresh => { LiveFollow.refresh(); }
-            // 基线 gridDelegate：主轴与交叉轴都是 Style.cardSpace（8）。
-            main-spacing: 8px;
-            cross-spacing: 8px;
-            items: LiveFollow.items;
-            slots: FeedSlots.live-follow;
-            phase: LiveFollow.phase;
-            error: LiveFollow.error;
-            footer: LiveFollow.footer;
-            footer-error: LiveFollow.footer-error;
-            scroll-top-token: LiveFollow.scroll-top-token;
-            tappable: true;
-            tapped(i) => {
-                LiveFollow.tap-card(i);
-            }
-            load-more => {
-                LiveFollow.load-more();
-            }
-            retry => {
-                LiveFollow.retry();
+        HorizontalLayout {
+            padding-left: DiscoveryStyle.inset;
+            padding-right: DiscoveryStyle.inset;
+            padding-top: DiscoveryStyle.gap;
+            FeedGrid {
+                pull-enabled: true;
+                refreshing: LiveFollow.phase == FeedPhase.loading;
+                refresh => { LiveFollow.refresh(); }
+                // 基线 gridDelegate：主轴与交叉轴都是 Style.cardSpace（8）。
+                main-spacing: DiscoveryStyle.gap;
+                cross-spacing: DiscoveryStyle.gap;
+                items: LiveFollow.items;
+                slots: FeedSlots.live-follow;
+                phase: LiveFollow.phase;
+                error: LiveFollow.error;
+                footer: LiveFollow.footer;
+                footer-error: LiveFollow.footer-error;
+                scroll-top-token: LiveFollow.scroll-top-token;
+                tappable: true;
+                tapped(i) => {
+                    LiveFollow.tap-card(i);
+                }
+                load-more => {
+                    LiveFollow.load-more();
+                }
+                retry => {
+                    LiveFollow.retry();
+                }
             }
         }
     }

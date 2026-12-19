@@ -840,7 +840,7 @@ ADR-011 决策四定下「迁一条路径就连同 Dart 原实现一起删」之
 | `test/utils/accounts/deleted_account_test.dart` | `83244c723` | 适配 CI 上打补丁后的 Flutter |
 | `assets/linux/DEBIAN/control` | `5ecebd8f8` 及本次 | 依赖声明改由构建期生成（见 §5） |
 | `.github/workflows/linux_x64.yml` | `d9b23ba4e` `45cfe832c` `6d35ee6e9`、#121、#450 | RPM 选包修复、产物体积闸门、依赖自动生成、GPG 签名与校验（#121）；#450 起整条构建换成 Slint 宿主（libmpv 随 AppImage / tar.gz，deb / rpm 声明系统依赖），只保留签名链路与产物命名。**上游若改这个文件，不要同步回 Flutter 的构建步骤** |
-| `.github/workflows/mac.yml` | `6d35ee6e9`、#121、#450 | 产物体积闸门、Developer ID 签名与公证（#121）；#450 起换成 Slint 宿主的通用二进制 .app，libmpv 框架随包，dmg 改用 hdiutil 打。同上，不同步回 Flutter 步骤 |
+| `.github/workflows/mac.yml` | `6d35ee6e9`、#121、#450 | 产物体积闸门、Developer ID 签名与公证（#121）；#450 起换成 Slint 宿主的 .app，libmpv 框架随包，dmg 改用 hdiutil 打；#967 起不再合成通用二进制，按芯片出 arm64 / x86_64 两个 dmg。同上，不同步回 Flutter 步骤 |
 | `.github/workflows/win_x64.yml` | `6d35ee6e9`、#121、#450 | 产物体积闸门、signtool 代码签名（#121）；#450 起换成 Slint 宿主，Inno Setup 脚本移到 `app-slint/packaging/windows/`，不再经 fastforge。同上，不同步回 Flutter 步骤 |
 | `.github/workflows/build.yml` | #121、#146、#448 | 四个可复用工作流补 `secrets: inherit`；Android 验证包与正式包使用独立证书，缺密钥或指纹不符即失败，防止产出临时 debug 签名的 Release；#448 的 `android` job 改为调 `app-slint-android.yml`（Slint 包，只出 arm64-v8a），Flutter 的 Android 打包与 `build_android_slint` 输入删除 |
 | `android/app/build.gradle.kts` | #184、#146 | NDK 版本固定；无签名配置的正式 Android release 在 `preReleaseBuild` 失败，普通 debug 开发不受影响；`.dev` 验证包允许本地 debug 回退 |

@@ -1,6 +1,6 @@
 //! 推荐流设置（#616，对应基线 `v0.1.0:lib/pages/setting/models/recommend_settings.dart`）。
 //!
-//! 改了之后在哪里生效：「已关注 UP 豁免」与「保留上次内容」
+//! 改了之后在哪里生效：「已关注 UP 豁免」与「刷新成功后追加旧内容」
 //! 在 `feeds.rs` 每次请求 / 刷新时读；过滤阈值与关键词经
 //! `blacklist::feed_filter_settings`（`Settings::feed_filter`）进首页推荐、热门、
 //! 分区与详情页相关视频的取数。都是下一次请求生效，同基线（基线改的是
@@ -11,13 +11,14 @@ use super::item::{Item, Kind};
 pub fn items() -> Vec<Item> {
     vec![
         Item::new(
-            "保留首页推荐刷新",
+            "刷新后追加上一批推荐",
             Kind::Switch {
                 key: "enableSaveLastData",
                 split: None,
             },
         )
-        .subtitle("下拉刷新时保留上次内容"),
+        .subtitle("兼容旧行为：刷新成功后，新内容排在前，上一批的一部分接在后")
+        .advanced(),
         Item::new(
             "点赞率",
             Kind::CustomInt {
@@ -92,7 +93,7 @@ mod tests {
         assert_eq!(
             titles,
             [
-                "保留首页推荐刷新",
+                "刷新后追加上一批推荐",
                 "点赞率过滤",
                 "标题关键词过滤",
                 "分区关键词过滤",

@@ -30,7 +30,10 @@ import { SearchPage, SearchFeed, HotWord, SuggestRow, Span } from "search_page.s
 import { SearchResultPage, SearchResults, ResultItem, ResultSlotSet, FilterOption } from "search_result_page.slint";
 import { VideoPlayer, Player } from "player.slint";
 export { Player, PlayerPhase, QualityItem } from "player.slint";
+import { Episodes } from "episodes.slint";
 export { Episodes, EpisodeRow } from "episodes.slint";
+import { DanmakuSend } from "danmaku_send.slint";
+import { FavPanel } from "fav_panel.slint";
 export { Danmaku } from "danmaku.slint";
 export { Sponsor, SponsorCategory, SponsorDraft, SponsorItem, SponsorMark, SponsorPrompt } from "sponsor.slint";
 export { Shutdown } from "shutdown.slint";
@@ -41,6 +44,7 @@ export { ReplyFeed, ReplyRow, ReplyPreview, ReplyPicture } from "reply_list.slin
 export { SlotExtent, SlotSize, SlotSpot, SlotView } from "virtual_list.slint";
 import { ImageViewerLayer, ImageViewer } from "image_viewer.slint";
 export { ImageViewer, ViewerImage } from "image_viewer.slint";
+import { ReplyWrite } from "reply_write.slint";
 export { ReplyWrite, EmotePack, EmoteCell, ReportRow } from "reply_write.slint";
 import { DetailPage, DetailFeed, PartRow, OfflineRow, ShareAction, PgcDetail, PgcSectionView, PgcBriefView } from "detail_page.slint";
 import { Nav } from "nav.slint";
@@ -91,6 +95,8 @@ import { ProfileEditPage, SpaceSettingPage, ProfileEdit, SpaceSetting } from "pr
 export { ProfileEdit, SpaceSetting, PrivacyRow } from "profile_edit.slint";
 import { UpowerRankPage, GuardPage, MedalWallLayer, SpaceUpower, SpaceGuard, SpaceMedalWall } from "space_rank.slint";
 export { SpaceUpower, SpaceGuard, SpaceMedalWall, UpowerRow, GuardRow, MedalWallRow } from "space_rank.slint";
+import { FansMedalPage, FansMedalDelLayer, FansMedalSettingLayer, FansMedalPickerLayer, FansMedal } from "fans_medal.slint";
+export { FansMedal, FansMedalRow } from "fans_medal.slint";
 export { SpaceAction, SpaceMenuRow, SpaceReserveRow } from "space_action.slint";
 import { FollowTypePage, FollowType } from "follow_type.slint";
 import { DynPage, DynFeed } from "dyn_page.slint";
@@ -154,7 +160,7 @@ export { WhisperChat, ChatRow, ChatNotifyLine, ChatSubCard } from "whisper_detai
 import { WhisperSettingPage, WhisperSetting } from "whisper_setting.slint";
 export { WhisperSetting } from "whisper_setting.slint";
 import { MsgSettingPage, KeywordBlockPage } from "msg_setting.slint";
-import { SettingsPage, SettingCategoryPage, SettingsSearchPage, SettingsDialogLayer, SettingsUi } from "settings_page.slint";
+import { SettingsPage, SettingCategoryPage, SettingsSearchPage, SettingsDialogLayer, SettingsUi, SettingsChoice, SettingsThemeLayer, SettingsStyle } from "settings_page.slint";
 export { SettingsUi, SettingCategory, SettingItem, SettingBuvidRow } from "settings_page.slint";
 export { About } from "about_pane.slint";
 import { AppUpdateLayer, AppUpdate } from "app_update.slint";
@@ -351,7 +357,10 @@ export component AppWindow inherits Window {
     // 搜索页、搜索结果页、问题反馈页自己铺的是 Canvas 底色，而页面树缩在安全区
     // 里，状态栏那一条露的是这里的窗口底色：不跟着换就是一条颜色不同的带子
     // （#969，iOS 验收发现；Android 同理）。
-    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10 || page == 3 || page == 4 || page == 131 ? Design.canvas : Theme.surface;
+    // #986 也让工具页在 iOS / Android 安全区外沿用同一画布。
+    property <bool> mine-tools-canvas: (page >= 11 && page <= 14) || page == 21 || page == 22 || page == 28;
+    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10
+        || page == 3 || page == 4 || page == 131 || mine-tools-canvas ? Design.canvas : Theme.surface;
     in property <bool> video-layer-alpha: false;
     background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
@@ -406,6 +415,14 @@ export component AppWindow inherits Window {
     // Windows 去掉系统边框、自己画窗口按钮，macOS 是透明标题栏 + 系统红黄绿。
     in property <bool> custom-frame;
     in property <bool> caption-buttons;
+    // #1034：系统未能提供首个动画偏好时，保守地不播放新增的 Windows 底栏动画。
+    out property <bool> windows-tab-reduce-motion: true;
+    callback refresh-windows-tab-motion();
+    public function set-windows-tab-animation-enabled(enabled: bool) {
+        root.windows-tab-reduce-motion = !enabled;
+        // 同步清掉目标，避免两次快到同一个事件循环的写入把已取消的旧动画重新显示。
+        if !enabled { root.tab-slide-page = -1; }
+    }
     in property <bool> window-maximized;
     callback caption-drag();
     callback caption-minimize();
@@ -471,21 +488,25 @@ export component AppWindow inherits Window {
     public function set-color-scheme(scheme: ColorScheme) {
         Palette.color-scheme = scheme;
     }
-    // 侧边返回手势落下时：同 Android 返回键，全屏先退全屏，否则回上一页。
-    function edge-back-action() {
-        if Player.fullscreen {
-            Player.toggle-fullscreen();
-        } else if page != 0 {
-            back();
-        }
+    public function settings-wide() -> bool {
+        return SettingsStyle.wide(root.content-width);
     }
 
     public function back() {
         // 投屏页叠在最上面、不进返回栈（#391）：返回先关它。登录面板（#702）同理。
-        if Login.panel-open {
+        if SettingsChoice.open {
+            SettingsChoice.cancel(root.settings-wide());
+        } else if Login.panel-open {
             Login.close-panel();
         } else if Cast.shown {
             Cast.close();
+        } else if page == 5 && Episodes.panel-open {
+            Episodes.panel-open = false;
+        } else if page == 5 && DanmakuSend.open {
+            // 取色器先于弹幕编辑，Rust 保留草稿并恢复焦点。
+            Nav.back();
+        } else if page == 5 && Player.fullscreen {
+            Player.toggle-fullscreen();
         } else if page == 4 && SearchResults.show-filters {
             SearchResults.show-filters = false;
         } else {
@@ -535,13 +556,24 @@ export component AppWindow inherits Window {
     property <int> selected-root: page == 39 ? 1 : page == 15 ? 2 : page == 10 ? 3 : 0;
     property <[string]> nav-badges: ["", DynFeed.unread > 0 && DynFeed.badge-mode == 2 ? "\{DynFeed.unread}" : "", "", ""];
     property <[bool]> nav-dots: [false, DynFeed.unread > 0 && DynFeed.badge-mode == 1, false, false];
-    function select-root(i: int) {
+    function select-root(i: int, windows-bottom: bool) {
         // 只有用户重选首页时才刷新，程序内的根页切换仍保持幂等。
         if i == 0 && root.page == 0 {
             root.refresh-current();
             return;
         }
-        root.switch-root(i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0);
+        let previous = root.selected-root;
+        let destination = i == 1 ? 39 : i == 2 ? 15 : i == 3 ? 10 : 0;
+        root.switch-root(destination);
+        // 只有 Windows 底栏的真实异项切换才动；路由没切成也不移当前页。
+        // Rust 的 switch-root 同步写 page，仍只走一次原来的打开／刷新流程。
+        if windows-bottom && i != previous && root.page == destination {
+            root.refresh-windows-tab-motion();
+            if !root.tab-reduce-motion {
+                root.tab-slide-page = destination;
+                root.page-slide(i > previous ? 1 : -1, true);
+            }
+        }
     }
     // 底栏离屏幕底边 24（规格）；手机上安全区已经让出来的部分不再重复留。
     property <length> nav-margin: max(0px, 24px - root.inset-bottom);
@@ -699,18 +731,32 @@ export component AppWindow inherits Window {
     property <int> page-dir;
     property <float> page-jump;
     property <float> page-glide;
+    property <bool> page-tab-slide;
+    property <int> tab-slide-page: -1;
     animate page-glide {
-        duration: Motion.enter;
+        duration: root.page-tab-slide ? Motion.root-tab-enter : Motion.enter;
         easing: Motion.enter-ease;
     }
     property <float> page-d: root.page-jump - root.page-glide;
-    // 滑动距离按窗口宽推：宽的 8%，夹在 24–64。
-    property <length> page-shift: root.page-dir * root.page-d * clamp(root.width * 0.08, 24px, 64px);
-    // 侧滑返回时页面跟手右移（拖动距离的一半，封顶 120），松手没到阈值就
-    // 按剩下的距离落回去。
-    property <length> edge-follow: edge-back.swiping ? min(120px, edge-back.edge-dx / 2) : 0px;
+    // 普通打开／返回按窗口的 8% 滑。#1034 根标签只动内容，底栏和整窗浮层不跟着走。
+    property <length> page-shift: root.page-tab-slide ? 0px
+        : root.page-dir * root.page-d * clamp(root.width * 0.08, 24px, 64px);
+    property <bool> tab-reduce-motion: Design.reduce-motion || root.windows-tab-reduce-motion;
+    changed tab-reduce-motion => {
+        // 禁用立刻落位，重新打开也不接着播放旧动画。
+        if root.tab-reduce-motion { root.tab-slide-page = -1; }
+    }
+    property <bool> tab-slide-active: root.page-tab-slide && root.tab-slide-page == root.page
+        && root.show-bottom-nav && !root.tab-reduce-motion && root.page-d > 0.002;
+    out property <length> windows-tab-offset: root.tab-slide-active
+        ? root.page-dir * root.page-d * clamp(root.content-width * 0.025, 12px, 28px) : 0px;
+    // 视频详情用窗口坐标跟手 1:1；其他页面保留原有行程。
+    property <length> edge-follow: edge-back.swiping
+        ? (page == 5 ? (edge-back.video-layer-open ? 0px : edge-back.edge-dx)
+            : min(120px, edge-back.edge-dx / 2))
+        : 0px;
     animate edge-follow {
-        duration: edge-back.swiping ? 0ms : Motion.settle(0.4);
+        duration: edge-back.swiping ? 0ms : edge-back.settle-time;
         easing: Motion.enter-ease;
     }
 
@@ -752,24 +798,39 @@ export component AppWindow inherits Window {
             keys.focus();
         }
     }
-    function page-slide() {
-        root.page-dir = root.nav-dir;
+    function page-slide(direction: int, root-tab: bool) {
+        root.page-dir = direction;
+        root.page-tab-slide = root-tab;
         root.page-jump = root.page-glide + 1;
         root.page-glide = root.page-glide + 1;
     }
     changed page-kick => {
         // 同一页里换内容：没有封面放大要让，按方向滑一次。
         if root.nav-dir != 0 {
-            root.page-slide();
+            root.page-slide(root.nav-dir, false);
         }
         root.nav-dir = 0;
     }
+    // #987：离线页面首次访问再创建，之后保留滚动、多选等页面状态。
+    // 不把这些只在离线入口使用的组件放进 AppWindow 的启动构造。
+    property <bool> offline-cache-opened;
+    property <bool> downloading-opened;
+    property <bool> offline-season-opened;
+    property <bool> offline-entries-opened;
     changed page => {
+        // 取消目标页后不能把未走完的底栏动效带给下一次程序跳转。
+        if page != root.tab-slide-page { root.tab-slide-page = -1; }
+        if page == 90 { root.offline-cache-opened = true; }
+        if page == 91 { root.downloading-opened = true; }
+        if page == 96 { root.offline-season-opened = true; }
+        if page == 97 { root.offline-entries-opened = true; }
+        SettingsChoice.open = false;
+        SettingsChoice.return-row = -1;
         root.home-bars-receded = false;
         // 这次是打开（而不是返回）：下面会把 `nav-dir` 清零，先记下来。
         let opened = root.nav-dir > 0;
         if root.nav-dir != 0 && !CoverZoom.armed && !(zoom-on && !zoom-back && prev-page == 5) {
-            root.page-slide();
+            root.page-slide(root.nav-dir, false);
         }
         root.nav-dir = 0;
         // 换页先把焦点交回全局快捷键（#448）。播放器建好、被点时会抢焦点；
@@ -931,6 +992,8 @@ export component AppWindow inherits Window {
             PgcIndex.refresh(PgcIndex.current);
         } else if page == 116 {
             PgcReview.refresh();
+        } else if page == 132 {
+            FansMedal.refresh();
         } else if page == 45 {
             SpaceDyn.refresh(1);
         } else if page == 50 {
@@ -1027,25 +1090,63 @@ export component AppWindow inherits Window {
     // 标签翻页不受影响；没滑动的点按照常传给下面的按钮。
     // 这一层原是只给尺寸的 Rectangle，直接换成手势层，免得整棵页面树再缩进一级。
     edge-back := SwipeGestureHandler {
-        property <length> edge-dx: self.swiping ? max(0px, self.current-position.x - self.pressed-position.x) : 0px;
-        // 开着时每次按下都会先压 100 ms 再交给下面（Slint 手势层的规矩，同
-        // Flickable），所以桌面、首页这种退无可退的时候整层关掉。
-        // 看大图时整层关掉：左缘横滑归看图层翻页（#799）。
-        enabled: Theme.touch && (page != 0 || Player.fullscreen) && !ImageViewer.open;
+        property <length> edge-dx: max(0px, self.current-position.x - self.pressed-position.x);
+        property <length> last-x;
+        property <duration> last-time;
+        property <length> projection;
+        property <duration> settle-time: Motion.settle(0.4);
+        property <bool> video-layer-open: Login.panel-open || Cast.shown || Episodes.panel-open
+            || DanmakuSend.open || DetailFeed.coin-open || FavPanel.shown
+            || ReplyWrite.compose-open || ReplyWrite.menu-open || ReplyWrite.report-open || ReplyWrite.confirm-delete;
+        property <length> commit-x: clamp(self.width * 0.2, 56px, 96px);
+        property <bool> commit: self.edge-dx >= (page == 5 ? self.commit-x : 72px);
+        // Android 的系统边缘手势仍由系统处理；三键导航和 iOS 才会走这里。
+        enabled: Theme.touch && (page != 0 || Player.fullscreen || Cast.shown) && !ImageViewer.open;
         handle-swipe-right: self.pressed-position.x < 24px;
-        swiped => {
-            if self.current-position.x - self.pressed-position.x >= 72px {
-                root.edge-back-action();
+        moved => {
+            if self.swiping {
+                let now = animation-tick();
+                let dx = self.edge-dx;
+                let elapsed = self.last-time == 0ms ? 75ms : max(16ms, now - self.last-time);
+                self.projection = clamp((dx - self.last-x) * (100ms / elapsed), -self.commit-x, self.commit-x);
+                self.last-x = dx;
+                self.last-time = now;
+                self.settle-time = Motion.settle(dx / max(1px, self.width));
             }
         }
-        // 播放器全屏时整棵页面树铺满整窗（#813）：全屏下页面里只剩播放器，
-        // 画面与黑底要盖住状态栏、刘海那几条，控制层的缩进由播放器自己做。
+        swiped => {
+            let flick = page == 5 && self.edge-dx > 12px && animation-tick() - self.last-time < 90ms
+                && self.edge-dx + self.projection >= self.commit-x;
+            self.last-x = 0px;
+            self.last-time = 0ms;
+            self.projection = 0px;
+            if self.commit || flick {
+                if page != 5 && Player.fullscreen && !Cast.shown {
+                    Player.toggle-fullscreen();
+                } else {
+                    root.back();
+                }
+            }
+        }
+        cancelled => {
+            self.last-x = 0px;
+            self.last-time = 0ms;
+            self.projection = 0px;
+        }
+        // 移的是页面而不是识别器；坐标原点不变，避免跟手时出现位移反馈。
         property <bool> full-bleed: Player.fullscreen;
-        x: (self.full-bleed ? 0px : root.inset-left) + root.page-shift + root.edge-follow;
+        x: self.full-bleed ? 0px : root.inset-left;
         y: self.full-bleed ? 0px : root.top-inset;
         width: root.width - (self.full-bleed ? 0px : root.inset-left + root.inset-right);
         height: root.height - (self.full-bleed ? 0px : root.top-inset + root.inset-bottom);
+        Rectangle {
+            x: root.page-shift + root.edge-follow;
+            width: parent.width;
+            height: parent.height;
         keys := FocusScope {
+            x: root.windows-tab-offset;
+            width: parent.width;
+            height: parent.height;
             // 全局快捷键（#347）。输入框、播放器各自先处理，没吃掉的才到这里。
             // macOS 上 Slint 的 `control` 就是 ⌘，所以 Ctrl+F / Ctrl+R 在 Mac 上是
             // ⌘F / ⌘R（基线的刷新就是 ⌘R）。
@@ -1070,12 +1171,12 @@ export component AppWindow inherits Window {
                 // 返回：Esc、Alt+←（Windows / Linux 浏览器习惯）、⌘[（macOS 习惯）、
                 // Android 系统返回键（#448；首页不接，交回系统退到桌面）。
                 // 输入框有焦点时 Alt+← 是按词左移，被它吃掉、到不了这里——刻意不抢。
-                // Android 返回键在播放器全屏时先退出全屏（基线同），不退页面（#448）。
-                if event.text == Key.Back && Player.fullscreen {
+                // 保留直播与调试播放页的系统返回；视频详情先关顶层投屏／选集。
+                if event.text == Key.Back && Player.fullscreen && page != 5 && !Cast.shown {
                     Player.toggle-fullscreen();
                     return accept;
                 }
-                if page != 0 && (event.text == Key.Escape || event.text == Key.Back
+                if (page != 0 || Cast.shown || Player.fullscreen) && (event.text == Key.Escape || event.text == Key.Back
                         || (event.modifiers.alt && event.text == Key.LeftArrow)
                         || (event.modifiers.control && event.text == "[")) {
                     back();
@@ -1333,6 +1434,8 @@ export component AppWindow inherits Window {
             // 要能从外面滚回顶部，得有名字。
             detail-page := DetailPage {
                 visible: page == 5;
+                // 仅 Windows 安装自绘窗口按钮（src/window.rs）。
+                windows-player-back: root.caption-buttons;
                 // 封面放大进场时淡入（基线 `CoverZoomPageRoute`）。
                 opacity: zoom-on && !zoom-back && page == 5 ? zoom-t : 1;
                 scroll-token: detail-scroll-token;
@@ -1515,6 +1618,14 @@ export component AppWindow inherits Window {
             // 黑名单管理（#431）。
             BlacklistPage {
                 visible: page == 27;
+                back => {
+                    root.back();
+                }
+            }
+
+            // 粉丝勋章管理（#1006）：自己空间页右上菜单、直播间勋章选择框的「勋章管理」进来。
+            FansMedalPage {
+                visible: page == 132;
                 back => {
                     root.back();
                 }
@@ -1956,20 +2067,20 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // 离线缓存、正在缓存与离线缓存搜索（#650）：常驻，从别的页返回时
-            // 多选与搜索结果都还在。
-            OfflineCachePage {
+            // 离线列表首访再装载，回到同页时不用重置其滚动位置。
+            if page == 90 || offline-cache-opened: OfflineCachePage {
                 visible: page == 90;
                 back => {
                     root.back();
                 }
             }
-            DownloadingPage {
+            if page == 91 || downloading-opened: DownloadingPage {
                 visible: page == 91;
                 back => {
                     root.back();
                 }
             }
+            // 搜索输入框仍常驻，由 changed page 负责交接输入焦点。
             offline-search-page := OfflineSearchPage {
                 visible: page == 92;
                 back => {
@@ -1977,13 +2088,13 @@ export component AppWindow inherits Window {
                 }
             }
             // 合集分 P 页、条目页（#651）：内容由 Rust 在打开前写好。
-            OfflineSeasonPage {
+            if page == 96 || offline-season-opened: OfflineSeasonPage {
                 visible: page == 96;
                 back => {
                     root.back();
                 }
             }
-            OfflineEntriesPage {
+            if page == 97 || offline-entries-opened: OfflineEntriesPage {
                 visible: page == 97;
                 back => {
                     root.back();
@@ -1998,6 +2109,13 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        // 只给当前内容淡入，不改整页透明度（免得创建离屏图层）。纯装饰，不截鼠标事件；
+        // 位置在底栏与弹层下方，不会盖住或者挪动导航。
+        if root.tab-slide-active: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Design.canvas.with-alpha(root.page-d * 0.32);
+        }
         if player-open: VideoPlayer {
             show-back: true;
             back => {
@@ -2007,9 +2125,13 @@ export component AppWindow inherits Window {
         }
 
         // 投屏页（#391）叠在页面与全窗口播放页之上、轻提示之下。
-        if Cast.shown: CastPage {
+        CastPage {
             width: 100%;
             height: 100%;
+            edge-top: Player.fullscreen && root.height > root.width ? root.inset-top : 0px;
+            edge-left: Player.fullscreen ? root.inset-left : 0px;
+            edge-right: Player.fullscreen ? root.inset-right : 0px;
+            edge-bottom: Player.fullscreen ? root.inset-bottom : 0px;
         }
 
         // 选收藏夹（src/fav_pick.rs），叠在所有页面上面。
@@ -2027,6 +2149,21 @@ export component AppWindow inherits Window {
 
         // 空间页头部勋章点开的粉丝勋章墙（src/medal_wall.rs，#467）。
         if SpaceMedalWall.shown: MedalWallLayer {
+            width: 100%;
+            height: 100%;
+        }
+
+        // 粉丝勋章（src/fans_medal.rs，#1006）：直播间的勋章选择框、删除须知、展示
+        // 设置。展示设置可以从选择框里打开，所以叠在它上面。
+        if FansMedal.picker-shown: FansMedalPickerLayer {
+            width: 100%;
+            height: 100%;
+        }
+        if FansMedal.del-shown: FansMedalDelLayer {
+            width: 100%;
+            height: 100%;
+        }
+        if FansMedal.setting-shown: FansMedalSettingLayer {
             width: 100%;
             height: 100%;
         }
@@ -2126,6 +2263,11 @@ export component AppWindow inherits Window {
             height: 100%;
         }
 
+        if page == 80 || page == 81 || page == 87: SettingsThemeLayer {
+            width: 100%;
+            height: 100%;
+        }
+
         // 设置页的对话框（src/settings.rs，#615）。
         if (page == 80 || page == 81 || page == 82 || page == 86 || page == 87) && SettingsUi.dialog != 0: SettingsDialogLayer {
             width: 100%;
@@ -2161,7 +2303,7 @@ export component AppWindow inherits Window {
             selected: root.selected-root;
             badges: root.nav-badges;
             dots: root.nav-dots;
-            select(i) => { root.select-root(i); }
+            select(i) => { root.select-root(i, root.caption-buttons); }
         }
 
         if root.show-side-nav: SideNavBar {
@@ -2176,7 +2318,7 @@ export component AppWindow inherits Window {
             show-messages: Whisper.logged-in;
             message-badge: Whisper.logged-in && Whisper.badge-shown && Whisper.badge-number ? Whisper.badge-text : "";
             message-dot: Whisper.logged-in && Whisper.badge-shown && !Whisper.badge-number;
-            select(i) => { root.select-root(i); }
+            select(i) => { root.select-root(i, false); }
             search => { root.open-page(3); }
             history => { root.open-page(11); }
             messages => { Whisper.open(); }
@@ -2279,14 +2421,14 @@ export component AppWindow inherits Window {
         }
 
         // 转场时盖在新页上的底色，随进度淡出（不对整页做透明度）。
-        if root.page-d > 0.002: Rectangle {
+        if !root.page-tab-slide && root.page-d > 0.002: Rectangle {
             background: Design.canvas;
             opacity: root.page-d * 0.7;
         }
 
-        // 跟手的返回箭头：拉到 72 变实色，松手即返回。
+        // 跟手的返回箭头：达到当前阈值变实色，松手即返回。
         if edge-back.swiping: Rectangle {
-            property <float> progress: clamp(edge-back.edge-dx / 72px, 0, 1);
+            property <float> progress: clamp(edge-back.edge-dx / (page == 5 ? edge-back.commit-x : 72px), 0, 1);
             x: -40px + 52px * self.progress;
             y: clamp(edge-back.pressed-position.y - 20px, 0px, max(0px, parent.height - 40px));
             width: 40px;
@@ -2301,6 +2443,7 @@ export component AppWindow inherits Window {
                 source: @image-url("icons/kk_back.svg");
                 colorize: parent.progress >= 1 ? white : Design.text-primary;
             }
+        }
         }
     }
 

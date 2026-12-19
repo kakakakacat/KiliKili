@@ -54,6 +54,8 @@ void kk_ios_free(char *p) { free(p); }
 /// 2 将回前台、3 已激活（DidBecomeActive）。都在主线程上调，Slint 的事件
 /// 循环也在主线程上，Rust 那边可以直接碰 UI 状态。
 typedef void (*KkLifecycleFn)(int event);
+static KkLifecycleFn g_lifecycle;
+extern int kk_media_has_session(void);
 
 static BOOL kk_is_player_scene(UIScene *scene) {
     // PiP 自己的系统窗口不能驱动播放页的前后台状态；宿主只声明这一种场景。
@@ -66,6 +68,7 @@ void kk_ios_observe_lifecycle(KkLifecycleFn fn) {
     static BOOL installed = NO;
     if (installed || !fn) return;
     installed = YES;
+    g_lifecycle = fn;
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
     NSOperationQueue *main = NSOperationQueue.mainQueue;
     [nc addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:main
@@ -121,6 +124,8 @@ static KkPipPlayingFn g_pip_playing;
 static KkPipActiveFn g_pip_active;
 static double g_duration = 0, g_position = 0;
 static int g_paused = 0;
+static BOOL g_pip_starting = NO;
+int kk_ios_pip_starting(void) { return g_pip_starting; }
 
 @interface KkPipDelegate : NSObject <AVPictureInPictureSampleBufferPlaybackDelegate,
                                      AVPictureInPictureControllerDelegate>
@@ -149,11 +154,18 @@ static int g_paused = 0;
                  completionHandler:(void (^)(void))done {
     done();
 }
+- (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)c {
+    g_pip_starting = YES;
+    if (g_pip_active) g_pip_active(1);
+}
 - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)c {
+    g_pip_starting = NO;
     if (g_pip_active) g_pip_active(1);
 }
 - (void)pictureInPictureController:(AVPictureInPictureController *)c
     failedToStartPictureInPictureWithError:(NSError *)e {
+    g_pip_starting = NO;
+    if (g_pip_active) g_pip_active(0);
     kk_log([NSString stringWithFormat:@"画中画启动失败：%@", e]);
 }
 - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)c {
@@ -164,8 +176,9 @@ static int g_paused = 0;
     // 播放页一直保留；确认就绪后由系统完成返回。宿主不支持多场景，不能
     // 调 requestSceneSessionActivation（会被 UIKit 以不支持多场景拒绝）。
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (!kk_is_player_scene(scene)) continue;
+        if (!kk_is_player_scene(scene) || !kk_media_has_session()) continue;
         if (getenv("KK_PLAYER_LOG")) kk_log(@"画中画请求恢复播放页");
+        if (g_lifecycle) g_lifecycle(4);
         done(YES);
         return;
     }

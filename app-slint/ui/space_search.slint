@@ -1,3 +1,5 @@
+import { SpaceStyle, SpaceIconButton } from "space_style.slint";
+import { Design, Type } from "design.slint";
 // UP 主空间里的搜索：搜 TA 的投稿（#466，EPIC #352 模块 6）。
 //
 // 照基线 `MemberSearchPage`：顶栏是返回、输入框（清空按钮：有字清字、没字
@@ -11,8 +13,7 @@ import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { FavTile, FavItemCard } from "fav_page.slint";
 import { SubGrid } from "sub_page.slint";
-import { Tab } from "history_page.slint";
-import { IconButton } from "popular_page.slint";
+import { TabStrip } from "tab_swipe.slint";
 import { SpaceDynScroll, SpaceDyn } from "space_dyn.slint";
 import { MediaAnimation } from "media_image.slint";
 import { SlotExtent, SlotSpot, SlotView } from "virtual_list.slint";
@@ -54,7 +55,7 @@ export global SpaceSearch {
 
 export component SpaceSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     public function focus-input() {
         input.focus();
@@ -67,8 +68,9 @@ export component SpaceSearchPage inherits Rectangle {
                 padding-left: 6px;
                 padding-right: 10px;
                 spacing: 6px;
-                IconButton {
+                SpaceIconButton {
                     y: (parent.height - self.height) / 2;
+                    label: "返回";
                     icon: @image-url("icons/back.svg");
                     clicked => {
                         root.back();
@@ -77,9 +79,11 @@ export component SpaceSearchPage inherits Rectangle {
 
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    height: SpaceStyle.hit;
+                    border-radius: self.height / 2;
+                    background: Design.glass-surface;
+                    border-width: SpaceStyle.hairline;
+                    border-color: input.has-focus ? Design.accent : Design.glass-edge;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 4px;
@@ -90,7 +94,7 @@ export component SpaceSearchPage inherits Rectangle {
                                 width: parent.width;
                                 visible: input.text == "";
                                 text: "搜索";
-                                color: Theme.outline;
+                                color: Design.text-secondary;
                                 vertical-alignment: center;
                             }
 
@@ -99,8 +103,8 @@ export component SpaceSearchPage inherits Rectangle {
                                 width: parent.width;
                                 text <=> SpaceSearch.keyword;
                                 vertical-alignment: center;
-                                color: Theme.on-surface;
-                                selection-background-color: Theme.primary-container;
+                                color: Design.text-primary;
+                                selection-background-color: Design.soft-accent;
                                 single-line: true;
                                 accepted => {
                                     SpaceSearch.submit();
@@ -117,7 +121,7 @@ export component SpaceSearchPage inherits Rectangle {
                                 source: @image-url("icons/close.svg");
                                 width: 20px;
                                 height: 20px;
-                                colorize: Theme.outline;
+                                colorize: Design.text-secondary;
                             }
 
                             TouchArea {
@@ -135,8 +139,9 @@ export component SpaceSearchPage inherits Rectangle {
                     }
                 }
 
-                IconButton {
+                SpaceIconButton {
                     y: (parent.height - self.height) / 2;
+                    label: "空间内搜索";
                     icon: @image-url("icons/search.svg");
                     clicked => {
                         SpaceSearch.submit();
@@ -154,7 +159,7 @@ export component SpaceSearchPage inherits Rectangle {
                 text: "搜索「" + SpaceSearch.name + "」的动态、视频";
                 horizontal-alignment: center;
                 wrap: word-wrap;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             // 标签与结果常驻（`visible` 而不是 `if`），切走再回来滚动位置还在。
@@ -164,19 +169,21 @@ export component SpaceSearchPage inherits Rectangle {
                 width: parent.width;
                 height: 46px;
                 visible: SpaceSearch.searched;
-                for t[i] in SpaceSearch.tabs: Tab {
-                    x: i * parent.width / SpaceSearch.tabs.length;
-                    width: parent.width / SpaceSearch.tabs.length;
-                    text: t;
-                    selected: SpaceSearch.tab == i;
-                    clicked => {
-                        SpaceSearch.select-tab(i);
-                    }
+                TabStrip {
+                    labels: SpaceSearch.tabs;
+                    current: SpaceSearch.tab;
+                    fill: true;
+                    indicator-height: 2px;
+                    selected-color: Design.accent;
+                    unselected-color: Design.text-secondary;
+                    indicator-color: Design.accent;
+                    hover-fill: Design.hover;
+                    select(i) => { SpaceSearch.select-tab(i); }
                 }
                 Rectangle {
                     y: parent.height - 1px;
                     height: 1px;
-                    background: Theme.outline-variant.with-alpha(0.5);
+                    background: Design.border-subtle.with-alpha(0.5);
                 }
             }
 
@@ -223,6 +230,7 @@ export component SpaceSearchPage inherits Rectangle {
                         item: item;
                         flat: slots.flat;
                         owner: false;
+                        glass: true;
                         clicked => {
                             SpaceSearch.clicked(spot.index);
                         }
@@ -232,6 +240,7 @@ export component SpaceSearchPage inherits Rectangle {
 
             // 「动态」标签（#499）：常驻，切走再回来滚动位置还在。
             SpaceDynScroll {
+                glass: true;
                 x: 0;
                 y: tab-bar.height;
                 width: parent.width;

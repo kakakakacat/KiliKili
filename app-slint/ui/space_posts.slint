@@ -1,3 +1,4 @@
+import { Design, Type } from "design.slint";
 // UP 主空间「投稿」里的专栏、图文、音频、漫画四个二级标签（#464，EPIC #352 模块 6）。
 //
 // 照基线 `MemberArticle` / `MemberOpus` / `MemberAudio` / `MemberComic`：
@@ -118,7 +119,7 @@ component OpusTile inherits Rectangle {
     callback clicked();
     border-radius: 6px;
     clip: true;
-    background: touch.has-hover ? Theme.surface-container-low.darker(0.03) : Theme.surface-container-low;
+    background: touch.has-hover ? Design.glass-surface.darker(0.03) : Design.glass-surface;
     drop-shadow-blur: 3px;
     drop-shadow-offset-y: 1px;
     drop-shadow-color: Theme.dark ? transparent : #00000022;
@@ -135,7 +136,7 @@ component OpusTile inherits Rectangle {
         y: 0;
         width: parent.width;
         height: item.cover-h;
-        background: Theme.surface-container-highest;
+        background: Design.pressed;
         clip: true;
         Image {
             x: 0;
@@ -168,7 +169,7 @@ component OpusTile inherits Rectangle {
         height: item.text-h;
         text: item.content;
         font-size: 14px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
         wrap: word-wrap;
         overflow: elide;
         vertical-alignment: top;
@@ -179,7 +180,7 @@ component OpusTile inherits Rectangle {
         y: parent.height - 8px - 18px;
         height: 18px;
         text: item.like;
-        tint: Theme.on-surface-variant;
+        tint: Design.text-secondary;
     }
 }
 
@@ -190,7 +191,7 @@ component CollectionTile inherits Rectangle {
     callback clicked();
     border-radius: 6px;
     clip: true;
-    background: touch.has-hover ? Theme.surface-container-low.darker(0.03) : Theme.surface-container-low;
+    background: touch.has-hover ? Design.glass-surface.darker(0.03) : Design.glass-surface;
     drop-shadow-blur: 3px;
     drop-shadow-offset-y: 1px;
     drop-shadow-color: Theme.dark ? transparent : #00000022;
@@ -207,7 +208,7 @@ component CollectionTile inherits Rectangle {
         y: 0;
         width: parent.width;
         height: root.cover-h;
-        background: Theme.surface-container-highest;
+        background: Design.pressed;
         clip: true;
         Image {
             width: parent.width;
@@ -238,7 +239,7 @@ component CollectionTile inherits Rectangle {
         width: parent.width - 8px;
         text: item.title;
         font-size: 13px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
         overflow: elide;
     }
 
@@ -249,7 +250,7 @@ component CollectionTile inherits Rectangle {
         height: 16px;
         text: item.sub-title;
         font-size: 12px;
-        color: Theme.outline;
+        color: Design.text-secondary;
         overflow: elide;
     }
 }
@@ -265,7 +266,7 @@ component AudioHeader inherits Rectangle {
         Text {
             text: root.text;
             font-size: 13px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             vertical-alignment: center;
         }
 
@@ -275,7 +276,7 @@ component AudioHeader inherits Rectangle {
                 y: (parent.height - 32px) / 2;
                 height: 32px;
                 border-radius: 16px;
-                background: play-touch.has-hover ? Theme.hover-fill : transparent;
+                background: play-touch.has-hover ? Design.hover : transparent;
                 play-row := HorizontalLayout {
                     x: 8px;
                     spacing: 4px;
@@ -284,13 +285,13 @@ component AudioHeader inherits Rectangle {
                         width: 16px;
                         height: 16px;
                         source: @image-url("icons/play_circle.svg");
-                        colorize: Theme.primary;
+                        colorize: Design.accent;
                     }
 
                     Text {
                         text: "播放全部";
                         font-size: 13px;
-                        color: Theme.primary;
+                        color: Design.accent;
                         vertical-alignment: center;
                     }
                 }
@@ -358,7 +359,7 @@ export component SpacePostsBody inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         text: "加载中…";
-        color: Theme.outline;
+        color: Design.text-secondary;
     }
 
     if SpacePosts.phase == FeedPhase.error: Rectangle {
@@ -414,6 +415,7 @@ export component SpacePostsBody inherits Rectangle {
             root.moved(distance);
         }
         for c[i] in SpacePosts.row-slots: RowTile {
+                    glass: true;
             property <SlotSpot> spot: SpacePosts.row-spots[i];
             x: spot.cross;
             y: spot.main;
@@ -439,7 +441,7 @@ export component SpacePostsBody inherits Rectangle {
             y: 4px;
             height: c-title-h - 10px;
             text: SpacePosts.collection-title;
-            color: Theme.outline;
+            color: Design.text-secondary;
             font-size: 14px;
             vertical-alignment: center;
         }
@@ -468,13 +470,13 @@ export component SpacePostsBody inherits Rectangle {
                 Text {
                     text: SpacePosts.collection-expanded ? "收起全部文集" : "展开全部文集";
                     font-size: 13px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                 }
 
                 Rectangle {
                     y: parent.height - 1px;
                     height: 1px;
-                    background: Theme.outline.with-alpha(0.1);
+                    background: Design.text-secondary.with-alpha(0.1);
                 }
 
                 TouchArea {
@@ -487,7 +489,7 @@ export component SpacePostsBody inherits Rectangle {
             if !c-toggle: Rectangle {
                 y: 12px;
                 height: 1px;
-                background: Theme.outline.with-alpha(0.1);
+                background: Design.text-secondary.with-alpha(0.1);
             }
         }
     }
@@ -528,7 +530,7 @@ export component PostsFilterButton inherits Rectangle {
     width: row.preferred-width + 32px;
     height: 48px;
     border-radius: 16px;
-    background: touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
+    background: touch.has-hover ? Design.soft-accent.darker(0.05) : Design.soft-accent;
     drop-shadow-blur: 6px;
     drop-shadow-offset-y: 2px;
     drop-shadow-color: #00000044;
@@ -540,13 +542,13 @@ export component PostsFilterButton inherits Rectangle {
             width: 20px;
             height: 20px;
             source: @image-url("icons/sort.svg");
-            colorize: Theme.on-surface;
+            colorize: Design.text-primary;
         }
 
         Text {
             text: SpacePosts.filter-text;
             font-size: 14px;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             vertical-alignment: center;
         }
     }
@@ -573,7 +575,7 @@ export component PostsFilterDialog inherits FadeIn {
         width: min(280px, root.width - 48px);
         height: list.preferred-height;
         border-radius: 16px;
-        background: Theme.surface-container-low;
+        background: Design.glass-surface;
         clip: true;
         // 吞掉对话框里的点击，免得落到背后关掉它。
         TouchArea { }
@@ -583,12 +585,12 @@ export component PostsFilterDialog inherits FadeIn {
             padding-bottom: 12px;
             for f[i] in SpacePosts.filters: Rectangle {
                 height: 40px;
-                background: i == SpacePosts.filter-selected ? Theme.on-inverse-surface : item-touch.has-hover ? Theme.hover-fill : transparent;
+                background: i == SpacePosts.filter-selected ? Design.pressed : item-touch.has-hover ? Design.hover : transparent;
                 Text {
                     x: 16px;
                     text: f;
                     font-size: 14px;
-                    color: Theme.on-surface;
+                    color: Design.text-primary;
                     vertical-alignment: center;
                 }
 

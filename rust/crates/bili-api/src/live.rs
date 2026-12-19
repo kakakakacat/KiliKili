@@ -692,6 +692,10 @@ struct RoomH5RoomDto {
     cover: Option<String>,
     #[serde(default)]
     app_background: Option<String>,
+    #[serde(default, deserialize_with = "crate::lenient::opt_i64")]
+    parent_area_id: Option<i64>,
+    #[serde(default, deserialize_with = "crate::lenient::opt_i64")]
+    area_id: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -944,6 +948,8 @@ pub fn parse_room_h5(body: &str) -> Result<LiveRoomH5, DomainError> {
     let base = dto.anchor_info.and_then(|a| a.base_info);
     Ok(LiveRoomH5 {
         uid: room.as_ref().and_then(|r| r.uid),
+        parent_area_id: room.as_ref().and_then(|r| r.parent_area_id),
+        area_id: room.as_ref().and_then(|r| r.area_id),
         title: room.as_ref().and_then(|r| r.title.clone()),
         cover: room.as_ref().and_then(|r| r.cover.clone()),
         app_background: room.and_then(|r| r.app_background),
@@ -1120,7 +1126,7 @@ pub fn parse_room_play_info(body: &str) -> Result<LiveRoomPlayInfo, DomainError>
 
 /// 勋章 DTO。贡献榜在 `uinfo.medal`，勋章墙在 `uinfo_medal`，字段相同。
 #[derive(Deserialize)]
-struct MedalDto {
+pub(crate) struct MedalDto {
     name: Option<String>,
     level: Option<i64>,
     id: Option<i64>,
@@ -1130,7 +1136,7 @@ struct MedalDto {
 }
 
 impl MedalDto {
-    fn into_domain(self) -> LiveMedal {
+    pub(crate) fn into_domain(self) -> LiveMedal {
         LiveMedal {
             name: self.name,
             level: self.level,
@@ -1440,7 +1446,7 @@ pub fn parse_medal_name(body: &str) -> Result<Option<String>, DomainError> {
 
 // ------------------------------------------------------------------ 取数
 
-async fn send<T: HttpTransport>(
+pub(crate) async fn send<T: HttpTransport>(
     transport: &T,
     ctx: &RequestContext,
     prepared: &PreparedRequest,

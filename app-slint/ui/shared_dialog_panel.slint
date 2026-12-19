@@ -1,0 +1,30 @@
+import { Design, Motion } from "design.slint";
+
+// 共享窗体布局；用较实玻璃底，正文滚动由调用者管理，不重写任何业务状态。
+export component SharedDialogPanel inherits Rectangle {
+    property <bool> ready;
+    in property <bool> entered: root.ready;
+    in property <bool> closing;
+    border-radius: Design.glass-radius;
+    border-width: 1px;
+    border-color: Design.glass-edge;
+    background: Design.glass-dialog;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: Design.glass-shadow;
+    clip: true;
+    transform-scale-x: root.entered && !root.closing ? 1 : 0.96;
+    transform-scale-y: self.transform-scale-x;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    animate transform-scale-x {
+        duration: root.closing ? Motion.dialog-exit : Motion.dialog-enter;
+        easing: root.closing ? Motion.exit-ease : Motion.enter-ease;
+    }
+    Timer {
+        interval: 1ms;
+        running: !root.ready;
+        triggered => { root.ready = true; }
+    }
+    TouchArea { }
+    @children
+}

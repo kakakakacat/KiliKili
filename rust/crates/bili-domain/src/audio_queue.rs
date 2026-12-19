@@ -380,10 +380,13 @@ impl AudioQueue {
         self.play_index(prev, None)
     }
 
-    /// 下一首。`next_part` 为真时先试同一条目的下一分 P（播完自动切时用；
-    /// 用户点「下一首」时为假）。
-    pub fn play_next(&mut self, next_part: bool, player_ready: bool) -> Option<AudioSwitch> {
-        if next_part && let Some(switch) = self.next_part() {
+    /// 下一首：先试同一条目的下一分 P，到最后一 P 才进列表里的下一项。
+    ///
+    /// 用户点「下一首」与播完自动切一样先切分 P。基线只有自动续播才这样，
+    /// 手点会把多 P 稿件中间的分 P 跳过去；上游 `b2d4b70ca` 统一成先切分 P
+    /// （#1003）。
+    pub fn play_next(&mut self, player_ready: bool) -> Option<AudioSwitch> {
+        if let Some(switch) = self.next_part() {
             return Some(switch);
         }
         if !player_ready {
@@ -458,10 +461,10 @@ impl AudioQueue {
             PlayRepeat::Pause | PlayRepeat::AutoPlayRelated => AudioCompletion::Stay,
             PlayRepeat::SingleCycle => AudioCompletion::Replay,
             PlayRepeat::ListOrder => self
-                .play_next(true, player_ready)
+                .play_next(player_ready)
                 .map_or(AudioCompletion::Stay, AudioCompletion::Switch),
             PlayRepeat::ListCycle => {
-                if let Some(switch) = self.play_next(true, player_ready) {
+                if let Some(switch) = self.play_next(player_ready) {
                     return AudioCompletion::Switch(switch);
                 }
                 if self.index.is_some_and(|i| i != 0)
@@ -726,7 +729,7 @@ mod tests {
             page(vec![detail(3, vec![], &[])], None, None)
         ));
         assert!(q.items().is_empty());
-        assert!(q.play_next(false, true).is_none());
+        assert!(q.play_next(true).is_none());
         assert!(q.play_prev(true).is_none());
     }
 
@@ -739,26 +742,29 @@ mod tests {
         assert_eq!(s.item.sub_id, vec![11]);
         assert!(q.play_prev(true).is_none(), "已是第一项");
 
-        let s = q.play_next(false, true).expect("下一首");
+        let s = q.play_next(true).expect("下一首");
         assert_eq!((s.index, s.load_next), (Some(1), false));
         // 切到最后一项、还有下一页：预取。
-        let s = q.play_next(false, true).expect("下一首");
+        let s = q.play_next(true).expect("下一首");
         assert_eq!((s.index, s.load_next), (Some(2), true));
         // 条目没有 subId 时用第一分 P。
         assert_eq!(s.item.sub_id, vec![31]);
-        assert!(q.play_next(false, true).is_none(), "已是最后一项");
+        // 最后一项有两分 P：手点「下一首」也先切分 P（#1003）。
+        let s = q.play_next(true).expect("下一分 P");
+        assert_eq!((s.index, s.item.sub_id.clone()), (None, vec![32]));
+        assert!(q.play_next(true).is_none(), "已是最后一项的最后一分 P");
     }
 
     #[test]
     fn next_part_comes_before_next_item() {
         let mut q = loaded();
         q.play_index(2, None).expect("点选第三项");
-        let s = q.play_next(true, false).expect("下一分 P 不看播放器");
+        let s = q.play_next(false).expect("下一分 P 不看播放器");
         assert_eq!(s.index, None);
         assert_eq!(s.item.sub_id, vec![32]);
         assert_eq!(q.index(), Some(2));
         // 已是最后一分 P：退回下一首，但已到列表末尾。
-        assert!(q.play_next(true, true).is_none());
+        assert!(q.play_next(true).is_none());
     }
 
     #[test]
@@ -824,7 +830,7 @@ mod tests {
             AudioPageLoad::Init,
             page(vec![detail(20, vec![21], &[]), other], None, None),
         );
-        let s = q.play_next(false, true).expect("下一首");
+        let s = q.play_next(true).expect("下一首");
         assert_eq!(s.item.item_type, 3);
         assert!(q.is_ugc());
         assert_eq!(q.fav_rid_type(), (30, 2));

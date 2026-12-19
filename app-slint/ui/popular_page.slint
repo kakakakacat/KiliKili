@@ -1,3 +1,4 @@
+import { DiscoveryBar, DiscoveryIcon, DiscoveryStyle } from "discovery_style.slint";
 // 热门顶部的三个入口，与它们打开的「每周必看」「入站必刷」两个二级页
 // （#359）。对应基线的 `HotPage` 顶部那一行、`PopularSeriesPage`、
 // `PopularPreciousPage`。
@@ -209,10 +210,10 @@ export component SubPageBar inherits HorizontalLayout {
 
 export component SeriesPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
 
     // 期号弹窗的边长，照基线：min(宽 - 80, 高 - 48, 525)。
-    property <length> picker-size: min(min(self.width - 80px, self.height - 48px), 525px);
+    property <length> picker-size: max(1px, min(min(self.width - 2 * DiscoveryStyle.inset, self.height - 2 * DiscoveryStyle.inset), 480px));
     property <length> row-h: 44px;
     property <bool> debug-picker: PopularFeed.debug-picker;
     changed debug-picker => {
@@ -222,28 +223,39 @@ export component SeriesPage inherits Rectangle {
     }
 
     VerticalLayout {
-        SubPageBar {
+        DiscoveryBar {
             title: PopularFeed.series-title;
             back => {
                 root.back();
             }
-            refresh => {
-                PopularFeed.refresh-series();
+            DiscoveryIcon {
+                icon: @image-url("icons/refresh.svg");
+                label: "刷新";
+                clicked => { PopularFeed.refresh-series(); }
             }
         }
 
         // 期号行：「label ▾」，后面跟 reminder（SliverFloatingHeader 那块，
         // 内边距左 14、下 7）。
         if PopularFeed.series-label != "": HorizontalLayout {
-            height: 32px;
-            padding-left: 14px;
-            padding-right: 14px;
-            padding-bottom: 7px;
-            spacing: 16px;
+            min-height: DiscoveryStyle.hit;
+            padding-left: DiscoveryStyle.inset;
+            padding-right: DiscoveryStyle.inset;
+            padding-bottom: DiscoveryStyle.gap;
+            spacing: DiscoveryStyle.gap * 2;
             alignment: start;
-            HorizontalLayout {
-                spacing: 0px;
-                Text {
+            Rectangle {
+                min-width: date-label.preferred-width + DiscoveryStyle.hit;
+                height: DiscoveryStyle.hit;
+                border-radius: self.height / 2;
+                background: Design.glass-surface;
+                border-width: 1px;
+                border-color: DiscoveryStyle.edge;
+                HorizontalLayout {
+                    padding-left: DiscoveryStyle.gap * 1.5;
+                    padding-right: self.padding-left;
+                    spacing: DiscoveryStyle.gap / 2;
+                date-label := Text {
                     text: PopularFeed.series-label;
                     color: Theme.on-surface-variant;
                     vertical-alignment: center;
@@ -255,6 +267,7 @@ export component SeriesPage inherits Rectangle {
                     width: 18px;
                     height: 18px;
                     y: (parent.height - self.height) / 2;
+                }
                 }
 
                 TouchArea {
@@ -269,9 +282,10 @@ export component SeriesPage inherits Rectangle {
 
             Text {
                 text: PopularFeed.series-reminder;
-                color: Theme.outline;
+                color: Design.text-secondary;
                 vertical-alignment: center;
-                overflow: elide;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
             }
         }
 
@@ -297,18 +311,20 @@ export component SeriesPage inherits Rectangle {
         width: root.picker-size;
         height: root.picker-size;
         PopIn {
-            border-radius: 28px;
+            border-radius: Design.glass-radius;
             clip: true;
-            background: Theme.surface-container-low;
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
             drop-shadow-blur: 12px;
-            drop-shadow-color: #00000055;
+            drop-shadow-color: Design.glass-shadow;
             ListView {
                 // 打开时让当前期落在中间（基线的 initialScrollOffset）。
                 content-y: -clamp(PopularFeed.series-current * root.row-h + root.row-h / 2 - root.picker-size / 2, 0px, max(0px, PopularFeed.series-names.length * root.row-h - root.picker-size));
                 for name[i] in PopularFeed.series-names: Rectangle {
                     height: root.row-h;
                     property <bool> current: i == PopularFeed.series-current;
-                    background: !current && row-touch.has-hover ? Theme.hover-fill : transparent;
+                    background: current ? DiscoveryStyle.selected : row-touch.has-hover ? Design.hover : transparent;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 16px;
@@ -316,7 +332,7 @@ export component SeriesPage inherits Rectangle {
                             text: name;
                             font-size: 14px;
                             // 当前期是 ListTile 的 disabled 态。
-                            color: current ? Theme.outline : Theme.on-surface;
+                            color: current ? Theme.primary : Design.text-primary;
                             vertical-alignment: center;
                             overflow: elide;
                         }
@@ -344,15 +360,17 @@ export component SeriesPage inherits Rectangle {
 
 export component PreciousPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
     VerticalLayout {
-        SubPageBar {
+        DiscoveryBar {
             title: "入站必刷";
             back => {
                 root.back();
             }
-            refresh => {
-                PopularFeed.refresh-precious();
+            DiscoveryIcon {
+                icon: @image-url("icons/refresh.svg");
+                label: "刷新";
+                clicked => { PopularFeed.refresh-precious(); }
             }
         }
 

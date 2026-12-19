@@ -25,7 +25,7 @@
     "hero_card": {
       "scope": "recommend tab only (FeedGrid.hero)",
       "carousel": "轮播内容与动效见 banner-845.json",
-      "size": {"compact": "full content width x 16:10", "desktop": "full content width x max(200, min(width * 9/21, viewport height / 2)) (21:9, owner-approved 2026-12-11, #820)", "source": "approved"},
+      "size": {"compact": "full content width, 16:10 (unchanged)", "desktop": "2:1 centered; height is min(content width / 2, max(200px, viewport height / 2)), width is twice the height", "source": "derived for #1028; retains #820's viewport cap and minimum"},
       "radius": "media-radius",
       "overlay": "bottom 60% gradient transparent -> #00000099; title 17/22 bold white, max 2 lines; meta 12 #FFFFFFCC; duration chip 22 high radius 11",
       "behavior": "same as ShelfCard: tap opens video with cover zoom; menu ⋮ when item.menu",
@@ -42,6 +42,7 @@
     },
     "desktop": {
       "player": "radius media-radius (slot and VideoPlayer overlay)",
+      "windows_back": "Windows 普通点播的返回键固定在页面顶栏左侧、标题栏下方；复用细箭头与既有返回回调。窄窗顶栏只放返回，播放器的 ⋯ 仍含缓存、刷新。视频全屏和其他平台沿用播放器内的返回键（#1031）",
       "cards": ["GlassCard(pad 18): TitleBlock + UpInfo/QuickActions row", "right column GlassCard(pad 16): RelatedList"],
       "source": "approved concept structure; paddings inferred"
     },

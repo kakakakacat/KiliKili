@@ -9,6 +9,7 @@ mod cat_motion;
 mod chat_slots;
 mod dyn_slots;
 mod dyn_up_slots;
+mod dyn_video_cover;
 mod emote_slots;
 mod fast_fling;
 mod feed_grid;
@@ -19,7 +20,10 @@ mod leftover_slots;
 mod live_slots;
 mod login_panel;
 mod messages;
+mod mine_tools;
 mod msg_slots;
+mod offline_cache;
+mod player_back;
 mod player_layout;
 mod player_menu;
 mod reply_compose;
@@ -35,6 +39,8 @@ mod tree_walk;
 mod user_slots;
 mod vertical_slots;
 mod window_backing;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod windows_tab_motion;
 
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, Window};

@@ -114,6 +114,12 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/web-ucenter/v2/emoticon/GetEmoticons";
     pub const LIVE_LIKE_REPORT: &str =
         "https://api.live.bilibili.com/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3";
+    // 直播观看心跳（#1005，「记录观看」槽位），上游 `Api.liveTraceE` / `liveTraceX`。
+    pub const LIVE_TRACE_E: &str =
+        "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/E";
+    #[allow(dead_code)] // 与 `LIVE_TRACE_E` 同槽位、共用上下文，只在测试里钉住
+    pub const LIVE_TRACE_X: &str =
+        "https://live-trace.bilibili.com/xlive/data-interface/v1/x25Kn/X";
     // 直播间贡献榜（#570，主账号），基线 `Api.liveContributionRank`。
     pub const LIVE_CONTRIBUTION_RANK: &str =
         "https://api.live.bilibili.com/xlive/general-interface/v1/rank/queryContributionRank";
@@ -145,6 +151,23 @@ pub mod api {
         "https://api.live.bilibili.com/xlive/app-ucenter/v1/guard/MainGuardCardAll";
     pub const LIVE_MEDAL_WALL: &str =
         "https://api.live.bilibili.com/xlive/web-ucenter/user/MedalWall";
+    // 粉丝勋章（#1006，主账号）：列表、自己在某主播下的勋章、佩戴 / 取下 / 删除、
+    // 展示设置的读写。上游 `Api.fansMedalPanel` 等都不在 `apiTypeSet` 里，写操作取的是
+    // `Accounts.main.csrf`，同落主账号。
+    pub const FANS_MEDAL_PANEL: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/panel";
+    pub const FANS_MEDAL_USER_INFO: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/user_medal_info";
+    pub const FANS_MEDAL_WEAR: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/wear";
+    pub const FANS_MEDAL_TAKE_OFF: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/take_off";
+    pub const FANS_MEDAL_DEL: &str =
+        "https://api.live.bilibili.com/xlive/app-ucenter/v1/fansMedal/web_room/del_medal";
+    pub const LIVE_CONFIG_PLUGS: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/v1/labs/ConfigPlugs";
+    pub const LIVE_EDIT_PLUGS: &str =
+        "https://api.live.bilibili.com/xlive/web-ucenter/v1/labs/EditPlugs";
     // 主账号
     pub const PGC_TIMELINE: &str = "/pgc/web/timeline";
     /// 索引筛选条件（#657）：不在基线的接口表里，落到主账号（同基线）。
@@ -580,6 +603,8 @@ mod tests {
         assert_eq!(slot(api::SHOOT_DANMAKU), AccountType::Main);
         assert_eq!(slot(api::LIVE_EMOTICONS), AccountType::Main);
         assert_eq!(slot(api::LIVE_LIKE_REPORT), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_TRACE_E), AccountType::Heartbeat);
+        assert_eq!(slot(api::LIVE_TRACE_X), AccountType::Heartbeat);
         assert_eq!(slot(api::LIVE_CONTRIBUTION_RANK), AccountType::Main);
         assert_eq!(slot(api::LIVE_AREA_LIST), AccountType::Recommend);
         assert_eq!(slot(api::LIVE_FOLLOW), AccountType::Main);
@@ -588,6 +613,17 @@ mod tests {
         assert_eq!(slot(api::LIVE_ROOM_AREA_LIST), AccountType::Recommend);
         assert_eq!(slot(api::LIVE_FEEDBACK), AccountType::Recommend);
         assert_eq!(slot(api::LIVE_SEARCH), AccountType::Recommend);
+        for p in [
+            api::FANS_MEDAL_PANEL,
+            api::FANS_MEDAL_USER_INFO,
+            api::FANS_MEDAL_WEAR,
+            api::FANS_MEDAL_TAKE_OFF,
+            api::FANS_MEDAL_DEL,
+            api::LIVE_CONFIG_PLUGS,
+            api::LIVE_EDIT_PLUGS,
+        ] {
+            assert_eq!(slot(p), AccountType::Main, "{p}");
+        }
         assert_eq!(slot(api::PLAY_URL), AccountType::Video);
         assert_eq!(slot(api::PGC_TIMELINE), AccountType::Main);
         assert_eq!(slot(api::PGC_INDEX_CONDITION), AccountType::Main);

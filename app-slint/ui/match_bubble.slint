@@ -1,3 +1,6 @@
+import { FadeIn } from "pop_in.slint";
+import { Design } from "design.slint";
+import { DiscoveryBar, DiscoveryStyle, DiscoveryTab } from "discovery_style.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 比赛详情与部落（#656，EPIC #357 模块 11），对应基线
 // `v0.1.0:lib/pages/match_info/*` 与 `v0.1.0:lib/pages/bubble/*`。
@@ -15,9 +18,7 @@ import { CatLoading } from "cat_loading.slint";
 import { MediaAnimation } from "media_image.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
-import { TopBar } from "follow_page.slint";
 import { EmptyState, Footer } from "fav_page.slint";
-import { Tab } from "history_page.slint";
 import { ReplyList, ReplyFeed } from "reply_list.slint";
 import { ReplyWriteLayer } from "reply_write.slint";
 
@@ -94,8 +95,9 @@ component Team inherits VerticalLayout {
     if root.title != "": Text {
         text: root.title;
         font-size: 13px;
-        color: Theme.on-surface;
+        color: Design.text-primary;
         horizontal-alignment: center;
+        wrap: char-wrap;
     }
 }
 
@@ -146,11 +148,11 @@ component ContestCard inherits VerticalLayout {
     }
 
     // 两队与比分：两队按宽的那支等宽、各离比分 40 px（基线 `TeamInfoLayout`）。
-    property <length> team-w: max(home.preferred-width, away.preferred-width);
+    property <length> team-w: max(1px, min(root.width * 0.32, (root.width - score.preferred-width - 4 * DiscoveryStyle.gap) / 2));
     HorizontalLayout {
         padding-top: 5px;
         alignment: center;
-        spacing: 40px;
+        spacing: DiscoveryStyle.gap * 2;
         Rectangle {
             width: root.team-w;
             home := Team {
@@ -160,7 +162,7 @@ component ContestCard inherits VerticalLayout {
             }
         }
 
-        Text {
+        score := Text {
             text: MatchFeed.score;
             font-size: 25px;
             font-weight: 700;
@@ -201,8 +203,8 @@ export component MatchInfoPage inherits Rectangle {
             ReplyFeed.host = "match";
         }
     }
-    background: Theme.surface;
-    property <length> col-w: min(root.width, 640px);
+    background: DiscoveryStyle.canvas;
+    property <length> col-w: min(max(1px, root.width - 2 * DiscoveryStyle.inset), 760px);
 
     changed scroll-token => {
         list.content-y = 0;
@@ -224,7 +226,7 @@ export component MatchInfoPage inherits Rectangle {
     }
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: "比赛详情";
             back => {
                 root.back();
@@ -261,7 +263,40 @@ export component MatchInfoPage inherits Rectangle {
                         x: (body.width - root.col-w) / 2;
                         width: root.col-w;
                         alignment: start;
-                        if MatchFeed.has-card: ContestCard { }
+                        if MatchFeed.has-card: Rectangle {
+                            height: contest.preferred-height;
+                            background: Design.glass-surface;
+                            border-radius: Design.glass-radius;
+                            border-width: 1px;
+                            border-color: DiscoveryStyle.edge;
+                            contest := ContestCard {
+                                width: parent.width;
+                            }
+                        }
+                        // 缺一个队的资料时让评论照常渲染，不显示臆造比分。
+                        if !MatchFeed.has-card: VerticalLayout {
+                            padding: DiscoveryStyle.inset;
+                            spacing: DiscoveryStyle.gap / 2;
+                            Text {
+                                text: "暂无对阵信息";
+                                font-size: 16px;
+                                font-weight: 600;
+                                color: Design.text-primary;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "双方队伍资料未齐，不显示队徽或比分。";
+                                font-size: 13px;
+                                color: Design.text-secondary;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Text {
+                            text: "评论区";
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Design.text-primary;
+                        }
                         ReplyList { host: "match"; media-viewport: MediaAnimation.clip-area(root.visible && list.visible, list.absolute-position.x, list.absolute-position.y, list.visible-width, list.visible-height); moved(distance) => { list.content-y -= distance; } }
                         Rectangle {
                             height: 64px;
@@ -289,7 +324,7 @@ export component MatchInfoPage inherits Rectangle {
 // 部落（基线 `BubblePage`）。
 export component BubblePage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
     // 基线 `SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 2 *
     // smallCardWidth, mainAxisExtent: 56)`：一格最宽两张小卡、高 56。
     property <length> max-cell: 2 * Theme.card-max-width;
@@ -313,23 +348,79 @@ export component BubblePage inherits Rectangle {
     }
 
     VerticalLayout {
-        TopBar {
+        DiscoveryBar {
             title: BubbleFeed.name == "" ? "" : BubbleFeed.name + "小站";
             back => {
                 root.back();
             }
         }
 
-        if BubbleFeed.tabs.length > 0: Flickable {
-            height: 46px;
-            content-width: max(self.width, tabs-row.preferred-width);
-            tabs-row := HorizontalLayout {
-                alignment: start;
-                for t[i] in BubbleFeed.tabs: Tab {
-                    text: t;
-                    selected: i == BubbleFeed.current-tab;
+        // 排序只在「全部」有值时出现，入口保留同一状态与原弹窗。
+        if BubbleFeed.tabs.length > 0 || (BubbleFeed.current-tab == 0 && BubbleFeed.sort-label != ""): HorizontalLayout {
+            height: DiscoveryStyle.hit + DiscoveryStyle.gap;
+            padding-left: DiscoveryStyle.inset;
+            padding-right: DiscoveryStyle.inset;
+            spacing: DiscoveryStyle.gap;
+            if BubbleFeed.tabs.length > 0: Flickable {
+                height: DiscoveryStyle.hit;
+                horizontal-stretch: 1;
+                content-width: max(self.width, tabs-row.preferred-width);
+                tabs-row := HorizontalLayout {
+                    padding-left: DiscoveryStyle.inset;
+                    padding-right: DiscoveryStyle.inset;
+                    spacing: DiscoveryStyle.gap / 2;
+                    alignment: start;
+                    for t[i] in BubbleFeed.tabs: DiscoveryTab {
+                        text: t;
+                        selected: i == BubbleFeed.current-tab;
+                        clicked => {
+                            BubbleFeed.select-tab(i);
+                        }
+                    }
+                }
+            }
+            if BubbleFeed.current-tab == 0 && BubbleFeed.sort-label != "": Rectangle {
+                width: fab-row.preferred-width + 32px;
+                height: DiscoveryStyle.hit;
+                border-radius: self.height / 2;
+                background: fab-touch.pressed ? Design.pressed : fab-touch.has-hover ? Design.hover : Design.glass-surface;
+                border-width: 1px;
+                border-color: sort-keys.has-focus ? Theme.primary : DiscoveryStyle.edge;
+                accessible-role: button;
+                accessible-label: "排序：" + BubbleFeed.sort-label;
+                accessible-action-default => { BubbleFeed.sort-open = true; }
+                sort-keys := FocusScope {
+                    key-pressed(e) => {
+                        if e.text == Key.Return || e.text == " " {
+                            BubbleFeed.sort-open = true;
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                fab-row := HorizontalLayout {
+                    x: 16px;
+                    width: self.preferred-width;
+                    spacing: 8px;
+                    Image {
+                        source: @image-url("icons/sort.svg");
+                        colorize: Theme.on-surface;
+                        width: 20px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    Text {
+                        text: BubbleFeed.sort-label;
+                        color: Theme.on-surface;
+                        vertical-alignment: center;
+                    }
+                }
+
+                fab-touch := TouchArea {
+                    mouse-cursor: pointer;
                     clicked => {
-                        BubbleFeed.select-tab(i);
+                        BubbleFeed.sort-open = true;
                     }
                 }
             }
@@ -352,11 +443,14 @@ export component BubblePage inherits Rectangle {
                         width: body.width;
                         height: root.line-count * 56px;
                         for r[i] in BubbleFeed.rows: Rectangle {
-                            x: mod(i, root.cols) * root.cell-w;
-                            y: floor(i / root.cols) * 56px;
-                            width: root.cell-w;
-                            height: 56px;
-                            background: row-touch.has-hover ? Theme.hover-fill : transparent;
+                            x: mod(i, root.cols) * root.cell-w + DiscoveryStyle.inset;
+                            y: floor(i / root.cols) * 56px + DiscoveryStyle.gap / 2;
+                            width: max(1px, root.cell-w - 2 * DiscoveryStyle.inset);
+                            height: 56px - DiscoveryStyle.gap;
+                            border-radius: Design.control-radius;
+                            border-width: 1px;
+                            border-color: DiscoveryStyle.edge;
+                            background: row-touch.pressed ? Design.pressed : row-touch.has-hover ? Design.hover : Design.glass-surface;
                             row-touch := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {
@@ -423,50 +517,12 @@ export component BubblePage inherits Rectangle {
                     BubbleFeed.retry();
                 }
             }
-
-            // 排序（基线 `FloatingActionButton.extended`）：只在「全部」那一栏。
-            if BubbleFeed.current-tab == 0 && BubbleFeed.sort-label != "": Rectangle {
-                x: body.width - self.width - 16px;
-                y: body.height - self.height - 16px;
-                width: fab-row.preferred-width + 32px;
-                height: 48px;
-                border-radius: 16px;
-                background: fab-touch.has-hover ? Theme.primary-container.darker(0.05) : Theme.primary-container;
-                drop-shadow-blur: 6px;
-                drop-shadow-offset-y: 2px;
-                drop-shadow-color: #00000030;
-                fab-row := HorizontalLayout {
-                    x: 16px;
-                    width: self.preferred-width;
-                    spacing: 8px;
-                    Image {
-                        source: @image-url("icons/sort.svg");
-                        colorize: Theme.on-surface;
-                        width: 20px;
-                        height: 20px;
-                        y: (parent.height - self.height) / 2;
-                    }
-
-                    Text {
-                        text: BubbleFeed.sort-label;
-                        color: Theme.on-surface;
-                        vertical-alignment: center;
-                    }
-                }
-
-                fab-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        BubbleFeed.sort-open = true;
-                    }
-                }
-            }
         }
     }
 
     // 排序框（基线 `SimpleDialog`）：当前项打勾、不可点。
-    if BubbleFeed.sort-open: Rectangle {
-        background: #00000060;
+    if BubbleFeed.sort-open: FadeIn {
+        background: Design.modal-scrim;
         TouchArea {
             clicked => {
                 BubbleFeed.sort-open = false;
@@ -476,8 +532,10 @@ export component BubblePage inherits Rectangle {
         Rectangle {
             width: min(root.width - 48px, 280px);
             height: sort-col.preferred-height;
-            border-radius: 16px;
-            background: Theme.surface-container-low;
+            border-radius: Design.glass-radius;
+            background: Design.glass-dialog;
+            border-width: 1px;
+            border-color: Design.glass-edge;
             clip: true;
             TouchArea { }
             sort-col := VerticalLayout {
@@ -485,7 +543,7 @@ export component BubblePage inherits Rectangle {
                 padding-bottom: 12px;
                 for s[k] in BubbleFeed.sorts: Rectangle {
                     height: 40px;
-                    background: k != BubbleFeed.sort-index && item-touch.has-hover ? Theme.hover-fill : transparent;
+                    background: k == BubbleFeed.sort-index ? DiscoveryStyle.selected : item-touch.has-hover ? Design.hover : transparent;
                     HorizontalLayout {
                         padding-left: 24px;
                         padding-right: 24px;

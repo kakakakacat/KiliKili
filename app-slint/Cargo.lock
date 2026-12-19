@@ -659,7 +659,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bili-api"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "bili-core"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "bili-domain",
  "url",
@@ -694,7 +694,7 @@ dependencies = [
 
 [[package]]
 name = "bili-danmaku"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "bili-domain",
  "regex",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "bili-domain"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "crc32fast",
  "material-colors",
@@ -715,25 +715,28 @@ dependencies = [
 
 [[package]]
 name = "bili-grpc"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "prost",
 ]
 
 [[package]]
 name = "bili-protocol"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
+ "hmac",
  "md-5",
  "percent-encoding",
  "rand 0.9.5",
  "rsa",
+ "sha1",
+ "sha2 0.10.9",
 ]
 
 [[package]]
 name = "bili-store"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "bili-domain",
  "flate2",
@@ -1034,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "cast-dlna"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "reqwest",
  "roxmltree",
@@ -1523,6 +1526,7 @@ dependencies = [
  "block-buffer 0.10.4",
  "const-oid 0.9.6",
  "crypto-common 0.1.7",
+ "subtle",
 ]
 
 [[package]]
@@ -2660,6 +2664,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
 name = "html5ever"
 version = "0.40.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3599,7 +3612,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kilikili-slint"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "arboard",
  "bili-api",
@@ -3629,6 +3642,7 @@ dependencies = [
  "qrcodegen",
  "raw-window-handle",
  "reqwest",
+ "resvg",
  "rfd",
  "serde",
  "serde_json",
@@ -3642,6 +3656,7 @@ dependencies = [
  "unicode-segmentation",
  "virtual-list",
  "webbrowser",
+ "windows-sys 0.61.2",
  "wry",
 ]
 
@@ -4990,7 +5005,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "player-interp"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "glow 0.18.0",
  "thiserror 2.0.21",
@@ -5960,6 +5975,17 @@ name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
@@ -7229,7 +7255,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "virtual-list"
-version = "0.2.1"
+version = "0.3.1"
 
 [[package]]
 name = "vtable"
@@ -8280,7 +8306,7 @@ dependencies = [
  "objc2-web-kit",
  "percent-encoding",
  "raw-window-handle",
- "sha2",
+ "sha2 0.11.3",
  "soup3",
  "tao-macros",
  "thiserror 2.0.21",

@@ -8,7 +8,8 @@ import { ScrollView } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
 import { FeedPhase } from "feed_grid.slint";
-import { FadeIn } from "pop_in.slint";
+import { Design, Motion } from "design.slint";
+import { PlayerOverlayStyle } from "player_overlay_style.slint";
 
 export struct FavPanelItem {
     title: string,
@@ -133,178 +134,185 @@ export component PillButton inherits Rectangle {
 
 // 叠层 + 吞点击（要点好几下，不用 PopupWindow）。挂在详情页正文上，
 // 离开详情页（去新建收藏夹页）时跟着隐藏，回来还在。
-export component FavPanelLayer inherits FadeIn {
-    background: #00000052;
+export component FavPanelLayer inherits Rectangle {
+    in property <bool> player-context;
+    in property <bool> requested: true;
+    property <float> reveal: root.requested ? 1 : 0;
+    animate reveal {
+        duration: root.requested ? Motion.enter : Motion.exit;
+        easing: root.requested ? Motion.enter-ease : Motion.exit-ease;
+    }
+    visible: root.requested || root.reveal > 0.001;
+    background: #000000.with-alpha(0.32 * root.reveal);
+    clip: true;
     TouchArea {
-        clicked => {
-            FavPanel.cancel();
-        }
+        enabled: root.requested;
+        clicked => { FavPanel.cancel(); }
     }
 
-    sheet := Rectangle {
+    if root.visible: Rectangle {
+        property <length> header-h: 56px;
+        property <length> foot-h: PlayerOverlayStyle.hit + 2 * PlayerOverlayStyle.gap;
+        property <length> body-h: max(0px, self.height - self.header-h - self.foot-h);
         width: min(root.width, 640px);
-        height: root.height * 0.7;
+        height: min(root.height, max(root.height * 0.7, min(root.height, 248px)));
         x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        border-top-left-radius: 28px;
-        border-top-right-radius: 28px;
-        background: Theme.surface-container-low;
+        y: root.height - self.height * root.reveal;
+        border-top-left-radius: Design.glass-radius;
+        border-top-right-radius: Design.glass-radius;
+        border-width: root.player-context ? 1px : 0px;
+        border-color: Design.glass-edge;
+        background: root.player-context ? Design.glass-dialog : Theme.surface-container-low;
         clip: true;
         TouchArea { }
 
-        // 顶栏
-        Rectangle {
-            x: 4px;
-            y: 8px;
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: close-touch.has-hover ? Theme.hover-fill : transparent;
-            Image {
-                source: @image-url("icons/close.svg");
-                colorize: Theme.on-surface-variant;
-                width: 24px;
-                height: 24px;
-            }
-
-            close-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    FavPanel.cancel();
-                }
-            }
-        }
-
-        Text {
-            x: 56px;
-            y: 8px;
-            height: 40px;
-            text: "添加到收藏夹";
-            font-size: 20px;
-            color: Theme.on-surface;
-            vertical-alignment: center;
-        }
-
-        Rectangle {
-            x: sheet.width - self.width - 16px;
-            y: 8px;
-            width: create-row.preferred-width + 28px;
-            height: 40px;
-            border-radius: 20px;
-            background: create-touch.has-hover ? Theme.hover-fill : transparent;
-            create-row := HorizontalLayout {
-                x: 14px;
-                width: self.preferred-width;
-                height: parent.height;
-                spacing: 6px;
+        HorizontalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.header-h;
+            padding-left: PlayerOverlayStyle.gap;
+            padding-right: PlayerOverlayStyle.inset;
+            spacing: PlayerOverlayStyle.gap;
+            Rectangle {
+                width: PlayerOverlayStyle.hit;
+                height: PlayerOverlayStyle.hit;
+                border-radius: self.height / 2;
+                background: close-touch.has-hover ? Theme.hover-fill : transparent;
                 Image {
-                    y: (parent.height - self.height) / 2;
-                    source: @image-url("icons/add.svg");
-                    colorize: Theme.primary;
+                    source: @image-url("icons/close.svg");
+                    colorize: Theme.on-surface-variant;
                     width: 20px;
                     height: 20px;
                 }
-
-                Text {
-                    text: "新建收藏夹";
-                    font-size: 14px;
-                    color: Theme.primary;
-                    vertical-alignment: center;
+                close-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { FavPanel.cancel(); }
                 }
             }
 
-            create-touch := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    FavPanel.create();
-                }
-            }
-        }
-
-        property <length> body-y: 56px;
-        property <length> foot-h: 61px;
-        property <length> body-h: sheet.height - body-y - foot-h;
-
-        if FavPanel.phase == FeedPhase.loading: Rectangle {
-            y: body-y;
-            height: body-h;
-            CatLoading {
-                width: 40px;
-                height: 40px;
-            }
-        }
-
-        if FavPanel.phase == FeedPhase.error: Rectangle {
-            y: body-y;
-            height: body-h;
             Text {
-                y: parent.height / 2 - 30px;
-                width: parent.width - 48px;
+                text: "添加到收藏夹";
+                font-size: 17px;
+                font-weight: 600;
+                color: root.player-context ? Design.text-primary : Theme.on-surface;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                width: create-row.preferred-width + PlayerOverlayStyle.gap;
+                height: PlayerOverlayStyle.hit;
+                border-radius: self.height / 2;
+                background: create-touch.has-hover ? Theme.hover-fill : transparent;
+                create-row := HorizontalLayout {
+                    padding: PlayerOverlayStyle.gap / 2;
+                    spacing: 4px;
+                    Image {
+                        source: @image-url("icons/add.svg");
+                        colorize: Theme.primary;
+                        width: 18px;
+                        height: 18px;
+                    }
+                    Text {
+                        text: "新建收藏夹";
+                        font-size: 13px;
+                        color: Theme.primary;
+                        vertical-alignment: center;
+                    }
+                }
+
+                create-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { FavPanel.create(); }
+                }
+            }
+        }
+
+        if FavPanel.phase == FeedPhase.loading: VerticalLayout {
+            y: parent.header-h;
+            height: parent.body-h;
+            spacing: PlayerOverlayStyle.gap;
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                CatLoading { width: 40px; height: 40px; }
+            }
+            Text {
+                text: "正在加载收藏夹…";
+                color: Design.text-secondary;
+                font-size: 14px;
+                horizontal-alignment: center;
+            }
+        }
+
+        if FavPanel.phase == FeedPhase.error: VerticalLayout {
+            y: parent.header-h;
+            height: parent.body-h;
+            padding-left: PlayerOverlayStyle.inset;
+            padding-right: PlayerOverlayStyle.inset;
+            spacing: PlayerOverlayStyle.gap;
+            alignment: center;
+            Text {
                 text: FavPanel.error;
                 font-size: 14px;
-                color: Theme.on-surface-variant;
+                color: Design.text-secondary;
                 horizontal-alignment: center;
                 wrap: word-wrap;
+                overflow: elide;
+                max-height: 48px;
             }
-
-            PillButton {
-                y: parent.height / 2 + 10px;
-                text: "重试";
-                strong: true;
-                clicked => {
-                    FavPanel.retry();
+            HorizontalLayout {
+                alignment: center;
+                PillButton {
+                    height: PlayerOverlayStyle.hit;
+                    text: "重试";
+                    strong: true;
+                    clicked => { FavPanel.retry(); }
                 }
             }
         }
 
         if FavPanel.phase == FeedPhase.ready: ScrollView {
-            x: 0;
-            y: body-y;
-            width: sheet.width;
-            height: body-h;
+            x: 0px;
+            y: parent.header-h;
+            width: parent.width;
+            height: parent.body-h;
             content-height: FavPanel.rows.length * 56px;
             for item[i] in FavPanel.rows: FolderRow {
                 y: i * 56px;
-                width: sheet.width;
+                width: parent.visible-width;
                 item: item;
-                clicked => {
-                    FavPanel.toggle(i);
-                }
+                clicked => { FavPanel.toggle(i); }
             }
         }
 
-        // 底栏
         Rectangle {
-            y: sheet.height - foot-h;
+            y: parent.height - parent.foot-h;
             height: 1px;
-            background: Theme.outline.transparentize(0.9);
+            background: Design.border-subtle;
         }
-
         HorizontalLayout {
-            x: 0;
-            y: sheet.height - foot-h + 1px;
-            width: sheet.width;
-            height: foot-h - 1px;
-            padding-left: 20px;
-            padding-right: 20px;
-            padding-top: 12px;
-            padding-bottom: 12px;
-            spacing: 25px;
+            y: parent.height - parent.foot-h;
+            width: parent.width;
+            height: parent.foot-h;
+            padding-left: PlayerOverlayStyle.inset;
+            padding-right: PlayerOverlayStyle.inset;
+            padding-top: PlayerOverlayStyle.gap;
+            padding-bottom: PlayerOverlayStyle.gap;
+            spacing: PlayerOverlayStyle.gap;
             alignment: end;
             PillButton {
+                height: PlayerOverlayStyle.hit;
                 text: "取消";
-                clicked => {
-                    FavPanel.cancel();
-                }
+                clicked => { FavPanel.cancel(); }
             }
-
             PillButton {
+                height: PlayerOverlayStyle.hit;
                 text: FavPanel.submitting ? "请求中" : "完成";
                 strong: true;
                 enabled: FavPanel.phase == FeedPhase.ready && !FavPanel.submitting;
-                clicked => {
-                    FavPanel.done();
-                }
+                clicked => { FavPanel.done(); }
             }
         }
     }

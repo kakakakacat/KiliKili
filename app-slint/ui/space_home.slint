@@ -1,3 +1,5 @@
+import { SpaceStyle } from "space_style.slint";
+import { Design, Type } from "design.slint";
 // UP 主空间的「主页」标签与最近投币 / 点赞全量页（#461，EPIC #352 模块 6）。
 //
 // 主页照基线 `MemberHome`：视频 / 收藏 / 最近投币 / 最近点赞 / 图文 / 音频 /
@@ -91,15 +93,16 @@ component Header inherits Rectangle {
         spacing: 4px;
         Text {
             text: section.title;
-            font-size: 15px;
-            color: Theme.on-surface;
+            font-size: Type.section.size;
+            font-weight: 600;
+            color: Design.text-primary;
             vertical-alignment: center;
         }
 
         Text {
             text: section.count;
             font-size: 13px;
-            color: Theme.outline;
+            color: Design.text-secondary;
             vertical-alignment: center;
         }
 
@@ -110,7 +113,7 @@ component Header inherits Rectangle {
                 width: 17px;
                 height: 17px;
                 source: section.eye == 1 ? @image-url("icons/visibility.svg") : @image-url("icons/visibility_off.svg");
-                colorize: Theme.outline;
+                colorize: Design.text-secondary;
             }
         }
         Rectangle {
@@ -120,14 +123,14 @@ component Header inherits Rectangle {
         more-btn := Rectangle {
             width: more-row.preferred-width + 12px;
             border-radius: 16px;
-            background: more-touch.has-hover ? Theme.hover-fill : transparent;
+            background: more-touch.has-hover ? Design.hover : transparent;
             more-row := HorizontalLayout {
                 x: 8px;
                 spacing: 0px;
                 Text {
                     text: "查看更多";
                     font-size: 13px;
-                    color: Theme.outline;
+                    color: Design.text-secondary;
                     vertical-alignment: center;
                 }
 
@@ -136,7 +139,7 @@ component Header inherits Rectangle {
                     width: 16px;
                     height: 16px;
                     source: @image-url("icons/chevron_right.svg");
-                    colorize: Theme.outline;
+                    colorize: Design.text-secondary;
                 }
             }
 
@@ -174,8 +177,8 @@ export component TallTile inherits Rectangle {
             y: 0;
             width: parent.width;
             height: parent.height - Theme.card-text-extent;
-            background: Theme.surface-container-highest;
-            border-radius: flat ? Theme.card-radius : 0px;
+            background: Design.pressed;
+            border-radius: Design.cover-radius;
             clip: true;
             Image {
                 width: parent.width;
@@ -192,7 +195,7 @@ export component TallTile inherits Rectangle {
             }
             if item.duration != "": Badge {
                 x: parent.width - self.width - 6px;
-                y: 6px;
+                y: parent.height - self.height - 6px;
                 text: item.duration;
                 muted: true;
             }
@@ -205,7 +208,7 @@ export component TallTile inherits Rectangle {
             height: Theme.title-font-size * Theme.title-line-height * 2;
             text: item.title;
             font-size: Theme.title-font-size;
-            color: Theme.on-surface;
+            color: Design.text-primary;
             wrap: word-wrap;
             overflow: elide;
             vertical-alignment: top;
@@ -217,8 +220,11 @@ export component TallTile inherits Rectangle {
 export component RowTile inherits Rectangle {
     in property <SpaceHomeCard> item;
     in property <float> ratio;
+    in property <bool> glass;
     callback clicked();
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: root.glass ? (touch.has-hover ? Design.hover : Design.glass-surface)
+        : touch.has-hover ? Theme.hover-fill : transparent;
+    border-radius: root.glass ? Design.cover-radius : 0px;
 
     touch := TouchArea {
         mouse-cursor: pointer;
@@ -235,9 +241,9 @@ export component RowTile inherits Rectangle {
         width: has-cover ? cover-h * root.ratio : 0px;
         height: cover-h;
         visible: has-cover;
-        border-radius: 6px;
+        border-radius: root.glass ? Design.cover-radius / 2 : 6px;
         clip: true;
-        background: Theme.surface-container-highest;
+        background: root.glass ? Design.pressed : Theme.surface-container-highest;
         Image {
             width: parent.width;
             height: parent.height;
@@ -254,7 +260,7 @@ export component RowTile inherits Rectangle {
         height: Theme.title-font-size * Theme.title-line-height * 2;
         text: item.title;
         font-size: Theme.title-font-size;
-        color: Theme.on-surface;
+        color: root.glass ? Design.text-primary : Theme.on-surface;
         wrap: word-wrap;
         overflow: elide;
         vertical-alignment: top;
@@ -266,7 +272,7 @@ export component RowTile inherits Rectangle {
         width: root.width - text-x - 12px;
         text: item.line1;
         font-size: 12px;
-        color: Theme.outline;
+        color: root.glass ? Design.text-secondary : Theme.outline;
         overflow: elide;
     }
     if item.line2 != "": Text {
@@ -275,7 +281,7 @@ export component RowTile inherits Rectangle {
         width: root.width - text-x - 12px;
         text: item.line2;
         font-size: 12px;
-        color: Theme.outline;
+        color: root.glass ? Design.text-secondary : Theme.outline;
         overflow: elide;
     }
 }
@@ -287,7 +293,7 @@ component Section inherits Rectangle {
     in property <int> index;
     in property <length> w;
     in property <bool> portrait;
-    out property <length> h: 44px + rows * row-h - gap-y + 4px;
+    out property <length> h: SpaceStyle.hit + max(0px, rows * row-h - gap-y) + SpaceStyle.gap / 2;
 
     m := GridMetrics {
         w: root.w;
@@ -322,11 +328,12 @@ component Section inherits Rectangle {
 
     for c[i] in section.cards: Rectangle {
         x: pad + mod(i, cols) * (cell-w + gap-x) + margin;
-        y: 44px + floor(i / cols) * row-h + margin;
+        y: SpaceStyle.hit + floor(i / cols) * row-h + margin;
         width: cell-w - 2 * margin;
         height: cell-h - 2 * margin;
         visible: i < shown;
         if section.layout == 1: RowTile {
+            glass: true;
             item: c;
             ratio: section.ratio;
             clicked => {
@@ -368,7 +375,7 @@ export component SpaceHomeBody inherits Rectangle {
                 height: 44px;
                 width: min(root.w, 400px);
                 border-radius: root.w > 400px ? 6px : 0px;
-                background: live-touch.has-hover ? Theme.hover-fill : Theme.surface-container-low;
+                background: live-touch.has-hover ? Design.hover : Design.glass-surface;
                 HorizontalLayout {
                     alignment: center;
                     spacing: 4px;
@@ -377,12 +384,12 @@ export component SpaceHomeBody inherits Rectangle {
                         width: 18px;
                         height: 18px;
                         source: @image-url("icons/equalizer.svg");
-                        colorize: Theme.on-surface-variant;
+                        colorize: Design.text-secondary;
                     }
 
                     Text {
                         text: "TA现在并没有直播，去TA直播间";
-                        color: Theme.on-surface-variant;
+                        color: Design.text-secondary;
                         vertical-alignment: center;
                     }
                 }
@@ -405,10 +412,11 @@ export component SpaceHomeBody inherits Rectangle {
 // 最近投币 / 点赞全量页。
 export component SpaceArcPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: SpaceArc.title;
             back => {
                 root.back();
@@ -453,6 +461,7 @@ export component SpaceArcPage inherits Rectangle {
                     item: item;
                     flat: slots.flat;
                     owner: false;
+                    glass: true;
                     clicked => {
                         SpaceArc.clicked(spot.index);
                     }

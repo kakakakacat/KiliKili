@@ -1,3 +1,4 @@
+import { SpaceStyle, SpaceIconButton } from "space_style.slint";
 // UP 主空间右上角菜单的「网页投稿」（#463，EPIC #352 模块 6）。
 //
 // 照基线 `MemberVideoWeb`（投稿搜索：分类标签条、三种排序）与 `MemberSSWeb`
@@ -73,13 +74,13 @@ component PageArrow inherits Rectangle {
     width: 30px;
     height: 30px;
     border-radius: 15px;
-    background: enabled && touch.has-hover ? Theme.hover-fill : transparent;
+    background: enabled && touch.has-hover ? Design.hover : transparent;
     Image {
         width: 24px;
         height: 24px;
         source: @image-url("icons/chevron_right.svg");
         transform-rotation: root.left ? 180deg : 0deg;
-        colorize: root.enabled ? Theme.on-surface : Theme.outline-variant;
+        colorize: root.enabled ? Design.text-primary : Design.border-subtle;
     }
 
     touch := TouchArea {
@@ -99,11 +100,11 @@ component Chip inherits Rectangle {
     width: label.preferred-width + 16px;
     height: 26px;
     border-radius: 6px;
-    background: selected ? Theme.secondary-container : touch.has-hover ? Theme.hover-fill : Theme.surface-container-highest;
+    background: selected ? Design.soft-accent : touch.has-hover ? Design.hover : Design.pressed;
     label := Text {
         text: root.text;
         font-size: 13px;
-        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+        color: selected ? Design.accent : Design.text-secondary;
     }
 
     touch := TouchArea {
@@ -116,7 +117,7 @@ component Chip inherits Rectangle {
 
 export component SpaceWebPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     // 调试出图（KK_NAV 的 space-web-order-menu）。
     public function show-order-menu() {
@@ -127,12 +128,14 @@ export component SpaceWebPage inherits Rectangle {
 
     VerticalLayout {
         TopBar {
+            glass: true;
             title: SpaceWeb.title;
             back => {
                 root.back();
             }
-            IconButton {
+            SpaceIconButton {
                 y: (parent.height - self.height) / 2;
+                label: "排序";
                 icon: @image-url("icons/sort.svg");
                 clicked => {
                     order-menu.show();
@@ -141,19 +144,24 @@ export component SpaceWebPage inherits Rectangle {
         }
 
         // 「共 N 视频」靠左，翻页器居中（基线 `buildHeader` 的 Stack）。
-        if show-head: Rectangle {
-            height: 38px;
+        if show-head: HorizontalLayout {
+            height: SpaceStyle.hit;
+            padding-left: SpaceStyle.inset;
+            padding-right: SpaceStyle.gap;
+            spacing: SpaceStyle.gap;
             Text {
-                x: 14px;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
                 text: SpaceWeb.count-text;
                 font-size: 14px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             if SpaceWeb.page-text != "": HorizontalLayout {
-                x: (parent.width - self.width) / 2;
-                width: self.preferred-width;
-                height: 30px;
+                y: (parent.height - self.height) / 2;
+                width: min(self.preferred-width, root.width * 0.63);
+                height: 34px;
                 spacing: 6px;
                 PageArrow {
                     left: true;
@@ -164,13 +172,14 @@ export component SpaceWebPage inherits Rectangle {
                 }
 
                 Rectangle {
-                    width: page-label.preferred-width + 20px;
-                    border-radius: 4px;
-                    background: page-touch.has-hover ? Theme.hover-fill : Theme.surface-container-highest;
+                    width: min(page-label.preferred-width + 2 * SpaceStyle.gap, root.width / 3);
+                    border-radius: Design.cover-radius;
+                    background: page-touch.has-hover ? Design.hover : Design.pressed;
                     page-label := Text {
                         text: SpaceWeb.page-text;
+                        overflow: elide;
                         font-size: 13px;
-                        color: Theme.on-surface-variant;
+                        color: Design.text-secondary;
                     }
 
                     page-touch := TouchArea {
@@ -248,6 +257,7 @@ export component SpaceWebPage inherits Rectangle {
                     item: item;
                     flat: slots.flat;
                     owner: false;
+                    glass: true;
                     clicked => {
                         SpaceWeb.clicked(spot.index);
                     }
@@ -303,21 +313,21 @@ export component SpaceWebPage inherits Rectangle {
             Text {
                 text: "跳至: ";
                 font-size: 22px;
-                color: Theme.on-surface;
+                color: Design.text-primary;
             }
 
             Rectangle {
                 height: 52px;
                 border-radius: 4px;
                 border-width: input.has-focus ? 2px : 1px;
-                border-color: input.has-focus ? Theme.primary : Theme.outline;
+                border-color: input.has-focus ? Design.accent : Design.text-secondary;
                 input := TextInput {
                     x: 14px;
                     width: parent.width - 28px;
                     text: SpaceWeb.jump-text;
                     font-size: 16px;
-                    color: Theme.on-surface;
-                    selection-background-color: Theme.primary-container;
+                    color: Design.text-primary;
+                    selection-background-color: Design.soft-accent;
                     vertical-alignment: center;
                     single-line: true;
                     input-type: number;
@@ -335,7 +345,7 @@ export component SpaceWebPage inherits Rectangle {
                 spacing: 4px;
                 TextButton {
                     text: "取消";
-                    tint: Theme.outline;
+                    tint: Design.text-secondary;
                     clicked => {
                         SpaceWeb.jump-cancel();
                     }

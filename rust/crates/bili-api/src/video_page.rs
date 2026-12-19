@@ -386,6 +386,12 @@ pub fn parse_ai_conclusion(body: &str) -> Result<AiConclusion, DomainError> {
 pub fn parse_play_info(body: &str) -> Result<PlayInfo, DomainError> {
     let dto: PlayInfoDto = crate::envelope::unwrap_envelope(body)?;
     Ok(PlayInfo {
+        mask_url: dto
+            .dm_mask
+            .get("mask_url")
+            .and_then(serde_json::Value::as_str)
+            .filter(|u| !u.is_empty())
+            .map(str::to_owned),
         last_play_cid: dto.last_play_cid,
         subtitles: dto.subtitle.and_then(|s| {
             s.subtitles.map(|list| {
@@ -500,6 +506,7 @@ struct PartOutlineDto {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct PlayInfoDto {
+    dm_mask: serde_json::Value,
     last_play_cid: Option<i64>,
     subtitle: Option<SubtitleInfoDto>,
     view_points: Option<Vec<ViewPointDto>>,
@@ -807,5 +814,22 @@ mod tests {
     fn a_note_page_without_total_is_not_an_error() {
         let body = envelope(r#"{"list":[]}"#);
         assert_eq!(parse_note_list(&body).expect("可解析").total, None);
+    }
+}
+
+#[cfg(test)]
+mod mask_tests {
+    #[test]
+    fn optional_mask_cannot_break_play_info() {
+        for value in ["null", "[]", "42", r#"{"mask_url":false}"#] {
+            let body = format!(r#"{{"code":0,"data":{{"dm_mask":{value}}}}}"#);
+            assert!(super::parse_play_info(&body).is_ok_and(|p| p.mask_url.is_none()));
+        }
+        let body =
+            r#"{"code":0,"data":{"dm_mask":{"mask_url":"https://example.invalid/mask","fps":30}}}"#;
+        assert!(
+            super::parse_play_info(body)
+                .is_ok_and(|p| p.mask_url.as_deref() == Some("https://example.invalid/mask"))
+        );
     }
 }

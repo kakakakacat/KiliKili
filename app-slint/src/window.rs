@@ -146,7 +146,49 @@ pub fn install(app: &AppWindow, store: Rc<Store>) {
     });
 
     install_caption(app);
+    #[cfg(windows)]
+    install_windows_tab_motion(app);
     install_events(app);
+}
+
+#[cfg(windows)]
+fn install_windows_tab_motion(app: &AppWindow) {
+    sync_windows_tab_motion(app);
+    let weak = app.as_weak();
+    // 真实底栏切换前再读一次：即使设置在后台改动而窗口一直有焦点，也不会用旧值。
+    app.on_refresh_windows_tab_motion(move || {
+        if let Some(app) = weak.upgrade() {
+            sync_windows_tab_motion(&app);
+        }
+    });
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn sync_windows_tab_motion(app: &AppWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut enabled = 0i32;
+    // SAFETY: SPI_GETCLIENTAREAANIMATION 只在调用期间写一个 Win32 BOOL（i32）；
+    // 其余参数按该查询 API 的约定为零，不修改系统设置。
+    let success = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            std::ptr::from_mut(&mut enabled).cast(),
+            0,
+        )
+    };
+    apply_windows_tab_motion(app, success, enabled);
+}
+
+/// 非零 BOOL 为 true；读取失败则保留上次成功的偏好，不把未写的输出当成设置。
+#[cfg(any(windows, test))]
+pub(crate) fn apply_windows_tab_motion(app: &AppWindow, success: i32, enabled: i32) {
+    if success != 0 {
+        app.invoke_set_windows_tab_animation_enabled(enabled != 0);
+    }
 }
 
 /// 自绘标题栏的回调（#816）。拖动与改大小交给系统（Windows 上走的是系统
@@ -249,6 +291,11 @@ fn install_events(app: &AppWindow) {
                 if let Some(app) = weak.upgrade() {
                     app.global::<MediaAnimation>()
                         .set_foreground(focused.get() && !occluded.get() && !window.is_minimized());
+                    // 从系统设置回到窗口时同步；不增加定时器，也不每帧查询。
+                    #[cfg(windows)]
+                    if matches!(event, WindowEvent::Focused(true)) {
+                        sync_windows_tab_motion(&app);
+                    }
                 }
                 EventResult::Propagate
             }

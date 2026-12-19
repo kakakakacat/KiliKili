@@ -103,6 +103,7 @@ fn loaded(generation: u64, result: Result<OnlineTracks, String>) {
         return;
     }
     super::resume::suggest(result.as_ref().ok().and_then(|r| r.last_play_cid));
+    crate::danmaku::set_mask_url(result.as_ref().ok().and_then(|r| r.mask_url.clone()));
     let tracks = match result {
         Ok(t) => t.tracks,
         Err(e) => {

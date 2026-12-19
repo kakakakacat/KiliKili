@@ -1,0 +1,45 @@
+{
+  "issue": 985,
+  "slice": "B",
+  "status": "design-approved",
+  "reviewSource": "Owner-private browser review, revised after text-overlap report; the first Figma is superseded",
+  "referenceViewports": { "units": "logical px", "compact": [320, 568], "phone": [390, 844], "landscape": [844, 390], "desktop": [1060, 668] },
+  "routes": [
+    {"id": 81,"scope":"About category 10, preserves A mobile push and desktop two-column navigation"},
+    {"id": 82,"scope":"Default and long-press speed, existing add and protected rows"},
+    {"id": 83,"scope":"SuperChat switch, opacity, scale, and simulated layer width interaction"},
+    {"id": 84,"scope":"Danmaku filter tabs, sync states, add/edit and remove"},
+    {"id": 85,"scope":"Expandable/redacted error logs; existing virtual-list ownership"},
+    {"id": 86,"scope":"SponsorBlock server/preferences, categories and info; real callbacks only"},
+    {"id": 88,"scope":"Home tab and Navbar existing reorder/save/reset"},
+    {"id": 93,"scope":"Theme modes, palette, existing capability-gated dynamic color, color picker"},
+    {"id": 94,"scope":"Font draft/preview, virtualized font list, import, reset and save"},
+    {"id": 95,"scope":"Android display-mode availability; no fictional refresh rates"},
+    {"id": 131,"scope":"Feedback draft, optional screenshot consent/preview/removal, upload disclosure, result"}
+  ],
+  "layout": {
+    "column": "SettingsSubpageStyle.column: min(available - twice inset, max-column-width); max 744 design reference",
+    "aboutSplit": "inherited A at 700 logical content px; About in existing right column",
+    "target": "SettingsSubpageStyle.hit and SettingsStyle.hit (44 logical px)",
+    "rows": "48 logical px min for shared settings rows; label height measured; controls in their own column",
+    "flows": "Wrap prose, char-wrap long rules/code/addresses, scroll constrained content; destructive dialog footer stays reachable",
+    "materials": ["Design.glass-surface", "Design.glass-dialog", "Design.border-subtle", "Theme.primary", "Theme.error"],
+    "assets": "Existing app logo and repository SVG icons; no new raster design assets",
+    "backdropBlur": false
+  },
+  "interaction": {
+    "page": "Existing shell and route navigation; no platform gesture changes",
+    "popup": "Use shared Motion tokens; existing anchored-menu origin, 160ms in / 110ms out where already retained",
+    "modal": "Existing centered layer lifecycle, Motion.dialog-enter (220ms) for FadeIn; retained surfaces use Motion.dialog-exit (150ms); immediate dispatch/unmount where existing callbacks own close",
+    "gesture": "No modal drags added; slider and reorder updates remain 1:1 with pointer, preserving original release/commit behavior",
+    "cancel": "No write for Cancel, Esc or backdrop; invalid user-entered JSON stays in editor",
+    "reducedMotion": "Shared Design.reduce-motion; no waits added to host callback",
+    "reset": "Existing choice activates its exact reset scope directly. No second prompt; initial safe Cancel. Narrow reset retains credentials/history but resets exportable settings, including applicable geometry. Clear cache only clears caches.",
+    "import": "Existing ZIP warning and conditional metadata prompt, per-file partial outcomes and account merge preserved. Clipboard JSON stays local; mock and fixture contain synthetic credentials only."
+  },
+  "verification": {
+    "manual": "docs/qa/RELEASE-VALIDATION.md#设置子页关于与数据对话框985-b",
+    "overflowFixtures": ["Three newline-separated ZIP metadata warnings with long synthetic app/version names", "Synthetic no-space token in JSON preview", "Long filter rule, log and server URL", "Portrait, short landscape and desktop, light and dark"],
+    "notCovered": ["Real user backup or credentials", "Platform integration and device visuals unless separately tested", "Performance benchmark", "Next UI module"]
+  }
+}

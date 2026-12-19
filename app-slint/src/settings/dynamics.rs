@@ -1,6 +1,6 @@
 //! 动态设置（#621，对应基线 `v0.1.0:lib/pages/setting/models/dyn_settings.dart`）。
 //!
-//! 项的有无、顺序、默认值照基线。改了之后在哪里生效：
+//! 保留原值与生效点；UP 主面板和动态未读标记统一放到动态分类。
 //!
 //! - 检查未读动态与周期：`dyn_feed::check_unread`（回到首页时按周期取；启动与
 //!   换账号时总取一次，同基线 `MainController`）；
@@ -10,12 +10,17 @@
 //! - 详情页底部操作栏：打开动态 / 专栏详情时读；
 //! - 默认动态类型：下次启动进动态页时的标签（基线 `DynamicsController`
 //!   建出来时读一次）；
-//! - 发布 / 转发反诈：`antifraud.rs`（#612）。
+//! - 发布 / 转发反诈：`antifraud.rs`（#612）；
+//! - UP 主面板偏好沿用原生效点；动态未读标记立即刷新。
 
 use bili_domain::settings::control;
 
 use super::item::{Item, Kind};
 use super::{Dialog, render, set_input, toast, with_state};
+
+pub(super) const BADGE_MODES: [&str; 3] = ["隐藏", "红点", "数字"];
+/// 基线 `UpPanelPosition`。
+const UP_PANEL_POSITIONS: [&str; 5] = ["顶部", "左侧常驻", "右侧常驻", "左侧抽屉", "右侧抽屉"];
 
 const KEY_CHECK: &str = "checkDynamic";
 const KEY_PERIOD: &str = "dynamicPeriod";
@@ -92,6 +97,28 @@ pub fn items() -> Vec<Item> {
         ),
         Item::new("显示动态互动内容", switch("showDynInteraction"))
             .subtitle("开启后则在动态卡片底部显示互动内容（如关注的人点赞、热评等）"),
+        Item::new("动态页启用瀑布流", switch("dynamicsWaterfallFlow")).subtitle("关闭会显示为单列"),
+        Item::new(
+            "动态页UP主显示位置",
+            Kind::Popup {
+                key: "upPanelPosition",
+                labels: &UP_PANEL_POSITIONS,
+            },
+        )
+        .toast("重启生效"),
+        Item::new(
+            "动态页显示所有已关注UP主",
+            switch("dynamicsShowAllFollowedUp"),
+        ),
+        Item::new("动态页展开正在直播UP列表", switch("expandDynLivePanel")),
+        Item::new(
+            "动态未读标记",
+            Kind::Popup {
+                key: "dynamicBadgeMode",
+                labels: &BADGE_MODES,
+            },
+        )
+        .on_change(crate::dyn_feed::badge_mode_changed),
     ]
 }
 
@@ -114,6 +141,11 @@ mod tests {
                 "动态/专栏详情页展示底部操作栏",
                 "动态展示",
                 "显示动态互动内容",
+                "动态页启用瀑布流",
+                "动态页UP主显示位置",
+                "动态页显示所有已关注UP主",
+                "动态页展开正在直播UP列表",
+                "动态未读标记",
             ]
         );
         let s = Settings::new(HostPlatform::current());

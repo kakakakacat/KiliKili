@@ -46,6 +46,8 @@ mod gl_desktop;
 mod gl_sync;
 mod heartbeat;
 mod interp;
+#[cfg(target_os = "ios")]
+pub(crate) mod ios_media;
 #[cfg(any(target_os = "android", target_os = "ios", target_os = "macos"))]
 mod layer;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
@@ -108,6 +110,8 @@ fn log_enabled() -> bool {
 }
 
 struct Core {
+    #[cfg(target_os = "ios")]
+    ios_media: ios_media::Media,
     app: slint::Weak<AppWindow>,
     rt: tokio::runtime::Handle,
     session: Arc<Session>,
@@ -491,6 +495,8 @@ pub fn install(
             detail_hint: None,
             heart: None,
             filter_set: false,
+            #[cfg(target_os = "ios")]
+            ios_media: ios_media::Media::default(),
             opened: None,
             reopen: false,
             paused_for_background: false,
@@ -1215,7 +1221,12 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
             Ok(plan) => {
                 crate::danmaku::open(fetched.cid);
                 if let Some((bvid, _)) = &c.target {
-                    crate::sponsor::open(bvid, fetched.cid, fetched.play.time_length);
+                    crate::sponsor::open_with_official(
+                        bvid,
+                        fetched.cid,
+                        fetched.play.time_length,
+                        &fetched.official_clips,
+                    );
                     // 在线 CC / AI 字幕（#822）。
                     online_subtitle::open(&c.rt, c.session.clone(), bvid.clone(), fetched.cid);
                 }
@@ -1297,6 +1308,8 @@ fn fail_fetch(c: &mut Core, e: fetch::FetchError) {
 }
 
 fn show_error(c: &mut Core, log: &str, text: String, login: bool) {
+    #[cfg(target_os = "ios")]
+    ios_media::clear(c);
     eprintln!("[player] {log}");
     c.set_interp_playing(false);
     if let Some(app) = ui(c) {
@@ -1341,6 +1354,15 @@ fn shared_library() -> Result<Arc<MpvLib>, String> {
 fn start_new(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     c.paused_for_background = false;
     start(c, source, start_ms);
+    if c.opened.is_none() {
+        return;
+    }
+    #[cfg(target_os = "ios")]
+    if crate::ios_host::audio_only() && !c.store.settings().bool("continuePlayInBackground") {
+        c.paused_for_background = true;
+        dispatch(c, PlayerCommand::Pause);
+        return;
+    }
     dispatch(c, PlayerCommand::Play);
 }
 
@@ -1406,13 +1428,24 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
             Err(e) => return fail(c, format!("mpv 初始化失败：{e}")),
         }
     }
-    // 缓冲（#617，基线 `Pref.initBuffer` / `initLiveBuffer`）；本地文件不缓冲
-    // （基线 `FileSource` 时 `cache: no`）。
+    #[cfg(target_os = "ios")]
+    let ios_audio_only = crate::ios_host::audio_only();
+    #[cfg(not(target_os = "ios"))]
+    let ios_audio_only = false;
+    // 只给正在打开的普通在线视频多留前向空间；不另发请求，也不等待缓存填满。
+    // 直播、iOS 后台纯音频起播沿用基线；本地文件不缓冲（#617、#1041）。
     let mut buffer = if c.local.is_some() {
         vec![("cache", "no".to_owned())]
-    } else {
+    } else if c.live || ios_audio_only {
         bili_core::prefs::buffer_options(&settings, c.live, effective_speed(c))
+    } else {
+        bili_core::prefs::online_video_buffer_options(&settings, effective_speed(c))
     };
+    // 后台自动换集或取流结束时也沿用当前输出状态，不能等已经错过的生命周期通知。
+    #[cfg(target_os = "ios")]
+    if ios_audio_only {
+        buffer.push(("vid", "no".to_owned()));
+    }
     // 音量均衡（#652，目前只有离线播放带）：上一次设过、这次不要时清掉。
     let filter = c.local.as_ref().and_then(|l| l.audio_filter.clone());
     if filter.is_some() || c.filter_set {
@@ -1537,6 +1570,13 @@ fn open_source(c: &mut Core, attempt: FlvAttempt) {
 }
 
 fn dispatch(c: &mut Core, command: PlayerCommand) {
+    #[cfg(target_os = "ios")]
+    if matches!(command, PlayerCommand::Play | PlayerCommand::Pause) {
+        c.ios_media.cancel_interruption();
+        if matches!(command, PlayerCommand::Play) && !ios_media::activate() {
+            return;
+        }
+    }
     if matches!(command, PlayerCommand::Seek { .. }) {
         // 拖动之后的源帧和环里的不连续，不能在它们之间插值。
         c.interp_event(InterpEvent::Seek);
@@ -1623,6 +1663,8 @@ fn request_layout(p: &Player) {
 }
 
 fn stop_playback(c: &mut Core) {
+    #[cfg(target_os = "ios")]
+    ios_media::clear(c);
     // 换片、关闭前补发一次心跳（基线 `VideoDetailController.makeHeartBeat`）。
     heartbeat::disarm(c, c.last_state == PlaybackState::Ended);
     resume::save(c);
@@ -1766,6 +1808,8 @@ fn seek_now(c: &mut Core, position_ms: u64) {
     crate::danmaku::seeked();
     subtitles::seeked();
     dispatch(c, PlayerCommand::Seek { position_ms });
+    #[cfg(target_os = "ios")]
+    ios_media::publish(c, true);
 }
 
 /// 方向键快退快进一步的秒数（基线 `Pref.fastForBackwardDuration`，设置页
@@ -2009,6 +2053,8 @@ fn apply_speed(c: &mut Core) {
     crate::danmaku::set_rate(speed);
     subtitles::set_rate(speed);
     c.set_interp_speed(speed);
+    #[cfg(target_os = "ios")]
+    ios_media::publish(c, false);
     if c.player.is_some() {
         dispatch(c, PlayerCommand::SetSpeed(speed as f32));
     }
@@ -2393,6 +2439,8 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             }
             // 「已播放结束」（#864）：离开「已播完」就忘掉上一次的去向。
             c.last_state = s.state;
+            #[cfg(target_os = "ios")]
+            ios_media::publish(c, false);
             if s.state != PlaybackState::Ended {
                 c.end_outcome = None;
             }
@@ -2858,11 +2906,23 @@ fn danmaku_overlay(c: &Core, weak: &slint::Weak<AppWindow>) -> Option<pipeline::
 
 // ------------------------------------------------------------------ iOS 画中画（#449）
 
+/// UIKit 确认激活后，让 `with_core` 对齐渲染线程的可绘制状态（#1023）。
+/// 不动 mpv 的轨道或播放状态；暂停时仍可用进后台前保留的画面。
+#[cfg(target_os = "ios")]
+pub(crate) fn refresh_ios_video() {
+    with_core(|c| {
+        if c.player.is_some() {
+            redraw(c);
+        }
+    });
+}
+
 /// 现在在放视频（失去焦点时可能自动进小窗）：前后台切换要等进了后台再判断。
 #[cfg(target_os = "ios")]
 pub fn wants_pip() -> bool {
     with_core(|c| {
-        c.render_ready()
+        c.store.settings().bool("autoPiP")
+            && c.render_ready()
             && ui(c).is_some_and(|app| {
                 let p = app.global::<Player>();
                 p.get_phase() == PlayerPhase::Ready && !p.get_paused() && !p.get_ended()
@@ -2899,7 +2959,22 @@ pub fn pip_changed(active: bool) {
     });
 }
 
-/// 小窗的进度条与暂停状态跟着播放器走。
+/// 不重开或拖动媒体，只恢复同一播放器的可见输出。
+#[cfg(target_os = "ios")]
+pub(crate) fn restore_ios_output() -> bool {
+    with_core(|c| {
+        if c.opened.is_none() {
+            return false;
+        }
+        // 同一 mpv 时钟；这里只重绑当前几何及请求有效帧，不发 Play / Seek / Open。
+        layer::restore_ios_output(c);
+        c.force_render();
+        redraw(c);
+        true
+    })
+    .unwrap_or(false)
+}
+
 #[cfg(target_os = "ios")]
 fn pip_timeline(c: &Core) {
     let paused = ui(c).is_none_or(|app| {

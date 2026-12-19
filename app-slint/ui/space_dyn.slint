@@ -41,8 +41,7 @@ export component SpaceDynBody inherits VerticalLayout {
     in property <DynTabView> view;
     in property <int> card-tab;
     in property <int> which;
-    // 玻璃卡（#840，「我的动态」）：卡片画成玻璃卡、彼此留缝，骨架与出错 / 空也换
-    // 玻璃样式。空间页「动态」标签与空间搜索还没重设计，保持原样。
+    // #840「我的动态」与 #989 空间动态分别按入口选择玻璃；布局参数与可见槽位保持不变。
     in property <bool> glass;
     // 可见区上方的卡片量到了真实高度，外层滚动位置要跟着挪（`content-y -= distance`）。
     callback moved(length);

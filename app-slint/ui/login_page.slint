@@ -3,10 +3,12 @@
 // （src/login.rs），这里只显示。
 // 第二个标签是 Cookie 登录（#409，基线登录页的 Cookie 标签）。
 // 密码 / 短信及风控手机号验证（#410）共用 Rust 登录接口与区号表。
-import { LineEdit, ComboBox, CheckBox, Button, ScrollView } from "std-widgets.slint";
+import { LineEdit, ComboBox, CheckBox, ScrollView } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
-import { SubPageBar } from "popular_page.slint";
+import { Design } from "design.slint";
+import { AccountAction, AccountHeader, AccountDialogCard } from "account_security_style.slint";
+import { SettingsSubpageStyle, SettingsSubpagePanel } from "settings_subpage_style.slint";
 import { FadeIn } from "pop_in.slint";
 
 export enum LoginPhase { loading, ready, expired, failed }
@@ -68,108 +70,6 @@ export global Login {
     in property <bool> panel-open;
     callback open-panel(bool);
     callback close-panel();
-}
-
-component PillButton inherits Rectangle {
-    in property <string> label;
-    in property <image> icon;
-    callback clicked();
-    height: 36px;
-    width: row.preferred-width + 32px;
-    border-radius: 18px;
-    background: touch.has-hover ? Theme.secondary-container.darker(0.05) : Theme.secondary-container;
-    row := HorizontalLayout {
-        x: 16px;
-        width: self.preferred-width;
-        height: parent.height;
-        spacing: 6px;
-        Image {
-            source: icon;
-            colorize: Theme.on-secondary-container;
-            width: 18px;
-            height: 18px;
-            y: (parent.height - self.height) / 2;
-        }
-
-        Text {
-            text: label;
-            color: Theme.on-secondary-container;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-component TabChip inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: 36px;
-    width: t.preferred-width + 32px;
-    border-radius: 18px;
-    background: selected ? Theme.secondary-container
-        : touch.has-hover ? Theme.on-surface.with-alpha(0.08) : transparent;
-    t := Text {
-        text: label;
-        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
-        font-size: 14px;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-// 主操作（基线 `_primaryAction`，#162、#236）：整行填充胶囊，高 56，一屏只有
-// 这一个。左右边距由外层给（和输入框同为 20），宽度本身就是层级。
-component PrimaryAction inherits Rectangle {
-    in property <bool> enabled: true;
-    in property <string> label;
-    in property <image> icon;
-    callback clicked();
-    height: 56px;
-    border-radius: self.height / 2;
-    opacity: enabled ? 1 : 0.5;
-    background: touch.pressed ? Theme.primary.darker(0.15)
-        : touch.has-hover ? Theme.primary.darker(0.08) : Theme.primary;
-    HorizontalLayout {
-        alignment: center;
-        padding-left: 28px;
-        padding-right: 28px;
-        spacing: 8px;
-        Image {
-            source: icon;
-            colorize: Theme.on-primary;
-            width: 20px;
-            height: 20px;
-            y: (parent.height - self.height) / 2;
-        }
-
-        Text {
-            text: label;
-            color: Theme.on-primary;
-            font-size: 16px;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
 }
 
 // 多行胶囊输入框（基线 `_pillInput(multiline: true)`）：填充色、圆角 24、平时
@@ -263,392 +163,326 @@ component PillTextArea inherits Rectangle {
 
 // Cookie 登录（基线 `loginByCookie`）：说明、输入框（前面 cookie 图标、尾部
 // × 清空）、整行「登录」主按钮。内容列最宽 625 居中（基线 `constraintWidth`）。
-component CookieTab inherits Rectangle {
-    VerticalLayout {
-        width: min(root.width, 625px);
-        x: (root.width - self.width) / 2;
-        alignment: start;
-        padding-top: 20px;
-        spacing: 0px;
-        Text {
-            text: "使用Cookie登录";
-            color: Theme.on-surface;
-            horizontal-alignment: center;
-        }
+component LoginTitle inherits Text {
+    font-size: 16px;
+    font-weight: 600;
+    color: Design.text-primary;
+    wrap: word-wrap;
+}
 
-        Rectangle {
-            height: 10px;
-        }
+component LoginNote inherits Text {
+    font-size: 13px;
+    color: Design.text-secondary;
+    wrap: word-wrap;
+}
 
-        Text {
-            text: "使用App端Api实现的功能将不可用";
-            font-size: 12px;
-            color: Theme.primary;
-            horizontal-alignment: center;
-        }
-
-        VerticalLayout {
-            padding: 20px;
-            padding-bottom: 10px;
-            input := PillTextArea {
-                placeholder: "Cookie";
-                icon: @image-url("icons/cookie.svg");
-                enabled: !Login.cookie-busy;
-            }
-        }
-
-        // 基线：输入框下 10 + 按钮上 20。
-        VerticalLayout {
-            padding-top: 20px;
-            padding-left: 20px;
-            padding-right: 20px;
-            PrimaryAction {
-                label: Login.cookie-busy ? "正在验证…" : "登录";
-                icon: @image-url("icons/login.svg");
-                clicked => {
-                    Login.cookie-login(input.text);
-                }
-            }
-        }
+component CookieTab inherits VerticalLayout {
+    spacing: SettingsSubpageStyle.group-gap;
+    LoginTitle { text: "使用 Cookie 登录"; }
+    LoginNote { text: "使用 App 端 API 实现的功能将不可用。"; }
+    input := PillTextArea {
+        placeholder: "Cookie";
+        icon: @image-url("icons/cookie.svg");
+        enabled: !Login.cookie-busy;
+    }
+    AccountAction {
+        label: Login.cookie-busy ? "正在验证…" : "登录";
+        enabled: !Login.cookie-busy;
+        accent: true;
+        activate => { Login.cookie-login(input.text); }
     }
 }
 
-// 输入留在宿主，登录与风控结论来自 Rust typed 结果。
-component PasswordTab inherits Rectangle {
-    ScrollView {
-        width: min(root.width, 625px);
-        x: (root.width - self.width) / 2;
-        VerticalLayout {
-            alignment: start;
-            padding: 20px;
-            spacing: 16px;
-            Text { text: "使用账号密码登录"; color: Theme.on-surface; horizontal-alignment: center; }
-            LineEdit { text <=> Login.username; placeholder-text: "手机号 / 邮箱"; enabled: !Login.form-busy; }
-            LineEdit {
-                text <=> Login.password;
-                placeholder-text: "密码";
-                input-type: show-password.checked ? InputType.text : InputType.password;
-                enabled: !Login.form-busy;
-                accepted => { Login.password-login(Login.username, Login.password); }
-            }
-            show-password := CheckBox { text: "显示密码"; }
-            Button {
-                text: "忘记密码";
-                clicked => { Login.forgot-password(); }
-            }
-            PrimaryAction {
-                label: Login.form-busy ? "正在登录…" : "登录";
-                icon: @image-url("icons/login.svg");
-                enabled: !Login.form-busy;
-                clicked => { Login.password-login(Login.username, Login.password); }
-            }
-        }
+// 输入和宿主绑定保持原有逻辑，包括密码显隐、输入法和回车提交。
+component PasswordTab inherits VerticalLayout {
+    spacing: SettingsSubpageStyle.group-gap;
+    LoginTitle { text: "使用账号密码登录"; }
+    LineEdit {
+        min-height: SettingsSubpageStyle.hit;
+        text <=> Login.username;
+        placeholder-text: "手机号 / 邮箱";
+        enabled: !Login.form-busy;
+    }
+    LineEdit {
+        min-height: SettingsSubpageStyle.hit;
+        text <=> Login.password;
+        placeholder-text: "密码";
+        input-type: show-password.checked ? InputType.text : InputType.password;
+        enabled: !Login.form-busy;
+        accepted => { Login.password-login(Login.username, Login.password); }
+    }
+    show-password := CheckBox {
+        min-height: SettingsSubpageStyle.hit;
+        text: "显示密码";
+    }
+    AccountAction {
+        label: "忘记密码";
+        activate => { Login.forgot-password(); }
+    }
+    AccountAction {
+        label: Login.form-busy ? "正在登录…" : "登录";
+        accent: true;
+        enabled: !Login.form-busy;
+        activate => { Login.password-login(Login.username, Login.password); }
     }
 }
-component SmsTab inherits Rectangle {
+
+component SmsTab inherits VerticalLayout {
     property <int> focus-token: Login.sms-focus-token;
     changed focus-token => { code.focus(); }
-    ScrollView {
-        width: min(root.width, 625px);
-        x: (root.width - self.width) / 2;
-        VerticalLayout {
-            alignment: start;
-            padding: 20px;
-            spacing: 16px;
-            Text { text: "使用手机短信验证码登录"; color: Theme.on-surface; horizontal-alignment: center; }
-            ComboBox { model: Login.dial-prefixes; current-index <=> Login.dial-index; enabled: !Login.form-busy; }
-            LineEdit { text <=> Login.tel; placeholder-text: "手机号"; input-type: InputType.number; enabled: !Login.form-busy; }
-            code := LineEdit {
-                text <=> Login.sms-code;
-                placeholder-text: "短信验证码";
-                input-type: InputType.number;
-                enabled: !Login.form-busy;
-                accepted => { Login.sms-login(Login.dial-index, Login.tel, Login.sms-code); }
+    spacing: SettingsSubpageStyle.group-gap;
+    LoginTitle { text: "使用手机短信验证码登录"; }
+    HorizontalLayout {
+        spacing: SettingsSubpageStyle.group-gap / 2;
+        ComboBox {
+            min-height: SettingsSubpageStyle.hit;
+            // 区号和号码独立；区号只占行宽三分之一，给号码输入留空间。
+            width: parent.width / 3;
+            model: Login.dial-prefixes;
+            current-index <=> Login.dial-index;
+            enabled: !Login.form-busy;
+        }
+        LineEdit {
+            min-height: SettingsSubpageStyle.hit;
+            text <=> Login.tel;
+            placeholder-text: "手机号";
+            input-type: InputType.number;
+            enabled: !Login.form-busy;
+        }
+    }
+    code := LineEdit {
+        min-height: SettingsSubpageStyle.hit;
+        text <=> Login.sms-code;
+        placeholder-text: "短信验证码";
+        input-type: InputType.number;
+        enabled: !Login.form-busy;
+        accepted => { Login.sms-login(Login.dial-index, Login.tel, Login.sms-code); }
+    }
+    AccountAction {
+        label: Login.sms-cooldown > 0 ? "等待 \{Login.sms-cooldown} 秒" : "获取验证码";
+        enabled: !Login.form-busy && Login.sms-cooldown == 0;
+        activate => { Login.sms-send(Login.dial-index, Login.tel); }
+    }
+    AccountAction {
+        label: Login.form-busy ? "正在处理…" : "登录";
+        accent: true;
+        enabled: !Login.form-busy;
+        activate => { Login.sms-login(Login.dial-index, Login.tel, Login.sms-code); }
+    }
+}
+
+component QrTab inherits VerticalLayout {
+    spacing: SettingsSubpageStyle.group-gap;
+    LoginTitle { text: "使用 bilibili 官方 App 扫码登录"; }
+    if Login.phase == LoginPhase.ready: LoginNote {
+        text: "剩余有效时间：\{Login.left} 秒";
+        color: Theme.primary;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            // 保持基线二维码 200 的最大逻辑宽度与 8 的静区；窄视口按比例缩小。
+            width: min(parent.width, 200px);
+            height: self.width;
+            border-radius: Design.cover-radius;
+            background: Login.phase == LoginPhase.ready || Login.phase == LoginPhase.expired ? #ffffff : Design.hover;
+            if Login.phase == LoginPhase.ready || Login.phase == LoginPhase.expired: Image {
+                width: parent.width - 16px;
+                height: self.width;
+                source: Login.qr;
+                image-rendering: pixelated;
             }
-            Button {
-                text: Login.sms-cooldown > 0 ? "等待 \{Login.sms-cooldown} 秒" : "获取验证码";
-                enabled: !Login.form-busy && Login.sms-cooldown == 0;
-                clicked => { Login.sms-send(Login.dial-index, Login.tel); }
+            if Login.phase == LoginPhase.expired: Rectangle {
+                border-radius: Design.cover-radius;
+                background: #ffffffd8;
+                AccountAction {
+                    label: "二维码已过期，点击刷新";
+                    width: parent.width;
+                    fg: #212121;
+                    activate => { Login.refresh(); }
+                }
             }
-            PrimaryAction {
-                label: Login.form-busy ? "正在处理…" : "登录";
-                icon: @image-url("icons/login.svg");
-                enabled: !Login.form-busy;
-                clicked => { Login.sms-login(Login.dial-index, Login.tel, Login.sms-code); }
+            if Login.phase == LoginPhase.loading: CatLoading {
+                width: SettingsSubpageStyle.hit;
+                height: self.width;
+            }
+            if Login.phase == LoginPhase.failed: AccountAction {
+                width: parent.width;
+                label: "二维码获取失败，点击重试";
+                danger: true;
+                activate => { Login.refresh(); }
             }
         }
     }
+    HorizontalLayout {
+        spacing: SettingsSubpageStyle.group-gap / 2;
+        AccountAction {
+            label: "刷新二维码";
+            icon: @image-url("icons/refresh.svg");
+            has-icon: true;
+            activate => { Login.refresh(); }
+        }
+        // 保存与复制仍使用 Rust 现有可用性；没有可用的链接时不展示空复制区域。
+        if Login.url != "": AccountAction {
+            label: "保存至相册";
+            icon: @image-url("icons/download.svg");
+            has-icon: true;
+            activate => { Login.save-qr(); }
+        }
+    }
+    if Login.url != "": AccountAction {
+        label: "复制链接";
+        icon: @image-url("icons/copy.svg");
+        has-icon: true;
+        activate => { Login.copy-url(); }
+    }
+    if Login.status != "": LoginNote { text: Login.status; wrap: char-wrap; }
+    LoginNote { text: "请务必在 KiliKili 开源仓库等可信渠道下载安装。"; }
 }
 
 export component LoginPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: SettingsSubpageStyle.background;
 
     VerticalLayout {
-        SubPageBar {
+        AccountHeader {
             title: "登录";
-            back => {
-                root.back();
-            }
-            refresh => {
-                Login.refresh();
-            }
+            back => { root.back(); }
+            refresh => { Login.refresh(); }
         }
-
-        // 登录方式（基线是分段控件，顺序同基线）。
-        HorizontalLayout {
-            alignment: center;
-            padding-top: 4px;
-            spacing: 8px;
-            TabChip {
-                label: "密码登录";
-                selected: Login.tab == 2;
-                clicked => {
-                    Login.select-tab(2);
-                }
-            }
-
-            TabChip {
-                label: "短信登录";
-                selected: Login.tab == 3;
-                clicked => {
-                    Login.select-tab(3);
-                }
-            }
-
-            TabChip {
-                label: "扫码登录";
-                selected: Login.tab == 0;
-                clicked => {
-                    Login.select-tab(0);
-                }
-            }
-
-            TabChip {
-                label: "Cookie 登录";
-                selected: Login.tab == 1;
-                clicked => {
-                    Login.select-tab(1);
-                }
-            }
-        }
-
-        if Login.tab == 1: CookieTab { }
-        if Login.tab == 2: PasswordTab { }
-        if Login.tab == 3: SmsTab { }
-        if Login.tab == 0: Rectangle {
-            VerticalLayout {
-                alignment: start;
-                spacing: 0px;
-                padding-top: 20px;
-                padding-left: 16px;
-                padding-right: 16px;
-                Text {
-                    text: "使用 bilibili 官方 App 扫码登录";
-                    color: Theme.on-surface;
-                    horizontal-alignment: center;
-                }
-
-                Rectangle {
-                    height: 20px;
-                }
-
-                Text {
-                    text: "剩余有效时间: \{Login.left} 秒";
-                    color: Theme.primary;
-                    horizontal-alignment: center;
-                }
-
-                Rectangle {
-                    height: 5px;
-                }
-
-                // 基线一排三个胶囊；「其他应用打开」只在移动端显示，桌面端不显示（#536）。
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 8px;
-                    PillButton {
-                        label: "刷新二维码";
-                        icon: @image-url("icons/refresh.svg");
-                        clicked => {
-                            Login.refresh();
-                        }
-                    }
-
-                    PillButton {
-                        label: "保存至相册";
-                        icon: @image-url("icons/download.svg");
-                        clicked => {
-                            Login.save-qr();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    height: 8px;
-                }
-
-                HorizontalLayout {
-                    alignment: center;
-                    // 与基线一样 200×200 的白底、8px 内边距，深浅色主题下都是白底黑码。
-                    Rectangle {
-                        width: 200px;
-                        height: 200px;
-                        background: Login.phase == LoginPhase.loading || Login.phase == LoginPhase.failed ? transparent : #ffffff;
-                        if Login.phase == LoginPhase.ready || Login.phase == LoginPhase.expired: Image {
-                            x: 8px;
-                            y: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height - 16px;
-                            source: Login.qr;
-                            image-rendering: pixelated;
-                        }
-                        // 过期后盖一层，点一下就刷新。
-                        if Login.phase == LoginPhase.expired: Rectangle {
-                            background: #ffffffd0;
-                            Text {
-                                text: "二维码已过期\n点击刷新";
-                                color: #212121;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    Login.refresh();
-                                }
-                            }
-                        }
-                        if Login.phase == LoginPhase.loading: CatLoading {
-                            width: 40px;
-                            height: 40px;
-                        }
-                        if Login.phase == LoginPhase.failed: Rectangle {
-                            Text {
-                                text: "二维码获取失败\n点击重试";
-                                color: Theme.error;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    Login.refresh();
-                                }
+        scroll := ScrollView {
+            content-height: stage.height + 2 * SettingsSubpageStyle.group-gap;
+            stage := Rectangle {
+                x: (scroll.visible-width - self.width) / 2;
+                y: SettingsSubpageStyle.group-gap;
+                width: SettingsSubpageStyle.column(scroll.visible-width);
+                property <bool> compact: Design.compact(self.width);
+                height: max(nav.height, form.y + form.height);
+                nav := SettingsSubpagePanel {
+                    x: 0px;
+                    y: 0px;
+                    width: stage.compact ? stage.width : stage.width * 0.28;
+                    height: choice-layout.preferred-height;
+                    choice-layout := VerticalLayout {
+                        padding: SettingsSubpageStyle.group-gap;
+                        spacing: SettingsSubpageStyle.group-gap / 2;
+                        property <int> columns: !stage.compact ? 1
+                            : self.width >= 4 * (SettingsSubpageStyle.hit + SettingsSubpageStyle.group-gap * 3) ? 4 : 2;
+                        property <[string]> labels: ["密码登录", "短信登录", "扫码登录", "Cookie 登录"];
+                        property <[int]> tabs: [2, 3, 0, 1];
+                        LoginTitle { text: "登录方式"; }
+                        for r in 4 / choice-layout.columns: HorizontalLayout {
+                            spacing: SettingsSubpageStyle.group-gap / 2;
+                            for c in choice-layout.columns: AccountAction {
+                                property <int> idx: r * choice-layout.columns + c;
+                                label: choice-layout.labels[idx];
+                                tab: stage.compact;
+                                selected: choice-layout.tabs[idx] == Login.tab;
+                                activate => { Login.select-tab(choice-layout.tabs[idx]); }
                             }
                         }
                     }
                 }
-
-                Rectangle {
-                    height: 10px;
-                }
-
-                Text {
-                    text: Login.status;
-                    color: Theme.on-surface-variant;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-
-                // 点链接复制：可以发到已登录的手机 App 私信里点开（基线同）。
-                Rectangle {
-                    height: url-text.preferred-height + 40px;
-                    url-text := Text {
-                        x: 20px;
-                        width: parent.width - 40px;
-                        text: Login.url;
-                        font-size: 11px;
-                        color: Theme.on-surface.with-alpha(0.4);
-                        horizontal-alignment: center;
-                        wrap: char-wrap;
+                form := SettingsSubpagePanel {
+                    x: stage.compact ? 0px : nav.width + SettingsSubpageStyle.group-gap;
+                    y: stage.compact ? nav.height + SettingsSubpageStyle.group-gap : 0px;
+                    width: stage.width - self.x;
+                    height: form-content.preferred-height;
+                    form-content := VerticalLayout {
+                        padding: SettingsSubpageStyle.inset;
+                        if Login.tab == 0: QrTab { }
+                        if Login.tab == 1: CookieTab { }
+                        if Login.tab == 2: PasswordTab { }
+                        if Login.tab == 3: SmsTab { }
                     }
-
-                    TouchArea {
-                        mouse-cursor: Login.url != "" ? pointer : default;
-                        clicked => {
-                            Login.copy-url();
-                        }
-                    }
-                }
-
-                Text {
-                    text: "请务必在 KiliKili 开源仓库等可信渠道下载安装。";
-                    font-size: 11px;
-                    color: Theme.on-surface.with-alpha(0.4);
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
                 }
             }
         }
     }
-
 }
 
+// 窗口尺寸、内容起点与 Rust geetest_webview::bounds 对齐，原生 WebView 继续负责
+// CAPTCHA 内容、平台关闭与结果，不在 Slint 重建验证表单。
 export component LoginCaptchaOverlay inherits FadeIn {
-    if Login.captcha-open: Rectangle {
-        background: #00000099;
-        TouchArea {
-            clicked => { Login.captcha-close(); }
-        }
-
-        dialog := Rectangle {
-            width: min(parent.width - 32px, 560px);
-            height: min(parent.height - 32px, 480px);
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: 20px;
-            background: Theme.surface;
-            Text {
-                x: 20px;
-                y: 15px;
-                text: "人机验证";
-                color: Theme.on-surface;
-                font-size: 16px;
-                font-weight: 600;
-            }
-            Rectangle {
-                x: parent.width - 48px;
-                width: 48px;
-                height: 48px;
-                Text {
-                    text: "×";
-                    color: Theme.on-surface;
-                    font-size: 24px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { Login.captcha-close(); }
-                }
+    background: Design.modal-scrim;
+    TouchArea {
+        clicked => { Login.captcha-close(); }
+    }
+    AccountDialogCard {
+        width: clamp(parent.width - 32px, 80px, 560px);
+        height: clamp(parent.height - 32px, 100px, 480px);
+        TouchArea { }
+        HorizontalLayout {
+            // 原生正文从 y+52 开始，因此标题栏仅取 44 逻辑像素。
+            height: SettingsSubpageStyle.hit;
+            y: 0px;
+            padding-left: SettingsSubpageStyle.group-gap;
+            padding-right: SettingsSubpageStyle.group-gap;
+            LoginTitle { text: "人机验证"; vertical-alignment: center; }
+            AccountAction {
+                label: "关闭";
+                icon: @image-url("icons/close.svg");
+                compact-icon: true;
+                width: SettingsSubpageStyle.hit;
+                activate => { Login.captcha-close(); }
             }
         }
     }
 }
 
 export component LoginRiskOverlay inherits FadeIn {
-    background: #00000099;
+    background: Design.modal-scrim;
     TouchArea { }
-    Rectangle {
-        width: min(parent.width - 32px, 480px);
-        height: min(parent.height - 32px, content.preferred-height);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        border-radius: 20px;
-        background: Theme.surface;
-        content := VerticalLayout {
-            padding: 20px;
-            spacing: 16px;
-            Text { text: "本次登录需要验证您的手机号"; color: Theme.on-surface; wrap: word-wrap; horizontal-alignment: center; }
-            Text { text: Login.risk-tel; color: Theme.on-surface; horizontal-alignment: center; }
-            LineEdit { text <=> Login.risk-code; placeholder-text: "请输入短信验证码"; input-type: InputType.number; enabled: !Login.form-busy; }
-            Button { text: "发送验证码"; enabled: !Login.form-busy; clicked => { Login.risk-send(); } }
-            HorizontalLayout {
-                Button { text: "取消"; clicked => { Login.risk-cancel(); } }
-                Button { text: Login.form-busy ? "正在处理…" : "确认"; enabled: !Login.form-busy; clicked => { Login.risk-submit(Login.risk-code); } }
+    AccountDialogCard {
+        width: min(SettingsSubpageStyle.column(parent.width), SettingsSubpageStyle.max-column-width * 0.64);
+        height: min(parent.height - SettingsSubpageStyle.group-gap, title.height + actions.height + fields.preferred-height);
+        TouchArea { }
+        title := LoginTitle {
+            text: "本次登录需要验证您的手机号";
+            x: SettingsSubpageStyle.group-gap;
+            y: 0px;
+            width: parent.width - 2 * self.x;
+            height: max(SettingsSubpageStyle.hit, self.preferred-height + SettingsSubpageStyle.group-gap);
+            vertical-alignment: center;
+        }
+        ScrollView {
+            y: title.height;
+            height: max(1px, parent.height - title.height - actions.height);
+            content-height: fields.preferred-height;
+            fields := VerticalLayout {
+                width: parent.visible-width;
+                height: self.preferred-height;
+                spacing: SettingsSubpageStyle.group-gap;
+                padding: SettingsSubpageStyle.group-gap;
+                LoginNote { text: Login.risk-tel; wrap: char-wrap; }
+                LineEdit {
+                    min-height: SettingsSubpageStyle.hit;
+                    text <=> Login.risk-code;
+                    placeholder-text: "请输入短信验证码";
+                    input-type: InputType.number;
+                    enabled: !Login.form-busy;
+                }
+                AccountAction {
+                    label: "发送验证码";
+                    enabled: !Login.form-busy;
+                    activate => { Login.risk-send(); }
+                }
+            }
+        }
+        actions := HorizontalLayout {
+            height: self.preferred-height;
+            y: parent.height - self.height;
+            padding: SettingsSubpageStyle.group-gap;
+            spacing: SettingsSubpageStyle.group-gap / 2;
+            AccountAction {
+                label: "取消";
+                activate => { Login.risk-cancel(); }
+            }
+            AccountAction {
+                label: Login.form-busy ? "正在处理…" : "确认";
+                enabled: !Login.form-busy;
+                accent: true;
+                activate => { Login.risk-submit(Login.risk-code); }
             }
         }
     }

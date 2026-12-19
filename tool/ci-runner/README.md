@@ -39,6 +39,20 @@ runner/cache/         实例共用的 /cache（rustup、cargo、Android SDK）
 不限核、不限内存是有意的取舍。如果出现内存不够或打包变慢，可以选择绑核（taskset）、
 限 `CARGO_BUILD_JOBS`，或在打包时段停掉 runner。
 
+例外是 kilikili_slint：debug 编译一份就要 15–25G，cargo test 会并行编 lib 和单元
+测试两份，三个实例同时跑就是 6 份、上百 G，2026-12-18 把整机内存和 swap 撑满、
+内核 OOM 杀 rustc。现在 `/cache/cargo/config.toml` 把 `build.rustc-wrapper` 指向
+`/cache/bin/rustc-gate`（`rustc-gate.sh`，入口脚本每次启动时装），整机同时最多
+2 个 kilikili_slint 在编，其余排队，别的 crate 不受影响。名额由容器环境变量
+`KK_GATE_SLOTS` 调；锁文件在 `/cache/locks`。
+
+## 磁盘
+
+常驻 target（`runner/dataN/persist/target`）由 `tool/ci-persist-target.sh` 管：每个
+job 开始前删 3 天没动的增量编译目录，整个目录还超过 150G 就清空冷编译（容器环境
+变量 `KK_PERSIST_STALE_DAYS`、`KK_PERSIST_MAX_GB` 可调）。2026-12-18 之前没有这一
+步，三个实例涨到 1.3T。
+
 ## 重建镜像 / 加减实例
 
 ```bash

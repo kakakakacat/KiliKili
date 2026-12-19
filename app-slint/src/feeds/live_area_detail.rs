@@ -36,7 +36,6 @@ use std::sync::Arc;
 
 use bili_api::http::TransportConfig;
 use bili_api::transport_reqwest::ReqwestTransport;
-use bili_core::image_url;
 use bili_domain::live::{LiveArea, LiveFeedEndHint, LiveSecondPage, live_feed_reached_end};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::Handle;
@@ -700,12 +699,21 @@ fn toggle_first_frame() {
     });
 }
 
-fn icon_url(area: &LiveArea) -> String {
-    area.pic
-        .as_deref()
-        .filter(|u| !u.is_empty())
-        .map(|u| image_url::thumbnail(u, image_url::DEFAULT_QUALITY))
-        .unwrap_or_default()
+fn area_cells(areas: &[LiveArea], covers: &Covers) -> Vec<LiveAreaCell> {
+    areas
+        .iter()
+        .map(|area| {
+            let url = super::live_area::icon_url(area);
+            LiveAreaCell {
+                name: area.name.clone().unwrap_or_default().into(),
+                icon: covers
+                    .cached(&url)
+                    .map(Image::from_rgba8)
+                    .unwrap_or_default(),
+                icon_url: url.into(),
+            }
+        })
+        .collect()
 }
 
 /// 「显示菜单」：摆宫格并取图标。
@@ -717,22 +725,7 @@ fn open_menu() {
         if s.areas.is_empty() {
             return;
         }
-        let cells: Vec<LiveAreaCell> = s
-            .areas
-            .iter()
-            .map(|a| {
-                let url = icon_url(a);
-                LiveAreaCell {
-                    name: a.name.clone().unwrap_or_default().into(),
-                    icon: s
-                        .covers
-                        .cached(&url)
-                        .map(Image::from_rgba8)
-                        .unwrap_or_default(),
-                    icon_url: url.into(),
-                }
-            })
-            .collect();
+        let cells = area_cells(&s.areas, &s.covers);
         let pending: Vec<(usize, String)> = cells
             .iter()
             .enumerate()

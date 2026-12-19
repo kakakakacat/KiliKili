@@ -1,3 +1,5 @@
+import { Design } from "design.slint";
+import { DiscoveryIcon, DiscoveryStyle, DiscoveryTab } from "discovery_style.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 // 直播搜索（#574，EPIC #355 模块 9）。照基线 `LiveSearchPage` /
 // `LiveSearchChildPage`：
@@ -14,8 +16,6 @@ import { PullToRefresh } from "pull_to_refresh.slint";
 // 取数、分页、到底判断、纯数字直接进房间都在 Rust（src/feeds/live_search.rs），
 // 这里只摆放、把点击交回去。
 import { Theme } from "theme.slint";
-import { Tab } from "history_page.slint";
-import { IconButton } from "popular_page.slint";
 import { VideoCard } from "cover_card.slint";
 import { FeedGrid, FeedSlots, FeedPhase, FooterPhase } from "feed_grid.slint";
 import { EmptyState, Footer } from "fav_page.slint";
@@ -82,7 +82,10 @@ export global LiveSearch {
 component UserRow inherits Rectangle {
     in property <LiveSearchUser> item;
     callback clicked();
-    background: touch.has-hover ? Theme.hover-fill : transparent;
+    background: touch.pressed ? Design.pressed : touch.has-hover ? Design.hover : Design.glass-surface;
+    border-radius: Design.control-radius;
+    border-width: 1px;
+    border-color: DiscoveryStyle.edge;
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => {
@@ -243,10 +246,10 @@ component UserGrid inherits PullToRefresh {
             }
             for item[i] in LiveSearch.user-slots: UserRow {
                 property <SlotSpot> spot: LiveSearch.user-spots[i];
-                x: spot.cross;
-                y: spot.main;
-                width: spot.cross-size;
-                height: root.cell-h;
+                x: spot.cross + DiscoveryStyle.inset;
+                y: spot.main + DiscoveryStyle.gap / 2;
+                width: max(1px, spot.cross-size - 2 * DiscoveryStyle.inset);
+                height: root.cell-h - DiscoveryStyle.gap;
                 visible: spot.index >= 0;
                 item: item;
                 clicked => {
@@ -269,7 +272,8 @@ component UserGrid inherits PullToRefresh {
 
 export component LiveSearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: DiscoveryStyle.canvas;
+    property <length> segment-w: min(384px, max(1px, root.width - 2 * DiscoveryStyle.inset));
 
     public function focus-input() {
         input.focus();
@@ -277,13 +281,13 @@ export component LiveSearchPage inherits Rectangle {
 
     VerticalLayout {
         Rectangle {
-            height: 56px;
+            height: DiscoveryStyle.hit + 2 * DiscoveryStyle.gap;
             HorizontalLayout {
-                padding-left: 6px;
-                padding-right: 10px;
-                spacing: 6px;
-                IconButton {
-                    y: (parent.height - self.height) / 2;
+                padding-left: DiscoveryStyle.inset;
+                padding-right: DiscoveryStyle.inset;
+                spacing: DiscoveryStyle.gap;
+                DiscoveryIcon {
+                    label: "返回";
                     icon: @image-url("icons/back.svg");
                     clicked => {
                         root.back();
@@ -292,9 +296,13 @@ export component LiveSearchPage inherits Rectangle {
 
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 40px;
+                    height: DiscoveryStyle.hit;
+                    border-radius: self.height / 2;
+                    border-width: 1px;
+                    border-color: input.has-focus ? Theme.primary : DiscoveryStyle.edge;
+                    background: Design.glass-surface;
                     HorizontalLayout {
-                        padding-left: 6px;
+                        padding-left: DiscoveryStyle.gap * 2;
                         spacing: 4px;
                         Rectangle {
                             Text {
@@ -325,7 +333,7 @@ export component LiveSearchPage inherits Rectangle {
 
                         // 清空（基线 suffixIcon）：有字清字，没字返回。
                         Rectangle {
-                            width: 32px;
+                            width: DiscoveryStyle.hit;
                             Image {
                                 source: @image-url("icons/close.svg");
                                 width: 20px;
@@ -348,8 +356,8 @@ export component LiveSearchPage inherits Rectangle {
                     }
                 }
 
-                IconButton {
-                    y: (parent.height - self.height) / 2;
+                DiscoveryIcon {
+                    label: "搜索";
                     icon: @image-url("icons/search.svg");
                     clicked => {
                         LiveSearch.submit();
@@ -361,15 +369,24 @@ export component LiveSearchPage inherits Rectangle {
         // 结果常驻（`visible` 而不是 `if`），切走再回来滚动位置还在；没搜之前
         // 整块透明（基线 `Opacity(hasData ? 1 : 0)`）。
         Rectangle {
+            if !LiveSearch.has-data: Text {
+                width: max(1px, parent.width - 2 * DiscoveryStyle.inset);
+                y: parent.height / 4;
+                text: "搜索房间或主播\n也可以输入房间号直接进入";
+                font-size: 14px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: Design.text-secondary;
+            }
             tab-bar := Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: 46px;
                 visible: LiveSearch.has-data;
-                for t[i] in LiveSearch.tabs: Tab {
-                    x: i * parent.width / LiveSearch.tabs.length;
-                    width: parent.width / LiveSearch.tabs.length;
+                for t[i] in LiveSearch.tabs: DiscoveryTab {
+                    x: (parent.width - root.segment-w) / 2 + i * root.segment-w / LiveSearch.tabs.length;
+                    width: root.segment-w / LiveSearch.tabs.length;
                     text: t;
                     selected: LiveSearch.tab == i;
                     clicked => {
@@ -388,10 +405,10 @@ export component LiveSearchPage inherits Rectangle {
                 pull-enabled: true;
                 refreshing: LiveSearch.room-phase == FeedPhase.loading;
                 refresh => { LiveSearch.refresh(0); }
-                x: 12px;
-                y: tab-bar.height + 12px;
-                width: parent.width - 24px;
-                height: parent.height - tab-bar.height - 12px;
+                x: DiscoveryStyle.inset;
+                y: tab-bar.height + DiscoveryStyle.gap;
+                width: parent.width - 2 * DiscoveryStyle.inset;
+                height: parent.height - tab-bar.height - DiscoveryStyle.gap;
                 visible: LiveSearch.has-data && LiveSearch.tab == 0;
                 main-spacing: 8px;
                 cross-spacing: 8px;

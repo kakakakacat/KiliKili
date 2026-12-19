@@ -22,7 +22,7 @@ settings:
     # （"link edit information does not fill the __LINKEDIT segment"）。
     STRIP_BITCODE_FROM_COPIED_FILES: NO
     # 版本号由 ios-build.sh 从 Cargo.toml 与构建序号传入；这里只是兜底。
-    MARKETING_VERSION: "0.2.1"
+    MARKETING_VERSION: "0.3.1"
     CURRENT_PROJECT_VERSION: "1"
 targets:
   KiliKili:
@@ -31,6 +31,7 @@ targets:
     sources:
       - path: main.c
       - path: bridge.m
+      - path: media_session.m
       - path: ../apple/render.m
       - path: Assets.xcassets
       # #637：保留目录与上游文件名，运行时直接把 bundle 路径交给 mpv。

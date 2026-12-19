@@ -1,0 +1,24 @@
+{
+  "issue": 989,
+  "status": "owner-approved",
+  "source_review": "acb866b9: spec-989.json / space-v2.js / space-peripheral.js / review-989.css",
+  "principles": [
+    "空间页保留现有路由与能力，不从设计样例复制昵称、计数、分组或网络数据。",
+    "浅 / 深语义色走 Design，官方头像、头图、勋章、认证颜色及推广条仍由现有数据和规则提供。不逐帧模糊列表。"
+  ],
+  "layout": {
+    "compact": "token: Design.compact(<600px)。窄幅可点击头图为 clamp(内容宽/8, 44px, 52px)。头像、昵称和原始资料共列，关系数据与操作在其下；极窄时分行，不缩小 44px 操作区。",
+    "desktop": "不显示头图，使用玻璃资料条，身份与关系区域 5:3。按已有网格规则铺满内容区；个人关注的真实分组在左侧，非本人不显示管理入口。",
+    "media": "继续使用现有 CoverSlots、列表分页与数据模块。视频 16:10，时长优先在下角但与稿件角标不争同一位置；图文／收藏、音乐、漫画与追番仍用来源各自比例。",
+    "rows": "derived: 关系名单行高 max(44, Type.body.line + Type.meta.line + 0.75 × Design.content-gap)，Slint 将同一高度传给现有虚拟槽位；共同关注页保持现有网格与数据模型。其他页面复用旧列表接口的默认视觉不变。",
+    "tools": "空间搜索保留原 TextInput/IME，合集与最近投币点赞继续原分页。网页投稿仅更新 Slint 外栏及原有卡片显示，不触碰 H5 或平台桥。",
+    "forms": "账号资料和空间设置沿原字段/分组顺序；区域宽度上限 18×SpaceStyle.hit。举报窄屏一列、宽屏两列且底部操作固定；勋章、充电、大航海沿用原来源字段和原排名。",
+    "group-sort": "保持现有固定分组上锁及自建分组的上移/下移操作，不把概念稿的拖手柄误做成新业务。分组没有选项时保存至默认分组，处理中由原状态禁用。"
+  },
+  "motion": {
+    "tab": "走既有 TabPager/TabStrip；强调文字和 2px 指示线跟随选中或拖动；不添加新手势。",
+    "desktop-group": "选色与按钮按压过渡走 Motion.press；键盘 Enter/Space 与点击使用相同选择下标，长按和右击仅对自建分组生效。",
+    "overlays": "跟随现有过渡与宿主返回。预约沿用 BottomSheet 的 1:1 下拉、滚动接力、速度停靠及 Motion.enter/exit/settle；减弱动效由全局 token 接管。其余菜单保留原 PopIn/FadeIn 与退出路径。"
+  },
+  "qa": "docs/qa/SPACE-FOLLOW-989.md"
+}

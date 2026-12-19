@@ -1,3 +1,4 @@
+import { MineToolAction, MineToolConfirm, MineToolsStyle } from "mine_tools_chrome.slint";
 import { Design } from "design.slint";
 import { PullToRefresh } from "pull_to_refresh.slint";
 import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
@@ -10,7 +11,6 @@ import { TabPager, TabStrip, ActiveTabPage } from "tab_swipe.slint";
 // `bili_domain::mine`），这里只摆放、把点击交回去。
 import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { CardText } from "cover_card.slint";
 import { FeedPhase, FooterPhase } from "feed_grid.slint";
 import { IconButton } from "popular_page.slint";
 import { FadeIn, PopIn } from "pop_in.slint";
@@ -141,35 +141,112 @@ export component Badge inherits Rectangle {
     }
 }
 
-// 一张卡片：照首页的 CoverCard（封面 + 两行标题 + 右下日期），多了进度条、
+// #986：工具页对齐同一内容画布。密度随阅读宽度变化，不依赖滚动列表的可见槽数。
+export global ToolsLayout {
+    public pure function inset(width: length) -> length {
+        return (width - MineToolsStyle.column(width, MineToolsStyle.max-width)) / 2;
+    }
+    public pure function thumbnail(width: length, lanes: int) -> length {
+        return lanes > 1 ? clamp(width * 0.12, 100px, 148px)
+            : clamp(width * 0.242, 72px, 116px);
+    }
+    out property <length> row-gap: Design.content-gap * 0.625;
+    out property <length> detail-size: Theme.title-font-size * 0.83;
+    out property <length> thumb-radius: Design.cover-radius * 0.8;
+    out property <length> label-radius: Design.cover-radius * 0.43;
+    out property <length> header-height: MineToolsStyle.header-height;
+    out property <length> action-size: MineToolsStyle.target;
+}
+
+export component ToolButton inherits MineToolAction {
+    icon-only: true;
+    pill: true;
+}
+
+// 旧 SelectBar 仍用于非 #986 的收藏夹、离线缓存；只给两条工具路由换新外观。
+export component ToolSelectBar inherits HorizontalLayout {
+    in property <int> count;
+    in property <bool> copy-move;
+    callback cancel();
+    callback select-all();
+    callback copy();
+    callback move();
+    callback remove();
+    height: ToolsLayout.header-height;
+    padding-left: ToolsLayout.inset(self.width);
+    padding-right: self.padding-left;
+    spacing: 2px;
+    ToolButton {
+        y: (parent.height - self.height) / 2;
+        icon: @image-url("icons/close.svg");
+        label: "退出多选";
+        clicked => { root.cancel(); }
+    }
+    Text {
+        text: root.width - 2 * ToolsLayout.inset(root.width) >= 400px
+            ? "已选 " + root.count + " 项（仅已加载）" : "已选 " + root.count;
+        accessible-label: "已选 " + root.count + " 项（仅已加载）";
+        color: Theme.primary;
+        font-size: 14px;
+        font-weight: 600;
+        horizontal-stretch: 1;
+        min-width: 0px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    MineToolAction {
+        y: (parent.height - self.height) / 2;
+        width: 44px;
+        label: "全选";
+        clicked => { root.select-all(); }
+    }
+    if root.copy-move: MineToolAction {
+        y: (parent.height - self.height) / 2;
+        width: 44px;
+        label: "复制";
+        active: root.count > 0;
+        clicked => { root.copy(); }
+    }
+    if root.copy-move: MineToolAction {
+        y: (parent.height - self.height) / 2;
+        width: 44px;
+        label: "移动";
+        active: root.count > 0;
+        clicked => { root.move(); }
+    }
+    MineToolAction {
+        y: (parent.height - self.height) / 2;
+        width: 44px;
+        label: "移除";
+        destructive: true;
+        active: root.count > 0;
+        clicked => { root.remove(); }
+    }
+}
+
+// 一张横排行：照首页的 CoverCard（封面 + 两行标题 + 右下日期），多了进度条、
 // 角标、多选遮罩与右下角的菜单按钮（基线 `CoverScrimCard.trailing`）。
 component HistoryTile inherits Rectangle {
     in property <HistoryCard> item;
-    in property <bool> flat;
+    in property <length> thumbnail-width;
+    // 最窄的封面无法同时分三层放角标、时间和分集名；分集名改放到标题旁的元信息。
+    property <bool> sub-on-cover: thumbnail-width >= 90px;
     callback clicked();
     callback long-pressed();
     // 菜单按钮的窗口坐标（右下角），菜单从那里弹出。
     callback menu(length, length);
-    property <length> inset: flat ? 0px : 8px;
     // 长按：按下后 500ms 还没松开就算（基线移动端长按、桌面右键都进多选）。
     property <bool> armed;
     property <bool> swallow-click;
 
-    border-radius: flat ? 0px : Theme.card-radius;
-    clip: !flat;
-    background: flat ? transparent : Theme.surface-container-low;
-    drop-shadow-blur: flat ? 0px : 3px;
-    drop-shadow-offset-y: flat ? 0px : 1px;
-    drop-shadow-color: flat || Theme.dark ? transparent : #00000022;
+    border-radius: Design.cover-radius;
+    background: item.checked ? Theme.primary-container
+        : touch.has-hover ? Design.hover : transparent;
 
-    if flat: Rectangle {
-        x: -Theme.hover-bleed;
-        y: -Theme.hover-bleed;
-        width: parent.width + 2 * Theme.hover-bleed;
-        height: parent.height + 2 * Theme.hover-bleed;
-        border-radius: Theme.card-radius + Theme.hover-bleed;
-        background: touch.has-hover ? Theme.hover-fill : transparent;
-        animate background { duration: 120ms; }
+    if !item.checked: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Design.border-subtle;
     }
 
     touch := TouchArea {
@@ -203,12 +280,12 @@ component HistoryTile inherits Rectangle {
     }
 
     cover-area := Rectangle {
-        x: 0;
-        y: 0;
-        width: parent.width;
-        height: parent.height - Theme.card-text-extent;
+        x: 2px;
+        y: (parent.height - self.height) / 2;
+        width: root.thumbnail-width;
+        height: self.width * Design.cover-aspect;
         background: Theme.surface-container-highest;
-        border-radius: flat ? Theme.card-radius : 0px;
+        border-radius: ToolsLayout.thumb-radius;
         clip: true;
 
         Image {
@@ -218,21 +295,7 @@ component HistoryTile inherits Rectangle {
             image-fit: cover;
         }
 
-        // 顶部信息条：右侧「看到哪」（基线 topDuration）。
-        if item.progress != "": Rectangle {
-            y: 0;
-            height: 48px;
-            background: @linear-gradient(180deg, #000000cc 0%, #00000000 100%);
-            Text {
-                x: parent.width - self.width - 8px;
-                y: 5px;
-                text: item.progress;
-                color: white;
-                font-size: 12px;
-            }
-        }
-
-        if item.sub != "": Rectangle {
+        if root.sub-on-cover && item.sub != "": Rectangle {
             y: parent.height - self.height;
             height: 30px;
             background: @linear-gradient(0deg, #00000099 0%, #00000000 100%);
@@ -247,6 +310,30 @@ component HistoryTile inherits Rectangle {
             }
         }
 
+        if item.progress != "": Rectangle {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - (item.show-bar ? 5px : 3px) - (root.sub-on-cover && item.sub != "" ? 16px : 0px);
+            width: min(parent.width - 8px, time.preferred-width + 8px);
+            height: time.preferred-height + 2px;
+            border-radius: ToolsLayout.label-radius;
+            background: Design.scrim;
+            time := Text {
+                x: 4px;
+                width: parent.width - 8px;
+                text: item.progress;
+                color: Design.on-image;
+                font-size: 10px;
+                overflow: elide;
+            }
+        }
+
+        if item.badge != "": Badge {
+            x: parent.width - self.width - 4px;
+            y: 4px;
+            text: item.badge;
+            muted: item.badge-muted;
+        }
+
         if item.show-bar: Rectangle {
             y: parent.height - 3px;
             height: 3px;
@@ -259,26 +346,18 @@ component HistoryTile inherits Rectangle {
         }
     }
 
-    if item.badge != "": Badge {
-        x: root.width - self.width - 6px;
-        y: item.badge-low ? 54px : 6px;
-        text: item.badge;
-        muted: item.badge-muted;
-    }
-
-    text-area := Rectangle {
-        x: 0;
-        y: cover-area.height;
-        width: parent.width;
-        height: Theme.card-text-extent;
-        property <length> line-mid: 6px + Theme.title-font-size * Theme.title-line-height * 1.5;
-
+    Rectangle {
+        x: cover-area.x + cover-area.width + ToolsLayout.row-gap;
+        y: 0;
+        width: max(0px, parent.width - self.x);
+        height: parent.height;
         more := Rectangle {
-            x: parent.width - self.width - 2px;
-            y: parent.line-mid - self.height / 2;
-            width: 29px;
-            height: 29px;
-            border-radius: 14.5px;
+            x: parent.width - self.width;
+            y: 0px;
+            width: 44px;
+            height: 44px;
+            border-radius: 22px;
+            visible: !item.checked;
             background: more-touch.has-hover ? Theme.hover-fill : transparent;
             Image {
                 source: @image-url("icons/more_vert.svg");
@@ -295,61 +374,47 @@ component HistoryTile inherits Rectangle {
             }
         }
 
-        date-label := Text {
-            x: more.x - self.width - 2px;
-            y: parent.line-mid - self.height / 2;
-            text: item.date;
-            font-size: 11px;
-            color: Theme.outline;
-        }
-
-        pill := Rectangle {
-            x: inset;
-            y: 6px + (Theme.title-font-size * Theme.title-line-height - self.height) / 2;
-            visible: item.up-name != "";
-            width: item.up-name == "" ? 0 : pill-text.preferred-width + 10px;
-            height: pill-text.preferred-height + 2px;
-            border-radius: self.height / 2;
-            background: Theme.primary;
-            pill-text := Text {
-                text: item.up-name;
-                font-size: 11px;
-                font-weight: 500;
-                color: Theme.on-primary;
+        VerticalLayout {
+            x: 0;
+            width: max(0px, parent.width - more.width);
+            height: parent.height;
+            spacing: 2px;
+            alignment: center;
+            Text {
+                text: item.title;
+                font-size: Theme.title-font-size;
+                font-weight: 600;
+                color: Design.text-primary;
+                height: Theme.title-font-size * Theme.title-line-height * 2;
+                vertical-alignment: center;
+                wrap: word-wrap;
                 overflow: elide;
-                width: min(self.preferred-width, text-area.width * 0.5);
             }
-        }
-
-        Text {
-            x: inset;
-            y: 6px;
-            width: date-label.x - 6px - inset;
-            height: Theme.title-font-size * Theme.title-line-height * 2;
-            text: (item.up-name == "" ? "" : CardText.indent(pill.width + 4px)) + item.title;
-            font-size: Theme.title-font-size;
-            color: Theme.on-surface;
-            wrap: word-wrap;
-            overflow: elide;
-            vertical-alignment: top;
+            if item.up-name != "" || item.date != "" || (!root.sub-on-cover && item.sub != ""): Text {
+                text: (!root.sub-on-cover && item.sub != "" ? item.sub + (item.date != "" ? " · " : "") : "")
+                    + item.up-name + (item.up-name != "" && item.date != "" ? " · " : "") + item.date;
+                color: Design.text-secondary;
+                font-size: ToolsLayout.detail-size;
+                overflow: elide;
+            }
         }
     }
 
-    // 多选遮罩（基线 selectMask）：选中时压暗、中间一个勾。
+    // 保留行点击；选中反馈不盖住标题与封面。
     if item.checked: Rectangle {
-        border-radius: root.border-radius;
-        background: #00000080;
-        Rectangle {
-            width: 40px;
-            height: 40px;
-            border-radius: 20px;
-            background: Theme.primary;
-            Image {
-                source: @image-url("icons/check.svg");
-                width: 26px;
-                height: 26px;
-                colorize: Theme.on-primary;
-            }
+        width: 26px;
+        height: self.width;
+        x: parent.width - self.width - 8px;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: Design.glass-surface;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        Image {
+            source: @image-url("icons/check.svg");
+            width: 16px;
+            height: 16px;
+            colorize: Theme.primary;
         }
     }
 }
@@ -418,16 +483,17 @@ export component HistoryGrid inherits PullToRefresh {
         list.content-y = 0;
     }
 
-    property <bool> flat: Theme.flat(self.width);
-    property <length> pad: flat ? Theme.flat-grid-padding : 0px;
-    property <length> gap-x: flat ? Theme.flat-cross-spacing : Theme.grid-cross-spacing;
-    property <length> gap-y: flat ? Theme.flat-main-spacing : Theme.grid-main-spacing;
-    property <length> margin: flat ? 0px : Theme.card-margin;
-    property <length> top: flat ? Theme.hover-bleed : Theme.card-margin;
-    property <length> avail: self.width - 2 * pad;
-    property <int> cols: max(1, ceil(avail / (Theme.card-max-width + gap-x)));
+    property <length> pad: ToolsLayout.inset(self.width);
+    property <length> avail: max(1px, self.width - 2 * pad);
+    // 每列保留可读的标题空间；横屏与桌面共用双列，不改变 SlotArea 数据模型。
+    property <int> cols: avail >= 620px ? 2 : 1;
+    property <length> gap-x: cols > 1 ? clamp(self.width * 0.02, Design.content-gap, 22px) : 0px;
+    property <length> gap-y: 0px;
+    property <length> margin: 0px;
+    property <length> top: 0px;
+    property <length> tile-thumbnail: ToolsLayout.thumbnail(self.width, cols);
     property <length> cell-w: (avail - gap-x * (cols - 1)) / cols;
-    property <length> cell-h: cell-w / Theme.cover-ratio + Theme.card-text-extent;
+    property <length> cell-h: max(tile-thumbnail * Design.cover-aspect, 3 * Theme.title-font-size * Theme.title-line-height) + 2 * ToolsLayout.row-gap;
     property <int> rows: ceil(items.length / cols);
     property <length> prefetch: cell-h + self.height / 2;
     property <bool> show-list: phase == FeedPhase.ready && items.length > 0;
@@ -459,11 +525,11 @@ export component HistoryGrid inherits PullToRefresh {
             height: cell-h + gap-y;
             for c in cols: Rectangle {
                 x: pad + c * (cell-w + gap-x) + margin;
-                y: top;
-                width: cell-w - 2 * margin;
-                height: cell-h - 2 * margin;
-                border-radius: Theme.card-radius;
-                background: Theme.surface-container-highest;
+                y: (cell-h - self.height) / 2;
+                width: tile-thumbnail;
+                height: tile-thumbnail * Design.cover-aspect;
+                border-radius: ToolsLayout.thumb-radius;
+                background: Design.pressed;
             }
         }
     }
@@ -516,7 +582,7 @@ export component HistoryGrid inherits PullToRefresh {
                 property <SlotSpot> spot: root.set.spots[i];
                 visible: spot.index >= 0;
                 item: row;
-                flat: flat;
+                thumbnail-width: tile-thumbnail;
                 x: spot.cross + margin;
                 y: spot.main + top;
                 width: cell-w - 2 * margin;
@@ -818,7 +884,7 @@ export component Tab inherits Rectangle {
 
 export component HistoryPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     // 调试出图（KK_HISTORY_MENU=1）：弹出右上角菜单。
     public function show-menu() {
@@ -827,12 +893,13 @@ export component HistoryPage inherits Rectangle {
 
     VerticalLayout {
         if !History.selecting: HorizontalLayout {
-            height: 52px;
-            padding-left: 6px;
-            padding-right: 6px;
+            height: ToolsLayout.header-height;
+            padding-left: ToolsLayout.inset(root.width);
+            padding-right: ToolsLayout.inset(root.width);
             spacing: 4px;
-            IconButton {
+            ToolButton {
                 y: (parent.height - self.height) / 2;
+                label: "返回";
                 icon: @image-url("icons/back.svg");
                 clicked => {
                     root.back();
@@ -841,29 +908,33 @@ export component HistoryPage inherits Rectangle {
 
             Text {
                 text: "观看记录";
-                font-size: 18px;
-                color: Theme.on-surface;
+                overflow: elide;
+                font-size: clamp(root.width * 0.0515, 17px, 22px);
+                font-weight: 700;
+                color: Design.text-primary;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
 
-            IconButton {
+            ToolButton {
                 y: (parent.height - self.height) / 2;
+                label: "搜索";
                 icon: @image-url("icons/search.svg");
                 clicked => {
                     History.search();
                 }
             }
 
-            more := IconButton {
+            more := ToolButton {
                 y: (parent.height - self.height) / 2;
+                label: "更多选项";
                 icon: @image-url("icons/more_vert.svg");
                 clicked => {
                     menu.show();
                 }
             }
         }
-        if History.selecting: SelectBar {
+        if History.selecting: ToolSelectBar {
             count: History.checked-count;
             cancel => {
                 History.cancel-select();
@@ -878,57 +949,67 @@ export component HistoryPage inherits Rectangle {
 
         // 暂停时的提示条（基线 `_buildPauseTip`）。
         if History.paused: Rectangle {
-            height: 38px;
-            background: Theme.secondary-container.with-alpha(0.8);
-            HorizontalLayout {
-                padding-left: 16px;
-                padding-right: 6px;
-                spacing: 4px;
-                Image {
-                    source: @image-url("icons/info.svg");
-                    width: 18px;
-                    height: 18px;
-                    y: (parent.height - self.height) / 2;
-                    colorize: Theme.on-secondary-container;
-                }
-
-                Text {
-                    text: " 历史记录功能已关闭";
-                    color: Theme.on-secondary-container;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                }
-
-                Rectangle {
-                    width: open-text.preferred-width + 20px;
-                    open-text := Text {
-                        text: "点击开启";
-                        color: Theme.primary;
+            height: ToolsLayout.action-size;
+            Rectangle {
+                height: parent.height;
+                x: ToolsLayout.inset(root.width);
+                width: max(0px, parent.width - 2 * self.x);
+                border-radius: Design.cover-radius;
+                border-width: 1px;
+                border-color: Design.glass-edge;
+                background: Design.glass-surface;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 6px;
+                    spacing: 4px;
+                    Image {
+                        source: @image-url("icons/info.svg");
+                        width: 18px;
+                        height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Theme.on-secondary-container;
                     }
 
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            History.toggle-pause();
-                        }
+                    Text {
+                        text: " 历史记录功能已关闭";
+                        color: Theme.on-secondary-container;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    MineToolAction {
+                        label: "点击开启";
+                        primary: true;
+                        clicked => { History.toggle-pause(); }
                     }
                 }
             }
         }
 
         if History.tabs.length > 1: Rectangle {
-            height: 47px;
+            height: ToolsLayout.header-height;
             TabStrip {
                 labels: History.tabs;
                 current: History.current-tab;
                 position: pager.position;
+                x: ToolsLayout.inset(root.width);
+                width: max(0px, parent.width - 2 * self.x);
+                y: (parent.height - self.height) / 2;
+                height: ToolsLayout.action-size;
+                side-padding: 3px;
+                spacing: 3px;
+                chip: true;
+                chip-on: Design.glass-surface;
+                chip-off: Design.pressed;
                 select(i) => { History.select-tab(i); }
             }
 
             Rectangle {
+                x: ToolsLayout.inset(root.width);
+                width: max(0px, parent.width - 2 * self.x);
                 y: parent.height - 1px;
                 height: 1px;
-                background: Theme.outline-variant.with-alpha(0.5);
+                background: Design.border-subtle;
             }
         }
 
@@ -978,8 +1059,8 @@ export component HistoryPage inherits Rectangle {
     menu := PopupWindow {
         width: 180px;
         height: 3 * 38px + 16px;
-        x: root.width - self.width - 8px;
-        y: 48px;
+        x: root.width - self.width - ToolsLayout.inset(root.width);
+        y: ToolsLayout.header-height - 4px;
         PopIn {
             // 玻璃菜单（#769）：半透明底、亮边、淡投影，圆角 14。
             border-radius: 14px;
@@ -1020,9 +1101,11 @@ export component HistoryPage inherits Rectangle {
         }
     }
 
-    if History.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: History.confirm-text != "";
+        title: "提示";
         text: History.confirm-text;
-        ok: History.confirm-ok;
+        confirm: History.confirm-ok;
         accept => {
             History.confirm-accept();
         }
@@ -1034,7 +1117,7 @@ export component HistoryPage inherits Rectangle {
 
 export component HistorySearchPage inherits Rectangle {
     callback back();
-    background: Theme.surface;
+    background: Design.canvas;
 
     public function focus-input() {
         input.focus();
@@ -1043,14 +1126,15 @@ export component HistorySearchPage inherits Rectangle {
     VerticalLayout {
         // 输入框常驻（多选条叠在上面）：外面要能给它焦点。
         Rectangle {
-            height: 56px;
+            height: ToolsLayout.header-height;
             HorizontalLayout {
                 visible: !HistorySearch.selecting;
-                padding-left: 6px;
-                padding-right: 10px;
+                padding-left: ToolsLayout.inset(root.width);
+                padding-right: ToolsLayout.inset(root.width);
                 spacing: 6px;
-                IconButton {
+                ToolButton {
                     y: (parent.height - self.height) / 2;
+                    label: "返回";
                     icon: @image-url("icons/back.svg");
                     clicked => {
                         root.back();
@@ -1059,9 +1143,11 @@ export component HistorySearchPage inherits Rectangle {
 
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 40px;
-                    border-radius: 20px;
-                    background: Theme.on-secondary-container.with-alpha(0.05);
+                    height: ToolsLayout.action-size;
+                    border-radius: self.height / 2;
+                    background: Design.glass-surface;
+                    border-width: 1px;
+                    border-color: Design.glass-edge;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 4px;
@@ -1115,8 +1201,9 @@ export component HistorySearchPage inherits Rectangle {
                     }
                 }
 
-                IconButton {
+                ToolButton {
                     y: (parent.height - self.height) / 2;
+                    label: "搜索";
                     icon: @image-url("icons/search.svg");
                     clicked => {
                         HistorySearch.submit();
@@ -1124,8 +1211,8 @@ export component HistorySearchPage inherits Rectangle {
                 }
             }
             if HistorySearch.selecting: Rectangle {
-                background: Theme.surface;
-                SelectBar {
+                background: Design.canvas;
+                ToolSelectBar {
                     count: HistorySearch.checked-count;
                     cancel => {
                         HistorySearch.cancel-select();
@@ -1178,9 +1265,11 @@ export component HistorySearchPage inherits Rectangle {
         }
     }
 
-    if HistorySearch.confirm-text != "": ConfirmLayer {
+    MineToolConfirm {
+        shown: HistorySearch.confirm-text != "";
+        title: "提示";
         text: HistorySearch.confirm-text;
-        ok: HistorySearch.confirm-ok;
+        confirm: HistorySearch.confirm-ok;
         accept => {
             HistorySearch.confirm-accept();
         }

@@ -13,7 +13,7 @@
 //!   #618，其余随 #619–#628；没填之前右栏 / 二级页
 //!   提示「还没迁移过来」与对应的单号。
 //! - **设置搜索**（#629，页号 [`SEARCH_PAGE`]，基线 `SettingsSearchPage`）：首页
-//!   搜索框进来，边输边搜九个分类的全部设置项（范围、顺序与匹配规则在
+//!   搜索框进来，边输边搜分类设置项（基线的顺序与匹配规则在
 //!   `bili_domain::settings::search`，标题 / 副标题按当前设置由各分类模块给）。
 //!   结果就是普通的设置项行，点了直接在结果页里操作（同一套 `tap` / 对话框），
 //!   改完不重新筛（基线也只在输入变化时筛）。回到首页时右栏换回进搜索前的分类。
@@ -72,10 +72,12 @@ pub mod font_pick;
 mod fs_sc;
 pub mod item;
 pub mod logs;
+mod message_preferences;
 mod play;
 mod privacy;
 mod recommend;
 mod reply;
+mod search_preferences;
 mod speed;
 mod sponsor_set;
 mod style;
@@ -103,16 +105,18 @@ pub const CATEGORY_PAGE: i32 = 81;
 /// 设置搜索页（#629）。
 pub const SEARCH_PAGE: i32 = 87;
 
+const SEARCH_PREFERENCES: usize = 11;
+const MESSAGE_PREFERENCES: usize = 12;
 /// 控件演示（只有调试入口能进）。
-const DEMO: usize = 11;
+const DEMO: usize = 13;
 /// 设置搜索页显示的「分类」：`items` 是搜索结果（不经 [`select`]）。
-const SEARCH: usize = 12;
+const SEARCH: usize = 14;
 
 /// 基线 `SettingType` 的标题、首页的副标题，以及还没迁移时提示的单号。
-const CATEGORIES: [(&str, &str, &str); 11] = [
+const CATEGORIES: [(&str, &str, &str); 13] = [
     ("隐私设置", "账号、黑名单", "#616"),
-    ("推荐流设置", "刷新保留内容、过滤器", "#616"),
-    ("音视频设置", "画质、音质、解码、缓冲、音频输出等", "#617"),
+    ("推荐流设置", "过滤器与刷新偏好", "#616"),
+    ("音视频设置", "画质、音质、解码、音频输出等", "#617"),
     (
         "播放器设置",
         "双击/长按、全屏、后台播放、弹幕、字幕、底部进度条等",
@@ -120,19 +124,30 @@ const CATEGORIES: [(&str, &str, &str); 11] = [
     ),
     ("弹幕设置", "点击弹幕、弹幕行高、彩色弹幕、合并弹幕", "#620"),
     ("评论设置", "过滤、屏蔽、记录、默认展示等", "#621"),
-    ("动态设置", "过滤、屏蔽、默认展示等", "#621"),
-    (
-        "外观设置",
-        "横屏适配（平板）、侧栏、列宽、首页、动态红点、主题、字号、图片、帧率等",
-        "#622",
-    ),
-    (
-        "其它设置",
-        "震动、搜索、收藏、ai、评论、动态、代理、更新检查等",
-        "#624",
-    ),
+    ("动态设置", "关注 UP 主、动态未读与内容过滤", "#621"),
+    ("外观设置", "主题、字号、侧栏、首页、图片与屏幕帧率", "#622"),
+    ("其它设置", "手势、震动、快捷收藏、代理、缓存等", "#624"),
     ("WebDAV 设置", "", "#626"),
     ("关于", "", "#627"),
+    ("搜索偏好", "搜索建议、搜索发现与本地历史", "#1038"),
+    ("消息偏好", "未读标记、消息类型与收到的赞", "#1038"),
+];
+
+// 导航用稳定分类编号，显示顺序不再被调试入口和已有路由绑住。
+const CATEGORY_RAIL: [usize; CATEGORIES.len()] = [
+    0,
+    1,
+    SEARCH_PREFERENCES,
+    2,
+    3,
+    4,
+    5,
+    6,
+    MESSAGE_PREFERENCES,
+    7,
+    8,
+    9,
+    10,
 ];
 
 /// 开着的对话框。
@@ -268,6 +283,8 @@ struct State {
     session: Arc<Session>,
     rt: Handle,
     current: usize,
+    /// 只在当前分类展开，离开后恢复默认收起。
+    advanced_open: bool,
     /// 进设置搜索前显示的分类，回首页时换回来。
     before_search: usize,
     items: Vec<Item>,
@@ -307,11 +324,15 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
     app.set_hide_home_bottom_bar(settings.bool("hideTabBar"));
 
     let ui = app.global::<SettingsUi>();
-    let cats: Vec<SettingCategory> = CATEGORIES
+    let cats: Vec<SettingCategory> = CATEGORY_RAIL
         .iter()
-        .map(|(t, sub, _)| SettingCategory {
-            title: (*t).into(),
-            subtitle: (*sub).into(),
+        .map(|&id| {
+            let (title, subtitle, _) = CATEGORIES[id];
+            SettingCategory {
+                id: i32::try_from(id).unwrap_or_default(),
+                title: title.into(),
+                subtitle: subtitle.into(),
+            }
         })
         .collect();
     ui.set_categories(ModelRc::new(VecModel::from(cats)));
@@ -384,6 +405,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         session,
         rt,
         current: 0,
+        advanced_open: false,
         before_search: 0,
         items: Vec::new(),
         dialog: Dialog::None,
@@ -419,8 +441,7 @@ pub fn open_category(i: usize) {
     let Some(app) = window() else { return };
     app.invoke_open_page(HOME_PAGE);
     select(i);
-    let size = app.window().size();
-    if size.width <= size.height {
+    if !app.invoke_settings_wide() {
         crate::nav::open_page(CATEGORY_PAGE);
     }
 }
@@ -451,6 +472,7 @@ fn open_search() {
             s.before_search = s.current;
         }
         s.current = SEARCH;
+        s.advanced_open = false;
         s.items = Vec::new();
         s.dialog = Dialog::None;
     });
@@ -479,8 +501,9 @@ fn run_search(query: &str) {
     render();
 }
 
-/// 在九个分类的全部设置项里搜。标题、副标题按当前设置算（基线
-/// `effectiveTitle` / `effectiveSubtitle`）；弹出选择没有副标题（基线
+/// 高级项允许明确的标题片段命中，不拿长说明或单字关键词扩大结果。
+/// 标题、副标题按当前设置算（基线 `effectiveTitle` / `effectiveSubtitle`）；
+/// 弹出选择没有副标题（基线
 /// `PopupModel.effectiveSubtitle` 恒为 null，副标题位显示的是当前值）。
 fn search_items(query: &str, settings: &Settings) -> Vec<Item> {
     if query.is_empty() {
@@ -488,7 +511,15 @@ fn search_items(query: &str, settings: &Settings) -> Vec<Item> {
     }
     let all: Vec<Item> = search::SEARCH_CATEGORIES
         .iter()
-        .flat_map(|&c| items_of(c))
+        .copied()
+        .chain([SEARCH_PREFERENCES, MESSAGE_PREFERENCES])
+        .flat_map(items_of)
+        .chain([about::auto_update_item()])
+        .filter(|it| {
+            !it.advanced
+                || it.title == query
+                || (query.chars().take(2).count() == 2 && search::matches(query, it.title, None))
+        })
         .collect();
     let texts: Vec<(String, Option<String>)> = all
         .iter()
@@ -497,7 +528,12 @@ fn search_items(query: &str, settings: &Settings) -> Vec<Item> {
                 Kind::Popup { .. } => None,
                 _ => Some(it.display_subtitle(settings)),
             };
-            (it.display_title(), sub)
+            let mut title = it.display_title();
+            if !it.search_alias.is_empty() {
+                title.push(' ');
+                title.push_str(it.search_alias);
+            }
+            (title, sub)
         })
         .collect();
     search::search(
@@ -530,9 +566,52 @@ fn items_of(category: usize) -> Vec<Item> {
         6 => dynamics::items(),
         7 => style::items(),
         8 => extra::items(),
+        SEARCH_PREFERENCES => search_preferences::items(),
+        MESSAGE_PREFERENCES => message_preferences::items(),
         DEMO => demo_items(),
         _ => Vec::new(),
     }
+}
+
+/// 日常行采用现有样式和索引；有高级项的分类多一个可展开的普通行。
+fn visible_items(category: usize, expanded: bool) -> Vec<Item> {
+    let (mut ordinary, advanced): (Vec<_>, Vec<_>) =
+        items_of(category).into_iter().partition(|it| !it.advanced);
+    if advanced.is_empty() {
+        return ordinary;
+    }
+    let description = match category {
+        1 => "兼容旧版推荐刷新方式",
+        2 => "播放缓冲、音画同步、硬解模式；通常无需调整",
+        8 => "横滑与下拉刷新手势；通常无需调整",
+        _ => "通常无需调整",
+    };
+    ordinary.push(
+        Item::new(
+            if expanded {
+                "收起高级选项"
+            } else {
+                "展开高级选项"
+            },
+            Kind::Normal {
+                tap: Some(toggle_advanced),
+            },
+        )
+        .subtitle(description),
+    );
+    if expanded {
+        ordinary.extend(advanced);
+    }
+    ordinary
+}
+
+fn toggle_advanced() {
+    with_state(|s| {
+        s.advanced_open = !s.advanced_open;
+        s.items = visible_items(s.current, s.advanced_open);
+        s.dialog = Dialog::None;
+    });
+    render();
 }
 
 fn select(i: usize) {
@@ -541,7 +620,8 @@ fn select(i: usize) {
     }
     with_state(|s| {
         s.current = i;
-        s.items = items_of(i);
+        s.advanced_open = false;
+        s.items = visible_items(i, false);
         s.dialog = Dialog::None;
     });
     if i == webdav::CATEGORY {
@@ -571,6 +651,8 @@ fn render() {
         };
         let ui = app.global::<SettingsUi>();
         let settings = s.store.settings();
+        app.global::<crate::About>()
+            .set_auto_update(settings.bool(bili_domain::settings::keys::AUTO_UPDATE));
         ui.set_current(i32::try_from(s.current).unwrap_or(0));
         ui.set_pane_title(category_title(s.current).into());
         let placeholder = if s.current == SEARCH {
@@ -594,6 +676,25 @@ fn render() {
         };
         ui.set_placeholder(placeholder.into());
         let rows: Vec<SettingItem> = s.items.iter().map(|it| row(it, &settings)).collect();
+        // 只给外观分类标视觉分组；搜索沿用服务器/本地原顺序与行索引。
+        let theme_start = if s.current == STYLE_CATEGORY {
+            s.items
+                .iter()
+                .position(|it| {
+                    matches!(
+                        it.kind,
+                        Kind::Switch {
+                            key: "isPureBlackTheme",
+                            ..
+                        }
+                    )
+                })
+                .and_then(|i| i32::try_from(i).ok())
+                .unwrap_or(-1)
+        } else {
+            -1
+        };
+        ui.set_theme_start(theme_start);
         ui.set_items(ModelRc::new(VecModel::from(rows)));
         render_dialog(s, &ui, &settings);
     });
@@ -605,6 +706,15 @@ fn strings(v: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ))
 }
 
+/// 开关显示与点击都以同一份配置为准，避免把表中的默认值当成代理的实际默认值。
+fn switch_on(key: &str, s: &Settings) -> bool {
+    if key == extra::KEY_HTTP_AUTO {
+        extra::http_auto_on(s)
+    } else {
+        s.bool(key)
+    }
+}
+
 fn row(it: &Item, s: &Settings) -> SettingItem {
     let mut r = SettingItem {
         kind: 0,
@@ -614,14 +724,16 @@ fn row(it: &Item, s: &Settings) -> SettingItem {
         value: SharedString::new(),
         options: ModelRc::default(),
         selected: -1,
+        desktop_choice: false,
     };
     match it.kind {
         Kind::Switch { key, split } => {
             r.kind = if split.is_some() { 2 } else { 1 };
-            r.on = s.bool(key);
+            r.on = switch_on(key, s);
         }
-        Kind::Popup { labels, .. } => {
+        Kind::Popup { key, labels, .. } => {
             r.kind = 3;
+            r.desktop_choice = key == "themeMode";
             r.selected = item::selected_index(it, s);
             r.value = index(r.selected)
                 .and_then(|i| labels.get(i))
@@ -1125,7 +1237,7 @@ fn write(row: usize, key: &str, value: SettingValue) -> bool {
 /// 切第 `row` 行的开关（基线 `SetSwitchItem.switchChange`）。
 fn flip_switch(row: usize) {
     let Some((key, on)) = with_state(|s| match s.items.get(row)?.kind {
-        Kind::Switch { key, .. } => Some((key, s.store.settings().bool(key))),
+        Kind::Switch { key, .. } => Some((key, switch_on(key, &s.store.settings()))),
         _ => None,
     })
     .flatten() else {
@@ -1615,21 +1727,16 @@ pub fn debug_run(action: &str) -> bool {
     } else if let Some(n) = arg("-select=").and_then(|n| n.parse::<i32>().ok()) {
         if let Some(app) = window() {
             app.global::<SettingsUi>().invoke_select(n);
-            let wide = {
-                let size = app.window().size();
-                size.width > size.height
-            };
-            if !wide {
+            if !app.invoke_settings_wide() {
                 crate::nav::open_page(CATEGORY_PAGE);
             }
         }
     } else if rest == "-demo" {
         select(DEMO);
-        if let Some(app) = window() {
-            let size = app.window().size();
-            if size.width <= size.height {
-                crate::nav::open_page(CATEGORY_PAGE);
-            }
+        if let Some(app) = window()
+            && !app.invoke_settings_wide()
+        {
+            crate::nav::open_page(CATEGORY_PAGE);
         }
     } else if let Some(n) = arg("-tap=").and_then(|n| n.parse().ok()) {
         tap(n);
@@ -1790,24 +1897,272 @@ mod tests {
     use super::*;
 
     #[test]
-    fn categories_follow_baseline_order() {
-        let titles: Vec<&str> = CATEGORIES.iter().map(|c| c.0).collect();
+    fn category_rail_uses_stable_ids() {
+        let titles = CATEGORY_RAIL.map(|id| CATEGORIES[id].0);
         assert_eq!(
             titles,
             [
                 "隐私设置",
                 "推荐流设置",
+                "搜索偏好",
                 "音视频设置",
                 "播放器设置",
                 "弹幕设置",
                 "评论设置",
                 "动态设置",
+                "消息偏好",
                 "外观设置",
                 "其它设置",
                 "WebDAV 设置",
                 "关于",
             ]
         );
+        assert_eq!(
+            CATEGORY_RAIL
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            CATEGORIES.len()
+        );
+        assert_eq!(CATEGORIES[STYLE_CATEGORY].0, "外观设置");
+        assert_eq!(CATEGORIES[DYNAMICS_CATEGORY].0, "动态设置");
+        assert_eq!(CATEGORIES[webdav::CATEGORY].0, "WebDAV 设置");
+        assert_eq!(CATEGORIES[about::CATEGORY].0, "关于");
+    }
+
+    #[test]
+    fn moved_preferences_are_unique_and_searchable() {
+        let s = Settings::new(bili_domain::settings::HostPlatform::current());
+        let all = (0..CATEGORIES.len()).flat_map(items_of).collect::<Vec<_>>();
+        for (category, title) in [
+            (SEARCH_PREFERENCES, "搜索建议"),
+            (SEARCH_PREFERENCES, "搜索发现"),
+            (SEARCH_PREFERENCES, "记录搜索历史"),
+            (MESSAGE_PREFERENCES, "消息未读标记"),
+            (MESSAGE_PREFERENCES, "消息未读类型"),
+            (MESSAGE_PREFERENCES, "消息页禁用\"收到的赞\"功能"),
+            (DYNAMICS_CATEGORY, "动态未读标记"),
+            (DYNAMICS_CATEGORY, "动态页UP主显示位置"),
+        ] {
+            assert!(items_of(category).iter().any(|it| it.title == title));
+            assert_eq!(all.iter().filter(|it| it.title == title).count(), 1);
+            assert_eq!(
+                search_items(title, &s)
+                    .iter()
+                    .filter(|it| it.title == title)
+                    .count(),
+                1
+            );
+        }
+        assert!(
+            !all.iter()
+                .any(|it| it.title == "主题模式" || it.title.contains("检查更新"))
+        );
+        let theme = search_items("主题模式", &s);
+        assert_eq!(theme.len(), 1);
+        assert_eq!(theme[0].title, "应用主题");
+        assert!(matches!(theme[0].kind, Kind::Normal { tap: Some(_) }));
+        let update = search_items("检查更新", &s);
+        assert_eq!(update.len(), 1);
+        assert!(matches!(
+            update[0].kind,
+            Kind::Switch {
+                key: bili_domain::settings::keys::AUTO_UPDATE,
+                ..
+            }
+        ));
+        assert!(update[0].on_change.is_some());
+        assert_eq!(
+            items_of(SEARCH_PREFERENCES).last().map(|i| i.title),
+            Some("记录搜索历史")
+        );
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn reclassified_preferences_use_existing_settings_routes() {
+        i_slint_backend_testing::init_no_event_loop();
+        let app = AppWindow::new().expect("创建测试窗口");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("创建测试运行时");
+        let store = Rc::new(Store::in_memory());
+        let credentials = Arc::new(crate::credentials::CredentialStore::in_memory());
+        install(
+            &app,
+            rt.handle().clone(),
+            Arc::new(Session::new(credentials)),
+            store.clone(),
+        );
+        let ui = app.global::<SettingsUi>();
+        let categories = ui.get_categories();
+        for (category, title) in [
+            (SEARCH_PREFERENCES, "搜索偏好"),
+            (MESSAGE_PREFERENCES, "消息偏好"),
+        ] {
+            let entry = categories
+                .iter()
+                .find(|c| c.title.as_str() == title)
+                .expect("分类入口");
+            assert_eq!(entry.id, i32::try_from(category).expect("分类编号"));
+            ui.invoke_select(entry.id);
+            assert_eq!(ui.get_pane_title().as_str(), title);
+            ui.invoke_search();
+            ui.invoke_search_edited("主题模式".into());
+            assert_eq!(ui.get_items().row_count(), 1);
+            page_shown(HOME_PAGE);
+            assert_eq!(ui.get_current(), entry.id);
+        }
+        ui.invoke_select(i32::try_from(SEARCH_PREFERENCES).expect("搜索分类编号"));
+        let rows = ui.get_items();
+        let history = rows
+            .iter()
+            .position(|row| row.title.as_str() == "记录搜索历史")
+            .expect("历史开关");
+        ui.invoke_item_switch(i32::try_from(history).expect("历史开关编号"));
+        assert!(
+            !store
+                .settings()
+                .bool(bili_domain::settings::keys::RECORD_SEARCH_HISTORY)
+        );
+
+        let about = app.global::<crate::About>();
+        ui.invoke_select(i32::try_from(about::CATEGORY).expect("关于分类编号"));
+        // 只关闭自动检查，不走更新网络请求；把状态再从搜索入口读一遍。
+        assert!(about.get_auto_update());
+        about.invoke_toggle_auto_update();
+        assert!(
+            !store
+                .settings()
+                .bool(bili_domain::settings::keys::AUTO_UPDATE)
+        );
+        assert!(!about.get_auto_update());
+        ui.invoke_search();
+        ui.invoke_search_edited("检查更新".into());
+        let result = ui.get_items().row_data(0).expect("自动更新搜索结果");
+        assert_eq!(result.title.as_str(), "启动时自动检查更新");
+        assert!(!result.on);
+    }
+
+    #[test]
+    fn category_opens_collapsed_without_hiding_user_choices() {
+        for (cat, ordinary, advanced) in [
+            (1, "标题关键词过滤", "刷新后追加上一批推荐"),
+            (2, "开启硬解", "硬解模式"),
+            (2, "蜂窝网络画质", "缓冲时长"),
+            (2, "蜂窝网络直播默认画质", "直播缓冲大小"),
+            (8, "侧滑关闭二级页面", "横向滑动阈值"),
+            (8, "显示热门推荐", "刷新指示器高度"),
+        ] {
+            let collapsed = visible_items(cat, false);
+            assert!(collapsed.iter().any(|it| it.title == ordinary));
+            assert!(!collapsed.iter().any(|it| it.title == advanced));
+            assert!(collapsed.iter().any(|it| {
+                it.title == "展开高级选项" && matches!(it.kind, Kind::Normal { tap: Some(_) })
+            }));
+            let shown = visible_items(cat, true);
+            assert!(shown.iter().any(|it| it.title == "收起高级选项"));
+            assert!(shown.iter().any(|it| it.title == advanced && it.advanced));
+        }
+        assert!(
+            !visible_items(3, false)
+                .iter()
+                .any(|it| it.title == "展开高级选项")
+        );
+    }
+
+    #[test]
+    fn search_finds_advanced_rows_by_title_not_description() {
+        let s = Settings::new(bili_domain::settings::HostPlatform::current());
+        assert!(search_items("冲", &s).iter().all(|it| !it.advanced));
+        for (query, title) in [
+            ("缓冲", "直播缓冲大小"),
+            ("硬解", "硬解模式"),
+            ("横向滑动", "横向滑动阈值"),
+        ] {
+            assert!(
+                search_items(query, &s)
+                    .iter()
+                    .any(|it| it.title == title && it.advanced)
+            );
+        }
+        assert!(
+            search_items("代理", &s)
+                .iter()
+                .any(|it| it.title == "设置代理")
+        );
+        for title in [
+            "直播缓冲大小",
+            "视频同步",
+            "刷新指示器高度",
+            "刷新后追加上一批推荐",
+        ] {
+            let results = search_items(title, &s);
+            assert!(results.iter().any(|it| it.title == title && it.advanced));
+        }
+    }
+
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn http_protocol_switch_uses_effective_preference_on_first_tap() {
+        i_slint_backend_testing::init_no_event_loop();
+        let app = AppWindow::new().expect("创建测试窗口");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("创建测试运行时");
+        let store = Rc::new(Store::in_memory());
+        let credentials = Arc::new(crate::credentials::CredentialStore::in_memory());
+        install(
+            &app,
+            rt.handle().clone(),
+            Arc::new(Session::new(credentials)),
+            store.clone(),
+        );
+        let ui = app.global::<SettingsUi>();
+        let key = extra::KEY_HTTP_AUTO;
+        let protocol_row = || {
+            ui.get_items()
+                .iter()
+                .enumerate()
+                .find(|(_, row)| row.title.as_str() == "允许自动协商 HTTP 协议")
+                .expect("找到 HTTP 协议设置")
+        };
+
+        for (proxy_port, stored, auto) in [
+            (None, None, true),
+            (Some(""), None, true),
+            (Some("8080"), None, false),
+            (Some("8080"), Some(true), true),
+            (Some("8080"), Some(false), false),
+            (None, Some(false), false),
+        ] {
+            store.remove_setting(key);
+            if let Some(stored) = stored {
+                assert!(store.set_setting(key, stored));
+            }
+            assert!(store.set_setting("enableSystemProxy", proxy_port.is_some()));
+            assert!(store.set_setting("systemProxyHost", "127.0.0.1"));
+            assert!(store.set_setting("systemProxyPort", proxy_port.unwrap_or_default()));
+            ui.invoke_select(8);
+
+            let (index, row) = protocol_row();
+            assert_eq!(row.on, auto, "port={proxy_port:?}, stored={stored:?}");
+            let text = if auto { "自动协商" } else { "仅 HTTP/1.1" };
+            assert!(row.subtitle.contains(text));
+            assert_eq!(
+                store.settings().stored(key),
+                stored.map(SettingValue::Bool).as_ref()
+            );
+
+            ui.invoke_item_tap(i32::try_from(index).expect("设置行索引在 i32 范围内"));
+            assert_eq!(
+                store.settings().stored(key),
+                Some(&SettingValue::Bool(!auto))
+            );
+            assert_eq!(protocol_row().1.on, !auto);
+        }
+
+        STATE.set(None);
     }
 
     #[test]

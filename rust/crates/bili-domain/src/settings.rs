@@ -74,6 +74,8 @@ pub mod keys {
     pub const MAX_CACHE_SIZE: &str = "maxCacheSize";
     pub const AUTO_UPDATE: &str = "autoUpdate";
     pub const CDN_SPEED_TEST: &str = "cdnSpeedTest";
+    /// 进直播间自动佩戴粉丝勋章（#1006）。
+    pub const AUTO_WEAR_MEDAL: &str = "autoWearMedal";
 }
 
 /// 设置存在基线本地存储的哪个箱里。导出 JSON 按箱分组（与基线
@@ -509,7 +511,18 @@ impl Settings {
     /// 按**读取**规则收一个值（导入用）：类型不对、枚举越界时不收并返回
     /// `false`；超出设置页范围但类型对的照收——基线导入不校验，存进去的值
     /// 读出来照样用。
+    ///
+    /// 存着 [`table::RETIRED_DEFAULTS`] 里的旧默认值时按「没设置」收：删掉这一项、
+    /// 返回 `true`（不算读不出来）。
     pub fn put_raw(&mut self, key: &str, value: SettingValue) -> bool {
+        if let SettingValue::Str(v) = &value
+            && table::RETIRED_DEFAULTS
+                .iter()
+                .any(|(k, old)| *k == key && v.trim_end_matches('/') == *old)
+        {
+            self.values.remove(key);
+            return true;
+        }
         match spec(key).and_then(|sp| Some((sp, value.coerce(sp.ty)?))) {
             Some((sp, v)) if sp.constraint.readable(&v) => {
                 self.values.insert(sp.key, v);
@@ -725,7 +738,7 @@ impl Settings {
         }
     }
 
-    /// 空降助手的跳过规则（基线 `Pref.blockSettings` + `Pref.blockLimit`）。
+    /// 空降助手与番剧官方片段的规则（两个来源的设置相互独立）。
     ///
     /// `blockSettings` 没存过、或比分类表还长（基线判为坏数据）时全部「跳过
     /// 一次」；短了的话缺的分类也是「跳过一次」。下标认不出的分类按「跳过
@@ -746,9 +759,12 @@ impl Settings {
         #[allow(clippy::cast_possible_truncation)] // 秒数的设置值，远在 i64 内
         let min_length_ms = (self.double(keys::BLOCK_LIMIT) * 1000.0).round() as i64;
         SkipRules {
+            sponsor_enabled: self.bool(keys::ENABLE_SPONSOR_BLOCK),
             categories,
             min_length_ms,
-            uniform_mode: None,
+            pgc_mode: u8::try_from(self.int("pgcSkipType"))
+                .ok()
+                .and_then(SkipMode::from_code),
         }
     }
 }
@@ -907,6 +923,24 @@ mod tests {
     }
 
     #[test]
+    fn continued_background_play_is_an_ios_default_not_a_forced_setting() {
+        let key = "continuePlayInBackground";
+        let mut ios = Settings::new(phone_ios());
+        assert!(ios.bool(key));
+        ios.set(key, false).unwrap();
+        assert!(!ios.bool(key));
+        assert!(
+            !Settings::new(HostPlatform {
+                ios: false,
+                android: true,
+                ..phone_ios()
+            })
+            .bool(key)
+        );
+        assert!(!Settings::new(desktop()).bool(key));
+    }
+
+    #[test]
     fn same_as_follows_the_other_setting() {
         let mut s = Settings::new(desktop());
         assert!(s.bool("horizontalSeasonPanel"));
@@ -971,6 +1005,45 @@ mod tests {
             dropped,
             vec!["retryCount", "themeMode", "CDNService", "whatever"]
         );
+    }
+
+    #[test]
+    fn retired_defaults_read_as_unset() {
+        // #997：点过「重置」的人存着空降助手的旧默认地址，读进来回落到新默认。
+        for old in ["https://www.bsbsb.top", "https://www.bsbsb.top/"] {
+            let (s, dropped) = Settings::load(
+                desktop(),
+                [(keys::BLOCK_SERVER, SettingValue::Str(old.into()))],
+            );
+            assert!(dropped.is_empty());
+            assert!(s.stored(keys::BLOCK_SERVER).is_none());
+            assert_eq!(s.string(keys::BLOCK_SERVER), "https://bsb.prts.cc");
+        }
+        // 用户自己填的服务器不动。
+        let (s, _) = Settings::load(
+            desktop(),
+            [(
+                keys::BLOCK_SERVER,
+                SettingValue::Str("https://bsb.example.org".into()),
+            )],
+        );
+        assert_eq!(s.string(keys::BLOCK_SERVER), "https://bsb.example.org");
+    }
+
+    #[test]
+    fn recommendation_refresh_replaces_unless_legacy_append_was_saved() {
+        let key = "enableSaveLastData";
+        let fresh = Settings::new(desktop());
+        assert_eq!(fresh.stored(key), None);
+        assert!(!fresh.bool(key));
+        for enabled in [true, false] {
+            let (mut old, dropped) = Settings::load(desktop(), [(key, enabled.into())]);
+            assert!(dropped.is_empty());
+            assert_eq!(old.bool(key), enabled);
+            assert_eq!(old.stored(key), Some(&SettingValue::Bool(enabled)));
+            assert!(old.remove(key));
+            assert!(!old.bool(key));
+        }
     }
 
     #[test]
@@ -1052,7 +1125,11 @@ mod tests {
         assert_eq!(r.categories.len(), 12);
         assert!(r.categories.iter().all(|(_, m)| *m == SkipMode::SkipOnce));
         assert_eq!(r.min_length_ms, 0);
+        assert!(!r.sponsor_enabled);
+        assert_eq!(r.pgc_mode, Some(SkipMode::SkipOnce));
 
+        s.set(keys::ENABLE_SPONSOR_BLOCK, true).unwrap();
+        s.set("pgcSkipType", 4_i64).unwrap();
         s.set("blockSettings", vec![0_i64, 4, 9]).unwrap();
         s.set("blockLimit", 1.5).unwrap();
         let r = s.sponsor_skip_rules();
@@ -1066,6 +1143,8 @@ mod tests {
             ("exclusive_access".to_owned(), SkipMode::SkipOnce)
         );
         assert_eq!(r.min_length_ms, 1500);
+        assert!(r.sponsor_enabled);
+        assert_eq!(r.pgc_mode, None);
 
         s.set("blockSettings", vec![0_i64; 13]).unwrap();
         assert!(

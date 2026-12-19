@@ -12,7 +12,8 @@
 import { TextEdit, CheckBox, Button } from "std-widgets.slint";
 import { CatLoading } from "cat_loading.slint";
 import { Theme } from "theme.slint";
-import { Design } from "design.slint";
+import { Design, Motion } from "design.slint";
+import { PlayerOverlayStyle } from "player_overlay_style.slint";
 import { FeedPhase } from "feed_grid.slint";
 import { FadeIn } from "pop_in.slint";
 import { SoftKeyboard } from "soft_keyboard.slint";
@@ -79,6 +80,13 @@ export global ReplyWrite {
     in-out property <bool> confirm-delete;
     // 删除确认里引用的正文（删别人的评论时带「@昵称:」）。
     in property <string> delete-preview;
+
+    // ---- 线程化展示前的确认（#1004）----
+    // 不属于写操作，借这一层摆：本层是每个评论页都有的那层叠层，而本文件不能反过来
+    // 引用 `ReplyFeed`（见下面 `ReplyWriteLayer` 的注释）。Rust（reply.rs）打开，
+    // 确认后调 `thread-fetch-all`。
+    in-out property <bool> thread-confirm;
+    callback thread-fetch-all();
 
     // ---- 举报 ----
     in-out property <bool> report-open;
@@ -291,16 +299,20 @@ export component EmotePanel inherits Rectangle {
 // 发评论面板：贴在底部，标题 + 输入框 + 表情 / 发送，表情面板在下面展开。
 component ComposeSheet inherits FadeIn {
     in property <length> avail-height;
-    property <length> emote-height: ReplyWrite.emote-open ? min(260px, avail-height * 0.45) : 0;
+    in property <bool> player-context;
+    property <length> emote-height: ReplyWrite.emote-open
+        ? min(260px, max(0px, avail-height - 144px), avail-height * 0.45) : 0px;
     // 输入框平时高 120；键盘顶上来、上方放不下（横屏手机）时压矮，最矮 48，
     // 保证标题与「发送」那一行还在键盘上面（#757 第 41 项）。
     property <length> input-height: clamp(avail-height - 96px - emote-height, 48px, 120px);
     height: 48px + input-height + 48px + emote-height;
-    background: Theme.surface-container-low;
+    background: root.player-context ? Design.glass-dialog : Theme.surface-container-low;
+    border-width: root.player-context ? 1px : 0px;
+    border-color: Design.glass-edge;
     drop-shadow-blur: 12px;
     drop-shadow-color: #00000066;
-    border-top-left-radius: 12px;
-    border-top-right-radius: 12px;
+    border-top-left-radius: root.player-context ? Design.glass-radius : 12px;
+    border-top-right-radius: root.player-context ? Design.glass-radius : 12px;
     TouchArea { }
 
     HorizontalLayout {
@@ -343,12 +355,14 @@ component ComposeSheet inherits FadeIn {
         height: 48px;
         padding-left: 8px;
         padding-right: 12px;
-        padding-top: 6px;
-        padding-bottom: 6px;
+        padding-top: root.player-context ? 2px : 6px;
+        padding-bottom: root.player-context ? 2px : 6px;
         spacing: 8px;
         IconButton {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/emoji.svg");
+            width: root.player-context ? PlayerOverlayStyle.hit : 36px;
+            height: root.player-context ? PlayerOverlayStyle.hit : 36px;
             tint: ReplyWrite.emote-open ? Theme.primary : Theme.on-surface-variant;
             clicked => {
                 ReplyWrite.emote-toggle();
@@ -385,66 +399,75 @@ component ComposeSheet inherits FadeIn {
 }
 
 component MenuSheet inherits FadeIn {
+    in property <bool> player-context;
+    in property <length> avail-height;
     property <int> rows: 3 + (ReplyWrite.menu-chain ? 1 : 0) + (ReplyWrite.menu-delete ? 1 : 0) + (ReplyWrite.menu-report ? 1 : 0) + (ReplyWrite.menu-top ? 1 : 0) + (ReplyWrite.menu-check ? 1 : 0);
-    height: rows * 48px + 16px;
-    background: Theme.surface-container-low;
+    height: min(avail-height, rows * 48px + 16px);
+    background: root.player-context ? Design.glass-dialog : Theme.surface-container-low;
+    border-width: root.player-context ? 1px : 0px;
+    border-color: Design.glass-edge;
     drop-shadow-blur: 12px;
     drop-shadow-color: #00000066;
-    border-top-left-radius: 12px;
-    border-top-right-radius: 12px;
+    border-top-left-radius: root.player-context ? Design.glass-radius : 12px;
+    border-top-right-radius: root.player-context ? Design.glass-radius : 12px;
     TouchArea { }
 
-    VerticalLayout {
-        padding-top: 8px;
-        padding-bottom: 8px;
-        if ReplyWrite.menu-delete: MenuItem {
-            text: "删除";
-            tint: Theme.error;
-            clicked => {
-                ReplyWrite.confirm-delete = true;
+    Flickable {
+        content-height: root.rows * 48px + 16px;
+        VerticalLayout {
+            width: root.width;
+            height: self.preferred-height;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            if ReplyWrite.menu-delete: MenuItem {
+                text: "删除";
+                tint: Theme.error;
+                clicked => {
+                    ReplyWrite.confirm-delete = true;
+                }
             }
-        }
-        if ReplyWrite.menu-report: MenuItem {
-            text: "举报";
-            tint: Theme.error;
-            clicked => {
-                ReplyWrite.report();
+            if ReplyWrite.menu-report: MenuItem {
+                text: "举报";
+                tint: Theme.error;
+                clicked => {
+                    ReplyWrite.report();
+                }
             }
-        }
-        if ReplyWrite.menu-top: MenuItem {
-            text: ReplyWrite.menu-is-top ? "取消置顶" : "置顶";
-            clicked => {
-                ReplyWrite.toggle-top();
+            if ReplyWrite.menu-top: MenuItem {
+                text: ReplyWrite.menu-is-top ? "取消置顶" : "置顶";
+                clicked => {
+                    ReplyWrite.toggle-top();
+                }
             }
-        }
-        MenuItem {
-            text: "复制全部";
-            clicked => {
-                ReplyWrite.copy();
+            MenuItem {
+                text: "复制全部";
+                clicked => {
+                    ReplyWrite.copy();
+                }
             }
-        }
-        MenuItem {
-            text: "自由复制";
-            clicked => {
-                ReplyWrite.free-copy();
+            MenuItem {
+                text: "自由复制";
+                clicked => {
+                    ReplyWrite.free-copy();
+                }
             }
-        }
-        MenuItem {
-            text: "保存评论";
-            clicked => {
-                ReplyWrite.save();
+            MenuItem {
+                text: "保存评论";
+                clicked => {
+                    ReplyWrite.save();
+                }
             }
-        }
-        if ReplyWrite.menu-chain: MenuItem {
-            text: "保存评论链";
-            clicked => {
-                ReplyWrite.save-chain();
+            if ReplyWrite.menu-chain: MenuItem {
+                text: "保存评论链";
+                clicked => {
+                    ReplyWrite.save-chain();
+                }
             }
-        }
-        if ReplyWrite.menu-check: MenuItem {
-            text: "检查评论";
-            clicked => {
-                ReplyWrite.check();
+            if ReplyWrite.menu-check: MenuItem {
+                text: "检查评论";
+                clicked => {
+                    ReplyWrite.check();
+                }
             }
         }
     }
@@ -493,17 +516,73 @@ component ConfirmDelete inherits FadeIn {
     }
 }
 
-component ReportDialog inherits FadeIn {
-    in property <length> avail-height;
-    property <length> list-height: ReplyWrite.report-rows.length * 36px + (ReplyWrite.report-with-content ? 96px : 0);
-    height: min(avail-height - 48px, 56px + 28px + list-height + 44px + 56px);
+// 「是否加载全部评论以显示线程化评论？」（#1004，基线 `reply_reply/view.dart` 的
+// `showConfirmDialog`）。样子照删除确认。
+component ConfirmThread inherits FadeIn {
+    height: col.preferred-height;
     border-radius: 16px;
     background: Theme.surface;
     TouchArea { }
 
+    col := VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text {
+            text: "是否加载全部评论以显示线程化评论？";
+            color: Theme.on-surface;
+            font-size: 18px;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: "这将消耗一定流量，且可能导致 IP 或账号风控。";
+            color: Theme.on-surface-variant;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button {
+                text: "取消";
+                clicked => {
+                    ReplyWrite.thread-confirm = false;
+                }
+            }
+
+            Button {
+                text: "加载";
+                primary: true;
+                clicked => {
+                    ReplyWrite.thread-confirm = false;
+                    ReplyWrite.thread-fetch-all();
+                }
+            }
+        }
+    }
+}
+
+component ReportDialog inherits FadeIn {
+    in property <length> avail-height;
+    in property <bool> player-context;
+    property <length> result-row: root.player-context ? PlayerOverlayStyle.hit : 36px;
+    property <length> heading: root.player-context && root.avail-height < 260px ? 56px : 76px;
+    property <length> footer: 56px;
+    property <length> block-user: root.avail-height < 240px ? 40px : 44px;
+    property <length> list-height: ReplyWrite.report-rows.length * root.result-row + (ReplyWrite.report-with-content ? 96px : 0);
+    height: max(0px, min(avail-height - (avail-height < 260px ? 8px : 32px),
+        root.heading + root.list-height + root.block-user + root.footer));
+    border-radius: root.player-context ? Design.glass-radius : 16px;
+    border-width: root.player-context ? 1px : 0px;
+    border-color: Design.glass-edge;
+    background: root.player-context ? Design.glass-dialog : Theme.surface;
+    clip: true;
+    TouchArea { }
+
     Text {
         x: 22px;
-        y: 16px;
+        y: root.heading == 56px ? 8px : 16px;
         text: "举报";
         color: Theme.on-surface;
         font-size: 18px;
@@ -511,7 +590,7 @@ component ReportDialog inherits FadeIn {
 
     Text {
         x: 22px;
-        y: 52px;
+        y: root.heading - 24px;
         text: "请选择举报的理由：";
         color: Theme.on-surface-variant;
         font-size: 13px;
@@ -519,15 +598,15 @@ component ReportDialog inherits FadeIn {
 
     Flickable {
         x: 0;
-        y: 76px;
+        y: root.heading;
         width: root.width;
-        height: root.height - 76px - 44px - 56px;
+        height: max(0px, root.height - self.y - root.block-user - root.footer);
         content-height: root.list-height;
         VerticalLayout {
             width: root.width;
             alignment: start;
             for r in ReplyWrite.report-rows: Rectangle {
-                height: 36px;
+                height: root.result-row;
                 background: !r.header && reason-touch.has-hover ? Theme.hover-fill : transparent;
                 if r.header: Text {
                     x: 22px;
@@ -588,16 +667,16 @@ component ReportDialog inherits FadeIn {
 
     CheckBox {
         x: 14px;
-        y: root.height - 44px - 56px + 6px;
+        y: root.height - root.block-user - root.footer + 4px;
         text: "拉黑该用户";
         checked <=> ReplyWrite.report-ban;
     }
 
     HorizontalLayout {
         x: 0;
-        y: root.height - 56px;
+        y: root.height - root.footer;
         width: root.width;
-        height: 56px;
+        height: root.footer;
         padding-left: 16px;
         padding-right: 16px;
         padding-bottom: 10px;
@@ -631,6 +710,7 @@ component ReportDialog inherits FadeIn {
 // `owned: ReplyFeed.host == "<页面>"`（reply_list.slint 已引用本文件，这里不能
 // 反过来引用 `ReplyFeed`）。
 export component ReplyWriteLayer inherits Rectangle {
+    in property <bool> player-context;
     in property <bool> owned;
     // 软键盘挡住本层下面多少：面板往上让这么多。
     property <length> kb: SoftKeyboard.lift(root.absolute-position.y + root.height);
@@ -641,27 +721,48 @@ export component ReplyWriteLayer inherits Rectangle {
         easing: ease-out;
     }
 
-    if root.owned && ReplyWrite.compose-open: Scrim {
-        dismiss => {
-            ReplyWrite.close-compose();
-        }
+    property <bool> compose-active: ReplyWrite.compose-open;
+    property <bool> menu-active: ReplyWrite.menu-open && !ReplyWrite.confirm-delete;
+    property <float> compose-reveal: root.compose-active ? 1 : 0;
+    property <float> menu-reveal: root.menu-active ? 1 : 0;
+    animate compose-reveal {
+        duration: root.compose-active ? Motion.enter : Motion.exit;
+        easing: root.compose-active ? Motion.enter-ease : Motion.exit-ease;
     }
-    if root.owned && ReplyWrite.compose-open: ComposeSheet {
-        x: (root.width - self.width) / 2;
-        y: max(0px, root.height - root.kb - self.height);
-        width: min(root.width, 720px);
-        avail-height: root.height - root.kb;
+    animate menu-reveal {
+        duration: root.menu-active ? Motion.enter : Motion.exit;
+        easing: root.menu-active ? Motion.enter-ease : Motion.exit-ease;
     }
 
-    if root.owned && ReplyWrite.menu-open && !ReplyWrite.confirm-delete: Scrim {
-        dismiss => {
-            ReplyWrite.menu-open = false;
+    if root.owned && (root.compose-active || (root.player-context && root.compose-reveal > 0.001)): Rectangle {
+        clip: true;
+        opacity: root.player-context ? root.compose-reveal : 1;
+        Scrim { dismiss => { ReplyWrite.close-compose(); } }
+        ComposeSheet {
+            player-context: root.player-context;
+            x: (root.width - self.width) / 2;
+            y: max(0px, root.height - root.kb - self.height)
+                + (root.player-context ? self.height * (1 - root.compose-reveal) : 0px);
+            width: min(root.width, 720px);
+            avail-height: root.height - root.kb;
         }
+        if !root.compose-active: TouchArea { }
     }
-    if root.owned && ReplyWrite.menu-open && !ReplyWrite.confirm-delete: MenuSheet {
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height;
-        width: min(root.width, 560px);
+
+    // 切举报/删除确认时直接把后面的菜单交给下一层，避免两块遮罩叠黑。
+    if root.owned && (root.menu-active || (root.player-context && root.menu-reveal > 0.001
+            && !ReplyWrite.report-open && !ReplyWrite.confirm-delete)): Rectangle {
+        clip: true;
+        opacity: root.player-context ? root.menu-reveal : 1;
+        Scrim { dismiss => { ReplyWrite.menu-open = false; } }
+        MenuSheet {
+            player-context: root.player-context;
+            avail-height: root.height;
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height * (root.player-context ? root.menu-reveal : 1);
+            width: min(root.width, 560px);
+        }
+        if !root.menu-active: TouchArea { }
     }
 
     if root.owned && ReplyWrite.confirm-delete: Scrim {
@@ -675,12 +776,24 @@ export component ReplyWriteLayer inherits Rectangle {
         y: (root.height - self.height) / 2;
     }
 
+    if root.owned && ReplyWrite.thread-confirm: Scrim {
+        dismiss => {
+            ReplyWrite.thread-confirm = false;
+        }
+    }
+    if root.owned && ReplyWrite.thread-confirm: ConfirmThread {
+        width: min(360px, root.width - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+    }
+
     if root.owned && ReplyWrite.report-open: Scrim {
         dismiss => {
             ReplyWrite.report-open = false;
         }
     }
     if root.owned && ReplyWrite.report-open: ReportDialog {
+        player-context: root.player-context;
         width: min(420px, root.width - 32px);
         x: (root.width - self.width) / 2;
         y: max(0px, (root.height - root.kb - self.height) / 2);

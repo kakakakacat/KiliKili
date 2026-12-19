@@ -88,13 +88,24 @@ pub(crate) fn client(config: &TransportConfig) -> Result<reqwest::Client, Domain
 }
 
 fn build_client(config: &TransportConfig) -> Result<reqwest::Client, reqwest::Error> {
-    let mut builder = reqwest::Client::builder()
+    configure_client(config, reqwest::Client::builder())?.build()
+}
+
+fn configure_client(
+    config: &TransportConfig,
+    builder: reqwest::ClientBuilder,
+) -> Result<reqwest::ClientBuilder, reqwest::Error> {
+    let mut builder = builder
         // 连接池空闲超时与基线 (`v0.1.0:lib/http/init.dart`) 保持一致。
         .pool_idle_timeout(Duration::from_secs(15))
         .connect_timeout(CONNECT_TIMEOUT);
 
     if config.http1_only {
         builder = builder.http1_only();
+    } else {
+        // 协商出 h2 后 reqwest 自带协议 NACK 重试（包含写请求）；仍只走下方
+        // 原有 ADR-013 重试边界，不在库内额外重发。
+        builder = builder.retry(reqwest::retry::never());
     }
     if config.accept_invalid_certs {
         // 仅在调用方明确要求时开启（基线：开了系统代理，或用户自行打开
@@ -105,7 +116,7 @@ fn build_client(config: &TransportConfig) -> Result<reqwest::Client, reqwest::Er
         builder = builder.proxy(reqwest::Proxy::all(format!("http://{host}:{port}"))?);
     }
 
-    builder.build()
+    Ok(builder)
 }
 
 /// reqwest 传输。
@@ -142,6 +153,25 @@ impl HttpTransport for ReqwestTransport {
                     let delay = backoff_delay(attempt, self.config.retry_delay_ms);
                     tracing::debug!(attempt, delay_ms = delay.as_millis(), "重试请求");
                     tokio::time::sleep(delay).await;
+                }
+            }
+        }
+    }
+
+    async fn get_with_headers(&self, request: HttpGet) -> Result<HttpBytesResponse, DomainError> {
+        let client = client(&self.config)?;
+        let mut attempt: u32 = 0;
+        loop {
+            match send_get_with_headers_once(&client, &request).await {
+                Ok(resp) => return Ok(resp),
+                Err(e) => {
+                    if attempt >= self.config.retry_count
+                        || !should_retry(RetryPolicy::Read, failure_shape(&e))
+                    {
+                        return Err(map_reqwest_error(&e));
+                    }
+                    attempt += 1;
+                    tokio::time::sleep(backoff_delay(attempt, self.config.retry_delay_ms)).await;
                 }
             }
         }
@@ -247,7 +277,17 @@ async fn send_bytes_once(
     };
     let response = builder.send().await?;
     let status = response.status().as_u16();
-    let headers = response
+    let headers = response_headers(&response);
+    let body = response.bytes().await?.to_vec();
+    Ok(HttpBytesResponse {
+        status,
+        headers,
+        body,
+    })
+}
+
+fn response_headers(response: &reqwest::Response) -> Vec<(String, String)> {
+    response
         .headers()
         .iter()
         .map(|(key, value)| {
@@ -256,7 +296,20 @@ async fn send_bytes_once(
                 String::from_utf8_lossy(value.as_bytes()).into_owned(),
             )
         })
-        .collect();
+        .collect()
+}
+
+async fn send_get_with_headers_once(
+    client: &reqwest::Client,
+    request: &HttpGet,
+) -> Result<HttpBytesResponse, reqwest::Error> {
+    let mut builder = client.get(&request.url).timeout(request.timeout);
+    for (k, v) in &request.headers {
+        builder = builder.header(k, v);
+    }
+    let response = builder.send().await?;
+    let status = response.status().as_u16();
+    let headers = response_headers(&response);
     let body = response.bytes().await?.to_vec();
     Ok(HttpBytesResponse {
         status,
@@ -494,12 +547,51 @@ mod tests {
         let c = cfg();
         assert_eq!(c.retry_count, 2, "基线 Pref.retryCount 默认 2");
         assert_eq!(c.retry_delay_ms, 500, "基线 Pref.retryDelay 默认 500ms");
-        assert!(
-            c.http1_only,
-            "基线 Pref.enableHttp2 默认 false，Rust 侧不对齐就会偷偷用 h2"
-        );
+        assert!(!c.http1_only, "直连默认由 TLS 协商，不强制 HTTP/1.1");
         assert!(!c.accept_invalid_certs);
         assert!(c.proxy.is_none());
+    }
+
+    #[tokio::test]
+    async fn auto_http_config_keeps_cleartext_http11_and_does_not_retry_503() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let url = format!("http://{}/", server.local_addr().expect("local addr"));
+        let listener = tokio::spawn(async move {
+            let (mut socket, _) = server.accept().await.expect("request");
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") && request.len() < 8192 {
+                request.push(socket.read_u8().await.expect("HTTP headers"));
+            }
+            assert!(request.starts_with(b"GET / HTTP/1.1\r\n"));
+            socket
+                .write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await.expect("503");
+            assert!(
+                tokio::time::timeout(Duration::from_millis(750), server.accept())
+                    .await
+                    .is_err(),
+                "明确状态响应不能触发重试"
+            );
+        });
+
+        // 走实际客户端构造与传输；取消外部代理仅在此 loopback fixture，不碰生产配置。
+        let client = configure_client(&cfg(), reqwest::Client::builder().no_proxy())
+            .expect("configure")
+            .build()
+            .expect("client");
+        let res = client
+            .get(url)
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await
+            .expect("503");
+        assert_eq!(res.version(), reqwest::Version::HTTP_11);
+        assert_eq!(res.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        listener.await.expect("fixture");
     }
 
     #[test]

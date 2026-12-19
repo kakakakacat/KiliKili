@@ -96,7 +96,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bili-api"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "aho-corasick",
  "base64 0.22.1",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "bili-core"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "bili-api",
  "bili-domain",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "bili-danmaku"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "bili-api",
  "bili-domain",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "bili-domain"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "crc32fast",
  "material-colors",
@@ -157,27 +157,30 @@ dependencies = [
 
 [[package]]
 name = "bili-grpc"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "prost",
 ]
 
 [[package]]
 name = "bili-protocol"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "base64 0.22.1",
+ "hmac",
  "md-5",
  "percent-encoding",
  "rand 0.9.5",
  "rsa",
  "serde",
  "serde_json",
+ "sha1",
+ "sha2",
 ]
 
 [[package]]
 name = "bili-store"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "bili-domain",
  "flate2",
@@ -237,7 +240,7 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "cast-dlna"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "reqwest",
  "roxmltree",
@@ -383,6 +386,7 @@ dependencies = [
  "block-buffer",
  "const-oid",
  "crypto-common",
+ "subtle",
 ]
 
 [[package]]
@@ -599,6 +603,15 @@ name = "hashbrown"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+
+[[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest",
+]
 
 [[package]]
 name = "http"
@@ -1062,7 +1075,7 @@ dependencies = [
 
 [[package]]
 name = "player-interp"
-version = "0.2.1"
+version = "0.3.1"
 dependencies = [
  "glow",
  "thiserror",
@@ -1523,6 +1536,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha2"
+version = "0.10.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.2.17",
+ "digest",
+]
+
+[[package]]
 name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1925,7 +1949,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "virtual-list"
-version = "0.2.1"
+version = "0.3.1"
 
 [[package]]
 name = "want"

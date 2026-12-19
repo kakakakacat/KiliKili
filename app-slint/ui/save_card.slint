@@ -11,6 +11,8 @@
 // 吃掉点击（基线 `IgnorePointer`）。二维码链接、提示语、文件名在
 // `bili_core::save_card`。
 
+import { Design, Type } from "design.slint";
+import { MineToolAction, MineToolsStyle } from "mine_tools_chrome.slint";
 import { Theme } from "theme.slint";
 import { ReplyItem, ReplyRow } from "reply_list.slint";
 import { DynItem, DynRow } from "dyn_page.slint";
@@ -56,38 +58,16 @@ export global SaveCard {
     callback copy-link();
 }
 
-component RoundButton inherits Rectangle {
-    in property <image> icon;
-    callback clicked();
-    width: 42px;
-    height: 42px;
-    border-radius: 21px;
-    background: touch.pressed ? Theme.surface-container-highest : Theme.on-inverse-surface;
-    Image {
-        width: 22px;
-        height: 22px;
-        source: root.icon;
-        colorize: Theme.on-surface-variant;
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
 export component SaveCardLayer inherits FadeIn {
     in property <length> top-inset;
     in property <length> bottom-inset;
     // 基线卡片宽是屏幕短边（含左右 12 的留白）。
-    property <length> card-width: min(root.width, root.height) - 24px;
+    property <length> card-width: max(0px, min(620px, min(root.width, root.height) - 24px));
     property <length> top-pad: 12px + root.top-inset;
     // 底部按钮条（含渐变与超长提示）占的高度；卡片不进这一段，免得按钮被截进图里。
-    property <length> bar-h: 42px + 25px + 64px + root.bottom-inset;
-    property <length> card-max: max(120px, root.height - root.top-pad - root.bar-h);
-    property <length> body-max: max(60px, root.card-max - extras.preferred-height);
+    property <length> bar-h: MineToolsStyle.target + Design.content-gap * 4 + root.bottom-inset;
+    property <length> card-max: max(0px, root.height - root.top-pad - root.bar-h);
+    property <length> body-max: max(0px, root.card-max - extras.preferred-height);
     property <bool> overflow: SaveCard.kind != 2 && body.preferred-height > root.body-max;
     property <length> sc-width: min(400px, root.width - 24px);
 
@@ -114,7 +94,7 @@ export component SaveCardLayer inherits FadeIn {
         }
     }
 
-    background: #00000099;
+    background: Design.modal-scrim;
     TouchArea { }
 
     // 醒目留言：基线按最宽 400 摆（`BoxConstraints(maxWidth: 400)`）。
@@ -131,16 +111,16 @@ export component SaveCardLayer inherits FadeIn {
         x: (root.width - self.width) / 2;
         y: root.top-pad;
         width: root.card-width;
-        height: col.preferred-height;
-        border-radius: 12px;
+        height: min(col.preferred-height, root.card-max);
+        border-radius: Design.cover-radius;
         clip: true;
         background: Theme.surface;
 
         col := VerticalLayout {
             flick := Flickable {
                 height: min(body.preferred-height, root.body-max);
-                viewport-height: body.preferred-height;
-                viewport-width: root.card-width;
+                content-height: body.preferred-height;
+                content-width: root.card-width;
                 body := VerticalLayout {
                     width: root.card-width;
                     if SaveCard.kind == 0: VerticalLayout {
@@ -191,7 +171,7 @@ export component SaveCardLayer inherits FadeIn {
                                 padding: 8px;
                                 spacing: 10px;
                                 Rectangle {
-                                    width: 65px * 16 / 9;
+                                    width: 65px / Design.cover-aspect;
                                     height: 65px;
                                     border-radius: 6px;
                                     clip: true;
@@ -305,43 +285,57 @@ export component SaveCardLayer inherits FadeIn {
     if SaveCard.kind != 2: Rectangle {
         y: root.height - root.bar-h;
         height: root.bar-h;
-        background: @linear-gradient(180deg, transparent 0%, #0000008a 100%);
+        width: max(0px, min(root.width - 24px, 620px));
+        x: (root.width - self.width) / 2;
+        background: Design.glass-dialog;
+        border-width: 1px;
+        border-color: Design.glass-edge;
+        border-radius: Design.glass-radius;
         VerticalLayout {
-            padding-bottom: 25px + root.bottom-inset;
+            padding: Design.content-gap / 2;
+            padding-bottom: Design.content-gap + root.bottom-inset;
             alignment: end;
             spacing: 8px;
             if root.overflow: Text {
                 text: "内容过长：只保存卡片里露出的部分，可在卡片里滚动选择";
-                color: white;
-                font-size: 12px;
+                color: Design.text-secondary;
+                font-size: Type.meta.size;
                 horizontal-alignment: center;
                 wrap: word-wrap;
             }
             HorizontalLayout {
                 alignment: center;
-                spacing: 40px;
-                RoundButton {
+                spacing: Design.content-gap * 0.375;
+                MineToolAction {
+                    label: "关闭";
+                    icon-only: true;
                     icon: @image-url("icons/close.svg");
                     clicked => {
                         SaveCard.close();
                     }
                 }
 
-                RoundButton {
+                MineToolAction {
+                    label: SaveCard.show-bottom ? "隐藏底栏" : "显示底栏";
+                    icon-only: true;
                     icon: SaveCard.show-bottom ? @image-url("icons/visibility_off.svg") : @image-url("icons/visibility.svg");
                     clicked => {
                         SaveCard.show-bottom = !SaveCard.show-bottom;
                     }
                 }
 
-                if SaveCard.mobile: RoundButton {
+                if SaveCard.mobile: MineToolAction {
+                    label: "分享";
+                    icon-only: true;
                     icon: @image-url("icons/share.svg");
                     clicked => {
                         root.report();
                         SaveCard.save(true);
                     }
                 }
-                RoundButton {
+                MineToolAction {
+                    label: "保存";
+                    primary: true;
                     icon: @image-url("icons/save.svg");
                     clicked => {
                         root.report();

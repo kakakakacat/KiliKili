@@ -1,0 +1,467 @@
+{
+  "schema": "kilikili.design-review.v1",
+  "status": "owner-approved",
+  "source_commit": "01207f38c79a32069762296cfd6b6379682e0a24",
+  "issue_url": "https://github.com/kakakakacat/KiliKili/issues/988",
+  "issue": 988,
+  "title": "播放器操作浮层",
+  "summary": "只补已批准播放器之外的浮层：竖屏浮层摆放、横屏安全区与返回顺序、既有选集及投屏/互动状态、番剧与课程独立信息。不重画 #796／detail-769 的正常控制层，不增加后端功能。",
+  "source_files": [
+    "app-slint/ui/player.slint",
+    "app-slint/ui/detail_page.slint",
+    "app-slint/ui/episodes.slint",
+    "app-slint/ui/cast.slint",
+    "app-slint/ui/coin_dialog.slint",
+    "app-slint/ui/fav_panel.slint",
+    "app-slint/ui/reply_write.slint",
+    "app-slint/ui/danmaku_send.slint",
+    "app-slint/ui/app.slint",
+    "app-slint/ui/player_overlay_style.slint"
+  ],
+  "references": [
+    "design/ui/specs/detail-769.json · 手机竖屏设置、边缘返回与 PopIn 余项",
+    "app-slint/ui/player.slint::safe-area / video-more / popups",
+    "app-slint/ui/episodes.slint、cast.slint、coin_dialog.slint、fav_panel.slint、reply_write.slint、detail_page.slint；main 01207f3",
+    "https://github.com/kakakakacat/KiliKili/issues/988"
+  ],
+  "skill": ".agents/skills/kilikili-ui-design/SKILL.md",
+  "sizing": {
+    "provenance": "Derived/mockup values, not production pixels; app content area, safe insets platform-owned",
+    "narrow_samples": [
+      360,
+      402,
+      440
+    ],
+    "desktop_samples": [
+      1280,
+      1512,
+      1536
+    ],
+    "compact_breakpoint": "reuse Design.compact and current wide layout rules",
+    "touch_target_logical_min": 44,
+    "cover": "16:10 for video; square music, existing source aspect for native media"
+  },
+  "colors": {
+    "provenance": "Inherited from KiliKili semantic skin tokens. Browser computed style is available from selected layer; illustrative values do not override skins.",
+    "files": [
+      "app-slint/ui/design.slint",
+      "app-slint/ui/theme.slint"
+    ],
+    "header": "same canvas as content",
+    "glass": "translucent fill + thin rim, opaque fallback, no scrolling/video-wide live blur",
+    "accent": "KiliKili accent; text+2px short underline for inline tabs, not circular backing"
+  },
+  "motion_defaults": {
+    "provenance": "Derived from repo design defaults. Per-state notes override. Existing application rule wins for OS-owned back or fixed flows.",
+    "easing": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "page": {
+      "enter_ms": 240,
+      "exit_ms": 170
+    },
+    "center_dialog": {
+      "enter_ms": 220,
+      "exit_ms": 150,
+      "from_scale": 0.96
+    },
+    "sheet": {
+      "enter_ms": 280,
+      "exit_ms": 180,
+      "drag": "1:1 when currently supported"
+    },
+    "anchor_menu": {
+      "enter_ms": 160,
+      "exit_ms": 110,
+      "from_scale": 0.92
+    },
+    "feedback_ms": 120,
+    "reduced_motion_ms": 0,
+    "interruption": "From current visual progress; Esc/back only dismisses top permitted layer; restore trigger and scroll state"
+  },
+  "assets": {
+    "kind": "仅使用仓库现有 SVG 与投币动图素材；评审图为合成，不进入生产",
+    "production": [
+      "app-slint/ui/icons",
+      "app-slint/ui/icons/paycoins"
+    ],
+    "no_new_raster": true
+  },
+  "states": [
+    {
+      "id": "quality",
+      "title": "画质 · 受限与当前项",
+      "kind": "player",
+      "description": "档位完全由现有 Player 结构传入，当前项和不可用项区别表达。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "不可用项不提交；需要登录和需要大会员分开，初始列表定位真当前档。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "controls-phone",
+      "title": "手机竖屏 · 播放控制",
+      "kind": "player",
+      "description": "继承已批准的正常播放器控制层；此页只做引用与入口验收，不作为新外观稿。",
+      "content": [],
+      "mobileNotes": "沿用 #796 / detail-769 普通控制，不重画画质、倍速、进度、字幕或标题顶栏。",
+      "desktopNotes": "现有桌面控制、悬停与全屏行为保留，不在此设计增加入口。",
+      "motion": "触屏按原单击显示/隐藏；桌面按原悬停与闲置规则。控制组 120ms 淡入/出、同进度短位移，淡出后不占点按；减弱动效即时。",
+      "verify": "验证既有路径与安全区，单独查看 #988 剩余浮层状态。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "controls-landscape",
+      "title": "横屏全屏 · 安全区",
+      "kind": "player",
+      "description": "继承已批准的正常播放器控制层；此页只做引用与入口验收，不作为新外观稿。",
+      "content": [],
+      "mobileNotes": "沿用 #796 / detail-769 普通控制，不重画画质、倍速、进度、字幕或标题顶栏。",
+      "desktopNotes": "现有桌面控制、悬停与全屏行为保留，不在此设计增加入口。",
+      "motion": "动作延续竖屏控件显隐；横屏浮层先关菜单再退全屏，避免层间事件透传。",
+      "verify": "验证既有路径与安全区，单独查看 #988 剩余浮层状态。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "controls-desktop",
+      "title": "桌面 · 宽播放器",
+      "kind": "player",
+      "description": "继承已批准的正常播放器控制层；此页只做引用与入口验收，不作为新外观稿。",
+      "content": [],
+      "mobileNotes": "沿用 #796 / detail-769 普通控制，不重画画质、倍速、进度、字幕或标题顶栏。",
+      "desktopNotes": "现有桌面控制、悬停与全屏行为保留，不在此设计增加入口。",
+      "motion": "菜单点击触发，原位置 0.92→1 + 淡入 160ms，退出淡出 110ms；互换档位菜单先关上一层，自内滚动不关闭，外点/Esc 只关当前层并还焦点。中断反转，减弱动效 0ms；深浅主题均采用可读的深色播放器控件。",
+      "verify": "验证既有路径与安全区，单独查看 #988 剩余浮层状态。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "overflow",
+      "title": "更多 · 窄播放区",
+      "kind": "player",
+      "description": "按屏幕先留高频控件，其余放进有界滚动菜单。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "可保留条件成立时的片段、缓存、刷新等旧项目；外点能关但拖动列表不关。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "speed",
+      "title": "倍速 · 单选浮层",
+      "kind": "player",
+      "description": "行文取现有档位，长按临时倍速不是单选档位的一部分。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "长按后松开回到原倍速；媒体恢复可见时不替用户改选档。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "subtitles",
+      "title": "字幕 · 轨道选择",
+      "kind": "player",
+      "description": "字幕渲染独立，不在操作稿里重新画一个永久字幕容器。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "更换轨道或 P 时无旧字幕；测试长轨道名、深色片源与同时出现控制条。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "upscale",
+      "title": "超分 · 档位与说明",
+      "kind": "player",
+      "description": "把代价说明留在同一面板，不将未生效的效果说成已生效。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "保持当前渲染路径，不因为设计改变分辨率/上采样阈值。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "interp",
+      "title": "插帧 · 屏幕跟随",
+      "kind": "player",
+      "description": "当前档位只有关闭与跟随屏幕刷新率，实际状态从播放器读取。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "不新增 45/60 档；关闭超分、切源与热降级由原逻辑处理。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "danmaku",
+      "title": "发弹幕 · 编辑和样式",
+      "kind": "player",
+      "description": "输入、样式和颜色独立分区，保留已有身份/权限判断。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "点击颜色后返回只关闭取色层，回到输入；空输入/权限状态保留，切换播放器上的弹幕显示不清草稿。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "episodes",
+      "title": "选集 · 手机底部／横屏右侧",
+      "kind": "player",
+      "description": "选集是正常播放列表，不是下载分 P 面板；当前集和滚动位置保留。",
+      "content": [],
+      "mobileNotes": "竖屏详情从整页底部弹出；横屏从右侧，内容按顶部、右侧及底边安全区避让。",
+      "desktopNotes": "宽播放器侧栏叠在播放区；只保留可见槽位与原序号，不为虚拟列表制造额外浮动底栏。",
+      "motion": "进入/退出分别用 Motion.enter 280ms / exit 180ms；浮层或列表长文单独滚动，操作保持可见；可中断、原位反向；启用减弱动态时 0ms，仍保留焦点与语义。 竖屏在底部，横屏/桌面在安全区内右侧；当前集及滚动位置不改变。",
+      "verify": "先关选集，再退出全屏或返回；不把下载分 P 当成播放选集。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "cast",
+      "title": "投屏 · 扫描与遥控",
+      "kind": "player",
+      "description": "当前设备和可搜索设备明确分开，不把扫描成功视作连接成功。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "选择已投设备不重投；不可投项保留旧提示；无设备/失败/搜索中不能互相假成功。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "coin",
+      "title": "投币 · 可用状态",
+      "kind": "detail",
+      "description": "保留 22/33 原资产与投币手势，数量与是否同时点赞分区。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "保留原 400ms 投币动画和防重提交点，不另做扣币规则；普通壳淡入/出 220/150ms，减弱动效不得新增重复请求。",
+      "verify": "沿用原投币图片和点按/上划方式，原动画结束只回调一次；用户已投、非自制与授权情况以实际数据为准。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "favorite",
+      "title": "收藏选择 · 加载/失败/完成",
+      "kind": "detail",
+      "description": "只选择收藏夹，不重画收藏夹详情或改变收藏操作。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "桌面快捷键确认只在可提交状态触发；网络失败不假装收藏成功。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "share",
+      "title": "分享 · 播放器入口",
+      "kind": "detail",
+      "description": "整理内容级转发入口，通用「分享至消息」选择器仍归 #993。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "Popover 0.92→1 + 透明度，Motion.pop-enter 160ms / pop-exit 110ms。手机剩余设置提案用 BottomSheet：拖动 1:1，松手按位置/速度落位；进出 280/180ms，短横屏内容独立滚动。Esc 先退最上层，焦点回原入口；减弱动态时为 0ms。",
+      "verify": "复制普通或精确链接能力按当前状态区分；系统/站内分享菜单项只在已有条件下出现。不重做 #993 消息选择器。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "reply-compose",
+      "title": "评论编辑 · 键盘与表情",
+      "kind": "detail",
+      "description": "回复对象、编辑文本、表情盘与发送按钮按独立层处理。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "展开键盘后评论区不遮发送；切换表情盘与软键盘不丢输入框焦点或编辑内容。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "reply-report",
+      "title": "评论长按 · 举报",
+      "kind": "detail",
+      "description": "权限先于视觉，不给自己或无权限目标补不存在的举报项。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "仅为可举报评论显示；理由、补充字段和拉黑默认值均保持现有业务，不做新增功能。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "pgc",
+      "title": "番剧／影视 · 信息与分集",
+      "kind": "detail",
+      "description": "与普通稿件区分；封面、标题、评分、状态优先；缺值不填假数据。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "详情页面继承现有转场；横条滑动跟手，选季变化回正片当前位。",
+      "verify": "评分、追番与状态均按现有数据；缺值留空，正片和花絮按原分组。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "pugv",
+      "title": "课堂 · 收藏与购买／试看",
+      "kind": "detail",
+      "description": "课程是独立版头；没有点赞投币那一排，不假造购买按钮。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原有试看片结束提示, 玻璃仅占相应信息区域，返回不改变播放位置策略。",
+      "verify": "未登录试看结束留真实登录入口；没有新购买界面、点赞投币或假价格。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "edge-back",
+      "title": "应用内边缘返回",
+      "kind": "player",
+      "description": "复核现有边缘手势路径；仅拖动当前页，不假装预挂载上一页。",
+      "content": [],
+      "mobileNotes": "手势跟随沿用既有阈值与变换；短横屏先退全屏。",
+      "desktopNotes": "此场景只记录应用拥有边缘手势时的行为，不给桌面添加系统手势。",
+      "motion": "继承 detail-769：有手势支持时拖动 0.5×，最多 120px，跟手阶段不动画；松手后未满足返回条件回弹。已批准主页面和销毁策略保留。",
+      "verify": "只在应用拥有该边缘手势时响应；松手未达返回条件回当前位置，先退出全屏。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "cast-scanning",
+      "title": "投屏 · 获取地址",
+      "kind": "player",
+      "description": "保留取投屏地址时的加载表现，不假装连接成功。",
+      "content": [],
+      "mobileNotes": "独立页使用现有进出与系统能力。",
+      "desktopNotes": "设备列表和遥控区是互斥状态。",
+      "motion": "进入/退出分别用 Motion.enter 280ms / exit 180ms；浮层或列表长文单独滚动，操作保持可见；可中断、原位反向；启用减弱动态时 0ms，仍保留焦点与语义。",
+      "verify": "取得真实地址与设备才展示其余状态。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "cast-empty",
+      "title": "投屏 · 无设备",
+      "kind": "player",
+      "description": "扫描为空或失败不进入遥控页。",
+      "content": [],
+      "mobileNotes": "独立页使用现有进出与系统能力。",
+      "desktopNotes": "设备列表和遥控区是互斥状态。",
+      "motion": "进入/退出分别用 Motion.enter 280ms / exit 180ms；浮层或列表长文单独滚动，操作保持可见；可中断、原位反向；启用减弱动态时 0ms，仍保留焦点与语义。",
+      "verify": "点击重试沿用原接口，不伪造成功。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "cast-remote",
+      "title": "投屏 · 已连接遥控",
+      "kind": "player",
+      "description": "只呈现已有播放／暂停、停止投屏操作和当前设备。",
+      "content": [],
+      "mobileNotes": "独立页使用现有进出与系统能力。",
+      "desktopNotes": "设备列表和遥控区是互斥状态。",
+      "motion": "进入/退出分别用 Motion.enter 280ms / exit 180ms；浮层或列表长文单独滚动，操作保持可见；可中断、原位反向；启用减弱动态时 0ms，仍保留焦点与语义。",
+      "verify": "时长、进度、连接状态取自真实模型，未取得不填。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "coin-paid",
+      "title": "投币 · 已投 1 枚",
+      "kind": "detail",
+      "description": "已投标记与二枚禁用保留。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "保留原 400ms 投币动画和防重提交点，不另做扣币规则；普通壳淡入/出 220/150ms，减弱动效不得新增重复请求。",
+      "verify": "不会改变剩余可投枚数或实际投币操作。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "favorite-loading",
+      "title": "收藏 · 正在加载",
+      "kind": "detail",
+      "description": "未加载选项不提供有效完成。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "等待真实列表，仍可取消。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "favorite-error",
+      "title": "收藏 · 加载失败",
+      "kind": "detail",
+      "description": "失败提示与重试独立，不显示假收藏夹。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "重试复用已有 callback，失败不当成已收藏。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "favorite-submitting",
+      "title": "收藏 · 提交中",
+      "kind": "detail",
+      "description": "发送中保留已选状态并锁定完成动作。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "回复成功后才沿用原反馈；不重复提交。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    },
+    {
+      "id": "reply-menu",
+      "title": "评论长按 · 操作",
+      "kind": "detail",
+      "description": "复用评论权限下的长按菜单，举报与列表分开。",
+      "content": [],
+      "mobileNotes": "390×844 竖屏：保持普通详情布局，播放器内操作胶囊与下方详情分层。按钮高度不低于 44，放不下的交给原 ⋮。844×390 横屏另验左右安全区与底边，保留裸画面手势。",
+      "desktopNotes": "1060×668 桌面：只改控件层，不改详情栏结构。宽播放区展开已有快捷入口，鼠标可达与键盘焦点清晰；不把手机底部弹窗硬搬到桌面。",
+      "motion": "原入口触发弹层。竖屏从底部跟手 1:1，松手按当前位置和速度收起；宽屏/全屏右侧上滑不抢视频手势。层进/退 280/180ms，中心确认 220/150ms；中断自当前位置继起。减弱动效只定位。",
+      "verify": "自己、无权限或未登录对象不凭设计补举报等入口。",
+      "fixture": "synthetic or explicitly inherited",
+      "preview_element_data": "Use the layer inspector / JSON export for scene- and viewport-specific measured bounding boxes."
+    }
+  ],
+  "implementation": {
+    "inherited": "#796 / detail-769 正常播放器控件、播放器接口、网络协议与播放器数据保持原样。与 OS 一致，屏幕安全区由平台报告。",
+    "anchors": "播放档位/更多：保留原入口并在横屏安全矩形内收拢，行 44 逻辑像素，短窗滚动；普通详情分享优先靠近原按钮，定位随原生窗夹入可视区域。",
+    "topLayerBack": "播放器菜单先关；投屏、选集、弹幕编辑／取色器先于全屏退出。普通详情的投币、收藏与评论继续走现有 Nav.back 分发。",
+    "motionFallback": "原生弹窗点击窗外及菜单互相替换由 Slint 即时交接；主动关、菜单选择和无操作退场走 PopIn。没有预渲染上一页；手指在稳定窗口坐标系里移动当前视图，组件不实时取样模糊。",
+    "states": "未找到设备、不支持投送、地址获取/搜索、已连接、未报告进度；保留独立回调。仅轨道可 seek 时显示遥控进度。投币仍按原人物点按/向上滑或左右换数量；不新增余额。收藏提交期间继续展示真实列表，完成按钮禁用。",
+    "knownChecks": "头部信息由同一个 PgcDetail 结构提供，课程仍不显示番剧三连/追番；评论编辑、选择理由、动态/消息分享的权限检查与回调保持原样。"
+  }
+}

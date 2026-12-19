@@ -13,7 +13,7 @@ exclude = ["vendor"]
 
 [package]
 name = "kilikili-slint"
-version = "0.2.1"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.97"
 publish = false
@@ -48,6 +48,8 @@ parley = "=0.12.0"
 # 那一份，不新增依赖；选型理由见 `src/danmaku_overlay/raster.rs`。
 skrifa = "0.44"
 tiny-skia = "0.12"
+# 与 Slint 已有的 SVG 栅格器共用版本；人像遮罩在后台线程光栅化。
+resvg = { version = "0.49", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 bytes = "1"
 # 封面下载。与 `rust/Cargo.toml` 的 reqwest 同一组 feature（rustls + webpki
@@ -85,6 +87,10 @@ qrcodegen = "1.8"
 # #410 极验窗口：复用系统 WebView，不引入网页渲染引擎。
 [target.'cfg(any(windows, target_os = "macos", target_os = "android"))'.dependencies]
 wry = { version = "0.58.2", optional = true }
+
+# #1034：读取 Windows 的「动画效果」，沿用依赖树已有的 Win32 绑定。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = ["webview"]

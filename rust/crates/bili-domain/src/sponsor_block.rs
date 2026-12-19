@@ -21,9 +21,19 @@ pub mod port_video;
 pub mod skip;
 pub mod submit;
 
+/// 来源由解析入口确定，不从两边都可能出现的 intro / outro 分类推断。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SegmentSource {
+    SponsorBlock,
+    PgcClip,
+}
+
 /// 一个可跳过片段。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkipSegment {
+    // 对照快照保持基线形状；离线缓存使用自己的来源标记。
+    #[serde(skip)]
+    pub source: SegmentSource,
     pub uuid: String,
     /// 分类名（`sponsor` / `selfpromo` / `interaction` …）。见模块文档。
     pub category: String,

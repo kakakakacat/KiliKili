@@ -37,6 +37,7 @@ mod tree_walk;
 mod user_slots;
 mod vertical_slots;
 mod window_backing;
+mod windows_tab_motion;
 
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, Window};

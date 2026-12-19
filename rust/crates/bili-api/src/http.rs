@@ -340,10 +340,8 @@ pub struct TransportConfig {
     pub accept_invalid_certs: bool,
     /// 只用 HTTP/1.1。
     ///
-    /// 基线默认 `Pref.enableHttp2 == false`，即默认就走 HTTP/1.1；而
-    /// reqwest 默认经 ALPN 协商 h2。不显式对齐的话，Rust 路径会在用户
-    /// 没开 HTTP/2 时偷偷用 h2——这正是「Rust 路径与基线行为不一致」
-    /// 最隐蔽的一种。
+    /// 为 false 时由 TLS ALPN 协商 HTTP/2 / HTTP/1.1，不启用 prior knowledge。
+    /// gRPC/长连接等独立路径自己的协议约束不变。
     pub http1_only: bool,
 }
 
@@ -361,7 +359,8 @@ impl TransportConfig {
     /// - 开了系统代理且 host 非空、port 是 1–65535 的整数时才走代理，半截配置
     ///   按直连（基线 `_createPool`）；
     /// - 走代理时无条件接受无效证书，否则看 `badCertificateCallback`；
-    /// - 重试次数为负按 0；`enableHttp2` 关着时只用 HTTP/1.1。
+    /// - 重试次数为负按 0；未存协议偏好时直连自动协商，应用内代理默认
+    ///   HTTP/1.1。保留已存的旧开关值，不把旧版未存的默认值当明确选择。
     #[must_use]
     pub fn from_settings(s: &bili_domain::settings::Settings) -> Self {
         let proxy = s
@@ -372,12 +371,15 @@ impl TransportConfig {
                 (!host.is_empty() && port != 0).then_some(ProxyConfig { host, port })
             })
             .flatten();
+        let http1_only = s
+            .stored("enableHttp2")
+            .map_or(proxy.is_some(), |_| !s.bool("enableHttp2"));
         Self {
             retry_count: u32::try_from(s.int("retryCount")).unwrap_or(0),
             retry_delay_ms: u64::try_from(s.int("retryDelay")).unwrap_or(0),
             accept_invalid_certs: proxy.is_some() || s.bool("badCertificateCallback"),
             proxy,
-            http1_only: !s.bool("enableHttp2"),
+            http1_only,
         }
     }
 }
@@ -406,8 +408,7 @@ impl TransportConfig {
             retry_delay_ms: 500,
             proxy: None,
             accept_invalid_certs: false,
-            // 与基线 `Pref.enableHttp2` 的默认值（false）对应。
-            http1_only: true,
+            http1_only: false,
         }
     }
 }
@@ -442,6 +443,10 @@ mod tests {
         // 没开代理开关：直连。
         assert_eq!(TransportConfig::from_settings(&s).proxy, None);
         s.set("enableSystemProxy", true).unwrap();
+        assert!(
+            TransportConfig::from_settings(&s).http1_only,
+            "应用内代理默认兼容模式"
+        );
         s.set("retryCount", 0_i64).unwrap();
         s.set("enableHttp2", true).unwrap();
         let c = TransportConfig::from_settings(&s);
@@ -460,6 +465,20 @@ mod tests {
         let c = TransportConfig::from_settings(&s);
         assert_eq!(c.proxy, None);
         assert!(!c.accept_invalid_certs);
+    }
+
+    #[test]
+    fn protocol_migration_only_preserves_explicit_old_values() {
+        use super::TransportConfig;
+        use bili_domain::settings::{HostPlatform, SettingValue, Settings};
+        let platform = HostPlatform::current();
+        assert!(!TransportConfig::from_settings(&Settings::new(platform)).http1_only);
+        for value in [true, false] {
+            let (s, ignored) =
+                Settings::load(platform, [("enableHttp2", SettingValue::Bool(value))]);
+            assert!(ignored.is_empty());
+            assert_eq!(TransportConfig::from_settings(&s).http1_only, !value);
+        }
     }
 
     /// 逐格钉死 ADR-013 决策一那张表。写成全表而不是只测几条：

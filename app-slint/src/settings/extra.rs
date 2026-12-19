@@ -50,6 +50,7 @@ use crate::{
 const DESKTOP: bool = !cfg!(any(target_os = "android", target_os = "ios"));
 const ANDROID: bool = cfg!(target_os = "android");
 
+pub(super) const KEY_HTTP_AUTO: &str = "enableHttp2";
 const KEY_PROXY_HOST: &str = "systemProxyHost";
 const KEY_PROXY_PORT: &str = "systemProxyPort";
 
@@ -63,6 +64,10 @@ crate::ui_local::ui_local! {
 
 fn switch(key: &'static str) -> Kind {
     Kind::Switch { key, split: None }
+}
+
+pub(super) fn http_auto_on(s: &Settings) -> bool {
+    !bili_api::http::TransportConfig::from_settings(s).http1_only
 }
 
 pub fn items() -> Vec<Item> {
@@ -157,29 +162,13 @@ pub fn items() -> Vec<Item> {
         Item::new("启用AI总结", switch("enableAi")).subtitle("视频详情页开启AI总结"),
         Item::new("消息页禁用\"收到的赞\"功能", switch("disableLikeMsg"))
             .subtitle("禁止打开入口，降低网络社交依赖"),
-        Item::new("启用HTTP/2", switch("enableHttp2")),
-        Item::new(
-            "连接重试次数",
-            Kind::Slider {
-                key: "retryCount",
-                divisions: Some(8),
-                precise: 0,
-                suffix: "",
-            },
-        )
-        .subtitle("为0时禁用")
-        .toast("重启生效"),
-        Item::new(
-            "连接重试间隔",
-            Kind::Slider {
-                key: "retryDelay",
-                divisions: Some(10),
-                precise: 0,
-                suffix: "ms",
-            },
-        )
-        .subtitle("实际间隔 = 间隔 * 第x次重试")
-        .toast("重启生效"),
+        Item::new("允许自动协商 HTTP 协议", switch(KEY_HTTP_AUTO)).subtitle_with(|s| {
+            if http_auto_on(s) {
+                "配置：自动协商 HTTP/2 或 HTTP/1.1。关闭可排查兼容问题；更改后重启。".to_owned()
+            } else {
+                "配置：仅 HTTP/1.1。应用内代理未选择协议时默认兼容模式；更改后重启。".to_owned()
+            }
+        }),
         Item::new(
             "设置代理",
             Kind::Switch {
@@ -460,9 +449,7 @@ mod tests {
             "快速收藏",
             "启用AI总结",
             "消息页禁用\"收到的赞\"功能",
-            "启用HTTP/2",
-            "连接重试次数",
-            "连接重试间隔",
+            "允许自动协商 HTTP 协议",
             "设置代理",
             "最大缓存大小",
             "检查更新",
@@ -489,7 +476,7 @@ mod tests {
             ("enableQuickFav", false),
             ("enableAi", false),
             ("disableLikeMsg", false),
-            ("enableHttp2", false),
+            ("enableHttp2", true),
             ("enableSystemProxy", false),
             ("autoUpdate", true),
         ] {

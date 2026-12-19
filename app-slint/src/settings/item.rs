@@ -129,6 +129,8 @@ pub enum Kind {
 #[derive(Clone, Copy)]
 pub struct Item {
     pub title: &'static str,
+    /// 已迁移入口的旧称，仅供设置搜索使用。
+    pub search_alias: &'static str,
     pub subtitle: Subtitle,
     pub kind: Kind,
     /// 日常设置页默认不显示；不改变设置键、值或动作。
@@ -152,6 +154,7 @@ impl Item {
     pub const fn new(title: &'static str, kind: Kind) -> Self {
         Self {
             title,
+            search_alias: "",
             subtitle: Subtitle::None,
             kind,
             advanced: false,
@@ -161,6 +164,11 @@ impl Item {
             read_list: None,
             remove_label: None,
         }
+    }
+
+    pub const fn search_alias(mut self, alias: &'static str) -> Self {
+        self.search_alias = alias;
+        self
     }
 
     pub const fn advanced(mut self) -> Self {

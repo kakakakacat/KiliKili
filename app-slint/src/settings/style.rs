@@ -1,6 +1,6 @@
 //! 外观设置（#622，对应基线 `v0.1.0:lib/pages/setting/models/style_settings.dart`）。
 //!
-//! 项的有无、顺序、默认值与平台显隐照基线。「首页标签页」「Navbar编辑」进
+//! 平台显隐和默认值照基线。「首页标签页」「Navbar编辑」进
 //! [`super::bar_set`]（页号 88）；「应用主题」「App字体设置」「屏幕帧率」（只
 //! Android）是 #623 的三个子页（[`super::theme_pick`]、[`super::font_pick`]、
 //! [`super::display_mode`]）。
@@ -8,10 +8,6 @@
 //! 改了之后在哪生效（Slint 已有对应能力的）：
 //!
 //! - 显示粉丝勋章：下次进直播间（[`crate::live_room`]）；
-//! - 动态页 UP 主显示位置（左 / 右侧常驻）、显示所有已关注 UP 主、展开正在
-//!   直播 UP 列表：重启后（[`crate::dyn_up`]，同基线「重启生效」）；
-//! - 动态未读标记：立刻（[`crate::dyn_feed::badge_mode_changed`]）；消息未读
-//!   标记与消息未读类型：立刻重查（[`crate::whisper::badge_settings_changed`]）；
 //! - 用户页默认展示 TAB、显示 UP 主页小店 TAB：下次打开空间（[`crate::space`]）；
 //! - 气泡提示不透明度：下一条提示（[`crate::toast`]）；
 //! - 我的页卡片：「我的」页下次刷新（[`crate::mine`]）；
@@ -24,7 +20,7 @@
 //!
 //! 其余项 Slint 还没有对应的界面或能力（窗口标题栏、托盘、横屏适配、侧栏、
 //! 界面缩放、首页切换动画 / 刷新按钮、页面过渡动画、平板导航栏、MD3 / 悬浮
-//! 底栏、装扮、表情 Tooltip、列宽、播放页安全边距 / 深色、动态瀑布流、
+//! 底栏、装扮、表情 Tooltip、列宽、播放页安全边距 / 深色、
 //! 图片质量、默认启动页、首页标签与 Navbar 的顺序、返回时直接退出），
 //! 只存值，写进 PR 与 RELEASE-VALIDATION 的已知差异，留给所有者定。「深色下
 //! 图片颜色叠加」（基线取色器）与「滑动动画弹簧参数」（Slint 的滚动没有弹簧
@@ -71,14 +67,8 @@ const MEMBER_TABS: [(i64, &str); 8] = [
     (7, "小店"),
 ];
 
-/// 基线 `MsgUnReadType`。
-const MSG_TYPES: [&str; 5] = ["私信", "回复我的", "@我", "收到的赞", "系统通知"];
 /// 基线 `MineTabType`。
 const MINE_TABS: [&str; 4] = ["我的收藏", "观看记录", "稍后再看", "我的订阅"];
-/// 基线 `DynamicBadgeMode`（动态 / 消息未读标记共用）。
-const BADGE_MODES: [&str; 3] = ["隐藏", "红点", "数字"];
-/// 基线 `UpPanelPosition`。
-pub const UP_PANEL_POSITIONS: [&str; 5] = ["顶部", "左侧常驻", "右侧常驻", "左侧抽屉", "右侧抽屉"];
 /// 基线 `BarHideType`。
 const BAR_HIDE_TYPES: [&str; 2] = ["即时", "同步"];
 /// 基线 `NavigationBarType`（「默认启动页」与「Navbar编辑」）。
@@ -119,16 +109,6 @@ fn card_width_subtitle(s: &Settings) -> String {
         whole(s.double("recommendCardWidth")),
         whole(s.double("smallCardWidth"))
     )
-}
-
-fn msg_types_subtitle(s: &Settings) -> String {
-    let names: Vec<&str> = s
-        .msg_unread_types()
-        .indices()
-        .into_iter()
-        .filter_map(|i| MSG_TYPES.get(i).copied())
-        .collect();
-    format!("当前消息类型：{}", names.join("、"))
 }
 
 fn member_tab_subtitle(s: &Settings) -> String {
@@ -229,47 +209,6 @@ pub fn items() -> Vec<Item> {
         .toast("重启生效"),
         Item::new("播放页移除安全边距", switch("removeSafeArea")),
         Item::new("视频播放页使用深色主题", switch("darkVideoPage")),
-        Item::new("动态页启用瀑布流", switch("dynamicsWaterfallFlow")).subtitle("关闭会显示为单列"),
-        Item::new(
-            "动态页UP主显示位置",
-            Kind::Popup {
-                key: "upPanelPosition",
-                labels: &UP_PANEL_POSITIONS,
-            },
-        )
-        .toast("重启生效"),
-        Item::new(
-            "动态页显示所有已关注UP主",
-            switch("dynamicsShowAllFollowedUp"),
-        ),
-        Item::new("动态页展开正在直播UP列表", switch("expandDynLivePanel")),
-        Item::new(
-            "动态未读标记",
-            Kind::Popup {
-                key: "dynamicBadgeMode",
-                labels: &BADGE_MODES,
-            },
-        )
-        .on_change(crate::dyn_feed::badge_mode_changed),
-        Item::new(
-            "消息未读标记",
-            Kind::Popup {
-                key: "msgBadgeMode",
-                labels: &BADGE_MODES,
-            },
-        )
-        .on_change(crate::whisper::badge_settings_changed),
-        Item::new(
-            "消息未读类型",
-            Kind::MultiSelect {
-                key: "msgUnReadTypeV2",
-                labels: &MSG_TYPES,
-            },
-        )
-        .subtitle_with(msg_types_subtitle)
-        .read_list(|s| s.msg_unread_types().indices())
-        .toast("设置成功")
-        .on_change(crate::whisper::badge_settings_changed),
         Item::new(
             "顶/底栏收起类型",
             Kind::Popup {
@@ -333,18 +272,11 @@ pub fn items() -> Vec<Item> {
         .subtitle("自定义气泡提示(Toast)不透明度")
         .trailing(|s| format!("{:.1}", s.double("defaultToastOp")))
         .toast("设置成功"),
-        Item::new(
-            "主题模式",
-            Kind::Popup {
-                key: "themeMode",
-                labels: &super::theme_pick::MODES,
-            },
-        )
-        .on_change(crate::theme::reload),
         // 基线只在深色（或播放页深色）时重建主题；这里两套都在，直接重算。
         Item::new("纯黑主题", switch("isPureBlackTheme")).on_change(crate::theme::colors_changed),
         Item::new("应用主题", normal(super::theme_pick::open))
-            .subtitle_with(super::theme_pick::subtitle),
+            .subtitle_with(super::theme_pick::subtitle)
+            .search_alias("主题模式"),
         Item::new(
             "我的页卡片",
             Kind::OrderedMultiSelect {
@@ -412,13 +344,6 @@ mod tests {
             "列表宽度（dp）限制",
             "播放页移除安全边距",
             "视频播放页使用深色主题",
-            "动态页启用瀑布流",
-            "动态页UP主显示位置",
-            "动态页显示所有已关注UP主",
-            "动态页展开正在直播UP列表",
-            "动态未读标记",
-            "消息未读标记",
-            "消息未读类型",
             "顶/底栏收起类型",
             "用户页默认展示TAB",
             "显示UP主页小店TAB",
@@ -428,7 +353,6 @@ mod tests {
             "查看大图质量",
             "深色下图片颜色叠加",
             "气泡提示不透明度",
-            "主题模式",
             "纯黑主题",
             "应用主题",
             "我的页卡片",
@@ -453,15 +377,9 @@ mod tests {
             card_width_subtitle(&s),
             "当前: 主页240dp 其他240dp，宽度越小列数越多。"
         );
-        assert_eq!(
-            msg_types_subtitle(&s),
-            "当前消息类型：私信、回复我的、@我、收到的赞、系统通知"
-        );
         assert_eq!(member_tab_subtitle(&s), "当前优先展示「默认」");
         assert_eq!(mine_tabs_subtitle(&s), "当前显示：我的收藏");
         assert_eq!(reduce_lux_trailing(&s), "#FFFFFF");
-        s.set("msgUnReadTypeV2", vec![1_i64, 4]).ok();
-        assert_eq!(msg_types_subtitle(&s), "当前消息类型：回复我的、系统通知");
         s.set("reduceLuxColor", 0xFF12_34AB_i64).ok();
         assert_eq!(reduce_lux_trailing(&s), "#1234AB");
     }

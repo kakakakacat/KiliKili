@@ -9,8 +9,8 @@
 //!   链接交给站内链接路由（[`crate::link::push_from_url`]，判定在
 //!   `bili_domain::link_route`，没有协议的补 `https://` 也在那里）。认不出、
 //!   还没迁移的页面照那边的提示。
-//! - **当前版本**：点了手动检查更新（[`crate::update_dialog::check`]），长按 /
-//!   右键复制版本号。版本只有版本名，没有基线的 `+versionCode`。
+//! - **手动检查更新**：显示当前版本，点了手动检查更新（[`crate::update_dialog::check`]），长按 /
+//!   右键复制版本号。启动时自动检查开关保留原设置键与开启后立即检查的行为。
 //! - **构建时间与 commit**：点了开 GitHub 上的这个提交，长按 / 右键复制 hash。
 //! - **Source Code / 基于 PiliPlus / 开源许可证 / 问题反馈**：用浏览器打开。
 //! - **打开受支持的链接**：只有 Android 有，进系统的「默认打开」设置
@@ -50,13 +50,14 @@ use std::path::{Path, PathBuf};
 
 use bili_core::display_format;
 use bili_domain::app_update::SOURCE_CODE_URL;
-use bili_domain::settings::{HostPlatform, Settings};
+use bili_domain::settings::{HostPlatform, SettingValue, Settings, keys};
 use bili_store::Credentials;
 use bili_store::archive::{self, ArchiveData, ArchiveWarning, BuildInfo, OpenedArchive, UserData};
 use bili_store::backup::{self, ResetScope};
 use serde_json::Value;
 use slint::ComponentHandle;
 
+use super::item::{Item, Kind};
 use super::{CATEGORY_PAGE, Dialog, render, toast, window, with_state};
 use crate::file_dialog::Saved;
 use crate::upkeep::{COMMIT_HASH, VERSION, VERSION_CODE, build_time};
@@ -126,6 +127,7 @@ pub fn install(app: &AppWindow) {
     ui.on_logo_tap(logo_tap);
     ui.on_logo_secondary(ask_link);
     ui.on_check_update(|| crate::update_dialog::check(false));
+    ui.on_toggle_auto_update(toggle_auto_update);
     ui.on_copy_version(|| copy(VERSION));
     ui.on_open_commit(|| open_url(&format!("{SOURCE_CODE_URL}/commit/{COMMIT_HASH}")));
     ui.on_copy_commit(|| copy(COMMIT_HASH));
@@ -145,6 +147,39 @@ pub fn install(app: &AppWindow) {
     ui.on_settings(|| ask_io(Target::Settings));
     ui.on_data(ask_data);
     ui.on_reset(ask_reset);
+}
+
+/// 关于不是设置行列表，但搜索仍使用同一个偏好与写入回调。
+pub(super) fn auto_update_item() -> Item {
+    Item::new(
+        "启动时自动检查更新",
+        Kind::Switch {
+            key: keys::AUTO_UPDATE,
+            split: None,
+        },
+    )
+    .subtitle("每次启动时检查是否需要更新")
+    .on_change(auto_update_changed)
+}
+
+fn toggle_auto_update() {
+    let Some(on) = with_state(|s| s.store.settings().bool(keys::AUTO_UPDATE)) else {
+        return;
+    };
+    if super::set_setting(keys::AUTO_UPDATE, SettingValue::Bool(!on)) {
+        auto_update_changed();
+        render();
+    }
+}
+
+/// 「检查更新」：打开时查一次（基线 `if (val) Update.checkUpdate(false)`，手动
+/// 检查的提示）。
+fn auto_update_changed() {
+    let on = with_state(|s| s.store.settings().bool(keys::AUTO_UPDATE)).unwrap_or(false);
+    if !on {
+        return;
+    }
+    crate::update_dialog::check(false);
 }
 
 /// 选中本类时：重算缓存大小（基线 `initState` 里 `getCacheSize`）。

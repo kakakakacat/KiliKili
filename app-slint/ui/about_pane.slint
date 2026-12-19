@@ -7,11 +7,12 @@
 
 import { Design, Motion, Type } from "design.slint";
 import { Theme } from "theme.slint";
-import { SettingsSubpageStyle, SettingsSubpagePanel, SettingsSubpageSection } from "settings_subpage_style.slint";
+import { SettingsSubpageStyle, SettingsSubpagePanel, SettingsSubpageSection, Toggle } from "settings_subpage_style.slint";
 
 export global About {
     // 「当前版本」右边的字。
     in property <string> version;
+    in property <bool> auto-update;
     // 「Build Time: …\nCommit Hash: …」两行。
     in property <string> build-text;
     // 「清除缓存」副标题里的大小；没算完时为空。
@@ -25,6 +26,7 @@ export global About {
     callback logo-tap();
     callback logo-secondary();
     callback check-update();
+    callback toggle-auto-update();
     callback copy-version();
     callback open-commit();
     callback copy-commit();
@@ -41,13 +43,15 @@ export global About {
 }
 
 // 文字多时整行跟着增高；版本号用独立窄列，长网址或 commit 不会挤到尾部。
-component AboutTile inherits Rectangle {
+component AboutTileBase inherits Rectangle {
     in property <image> icon;
     in property <string> title;
     in property <length> title-size: 15px;
     in property <string> subtitle;
     in property <string> trailing;
     in property <bool> arrow;
+    in property <bool> toggle;
+    in property <bool> on;
     in property <bool> long-press;
     in property <bool> destructive;
     callback clicked();
@@ -59,7 +63,6 @@ component AboutTile inherits Rectangle {
     background: touch.pressed ? Design.pressed : touch.has-hover || keys.has-focus ? Design.hover : transparent;
     border-width: keys.has-focus ? 1px : 0px;
     border-color: Theme.primary;
-    accessible-role: button;
     accessible-label: root.title;
     accessible-action-default => { root.clicked(); }
     forward-focus: keys;
@@ -123,6 +126,10 @@ component AboutTile inherits Rectangle {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
+        if root.toggle: VerticalLayout {
+            alignment: center;
+            Toggle { on: root.on; glass: true; }
+        }
         if root.arrow: VerticalLayout {
             alignment: center;
             Image {
@@ -163,6 +170,16 @@ component AboutTile inherits Rectangle {
             root.long-pressed();
         }
     }
+}
+
+component AboutTile inherits AboutTileBase {
+    accessible-role: button;
+}
+
+component AboutSwitchTile inherits AboutTileBase {
+    accessible-role: switch;
+    accessible-checked: root.on;
+    toggle: true;
 }
 
 component AboutSection inherits VerticalLayout {
@@ -259,11 +276,20 @@ export component AboutPane inherits Rectangle {
                 title: "版本";
                 AboutTile {
                     icon: @image-url("icons/commit.svg");
-                    title: "当前版本";
+                    title: "手动检查更新";
+                    subtitle: "当前版本";
                     trailing: About.version;
                     long-press: true;
                     clicked => { About.check-update(); }
                     long-pressed => { About.copy-version(); }
+                }
+                AboutDivider {}
+                AboutSwitchTile {
+                    icon: @image-url("icons/refresh.svg");
+                    title: "启动时自动检查更新";
+                    subtitle: "每次启动时检查是否需要更新";
+                    on: About.auto-update;
+                    clicked => { About.toggle-auto-update(); }
                 }
                 AboutDivider {}
                 AboutTile {

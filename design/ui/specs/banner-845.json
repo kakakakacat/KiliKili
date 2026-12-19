@@ -11,8 +11,9 @@
     "navigation": "点击当前视频沿用 CoverZoom 和 Nav.open-video，保留宿主键盘导航"
   },
   "derived": {
-    "width": "网格宽度减两侧 pad",
-    "height": "Design.compact 时宽 × Design.cover-aspect，否则 max(200px, min(宽 × 9/21, 视口高 / 2))，200px 沿用 #820 的桌面下限",
+    "width": "紧凑档铺满网格内容宽（扣除两侧 pad）；宽档取高度的两倍，在内容区居中（#1028）",
+    "height": "紧凑档：内容宽 × Design.cover-aspect（16:10）；宽档：min(内容宽 / 2, max(200px, 视口高 / 2))，200px 沿用 #820 的限高下限",
+    "alignment": "加载骨架与封面尺寸一致；只在限高导致变窄时居中留白，横滑只命中封面，不占用留白",
     "indicator": "d = min(宽, 高) / 45，底部居中，点高和间距均为 d，宽为 d × (1 + 2 × 当前权重)，标题与时长上移 2d"
   },
   "motion": {

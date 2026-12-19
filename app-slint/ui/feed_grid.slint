@@ -153,9 +153,13 @@ export component FeedGrid inherits PullToRefresh {
     // 大卡占第 0 行；其余卡片从第 1 行起排，跳过轮播前缀。
     property <bool> has-hero: v1 && hero && (phase == FeedPhase.loading || banner-count > 0);
     property <int> first: has-hero ? 1 : 0;
-    // 桌面压成 21:9 横幅（#820，所有者选；原先宽 1/4、最高 320，宽屏近 6:1，
-    // 16:10 封面被裁掉大半）。不超过可视区一半，免得第一屏只剩这一张；最低 200。
-    property <length> hero-h: compact ? avail * Design.cover-aspect : max(200px, min(avail * 9 / 21, root.height / 2));
+    // #1028：宽档用 2:1，比 #820 的 21:9 少裁封面。延续半屏高度（下限 200px），
+    // 矮窗同时收窄并居中，不能只压高度；手机保留全内容宽和 16:10。
+    property <float> wide-hero-aspect: 2;
+    property <length> hero-h: compact ? avail * Design.cover-aspect
+        : min(avail / wide-hero-aspect, max(200px, root.height / 2));
+    property <length> hero-w: compact ? avail : hero-h * wide-hero-aspect;
+    property <length> hero-x: pad + (avail - hero-w) / 2;
     property <int> rows: first + ceil(max(0, items.length - banner-count) / cols);
     // 第 r 行第 c 列对应的下标（大卡那一行不用）。
     function index(r: int, c: int) -> int {
@@ -190,9 +194,9 @@ export component FeedGrid inherits PullToRefresh {
             if has-hero && r == 0: HeroCard {
                 skeleton: true;
                 compact: compact;
-                x: pad;
+                x: hero-x;
                 y: top;
-                width: avail;
+                width: hero-w;
                 height: hero-h;
             }
             for c in v1 ? 0 : cols: CoverCard {
@@ -273,9 +277,9 @@ export component FeedGrid inherits PullToRefresh {
             count: root.banner-count;
             compact: root.compact;
             active: root.banner-active && list.content-y + hero-h + top > 0px;
-            x: pad;
+            x: hero-x;
             y: header-height + top;
-            width: avail;
+            width: hero-w;
             height: hero-h;
         }
 

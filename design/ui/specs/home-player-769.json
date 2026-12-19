@@ -25,7 +25,7 @@
     "hero_card": {
       "scope": "recommend tab only (FeedGrid.hero)",
       "carousel": "轮播内容与动效见 banner-845.json",
-      "size": {"compact": "full content width x 16:10", "desktop": "full content width x max(200, min(width * 9/21, viewport height / 2)) (21:9, owner-approved 2026-12-11, #820)", "source": "approved"},
+      "size": {"compact": "full content width, 16:10 (unchanged)", "desktop": "2:1 centered; height is min(content width / 2, max(200px, viewport height / 2)), width is twice the height", "source": "derived for #1028; retains #820's viewport cap and minimum"},
       "radius": "media-radius",
       "overlay": "bottom 60% gradient transparent -> #00000099; title 17/22 bold white, max 2 lines; meta 12 #FFFFFFCC; duration chip 22 high radius 11",
       "behavior": "same as ShelfCard: tap opens video with cover zoom; menu ⋮ when item.menu",

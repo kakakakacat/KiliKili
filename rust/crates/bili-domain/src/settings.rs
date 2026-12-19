@@ -1031,6 +1031,22 @@ mod tests {
     }
 
     #[test]
+    fn recommendation_refresh_replaces_unless_legacy_append_was_saved() {
+        let key = "enableSaveLastData";
+        let fresh = Settings::new(desktop());
+        assert_eq!(fresh.stored(key), None);
+        assert!(!fresh.bool(key));
+        for enabled in [true, false] {
+            let (mut old, dropped) = Settings::load(desktop(), [(key, enabled.into())]);
+            assert!(dropped.is_empty());
+            assert_eq!(old.bool(key), enabled);
+            assert_eq!(old.stored(key), Some(&SettingValue::Bool(enabled)));
+            assert!(old.remove(key));
+            assert!(!old.bool(key));
+        }
+    }
+
+    #[test]
     fn reset_keeps_local_cache() {
         let mut s = Settings::new(desktop());
         s.set(keys::HISTORY_PAUSE, true).unwrap();

@@ -111,7 +111,8 @@ pub fn items() -> Vec<Item> {
                 control::decimal_text(control::DEVICE_TOUCH_SLOP)
             )
         })
-        .on_change(tab_swipe_changed),
+        .on_change(tab_swipe_changed)
+        .advanced(),
         Item::new(
             "刷新指示器高度",
             Kind::Slider {
@@ -129,7 +130,8 @@ pub fn items() -> Vec<Item> {
                 control::decimal_text(control::refresh_drag_extent(v))
             )
         })
-        .on_change(pull_refresh_changed),
+        .on_change(pull_refresh_changed)
+        .advanced(),
         Item::new("显示热门推荐", switch("showHotRcmd"))
             .subtitle("热门页面显示每周必看等推荐内容入口"),
         Item::new("搜索建议", switch("searchSuggestion")),

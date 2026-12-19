@@ -111,8 +111,8 @@ const SEARCH: usize = 12;
 /// 基线 `SettingType` 的标题、首页的副标题，以及还没迁移时提示的单号。
 const CATEGORIES: [(&str, &str, &str); 11] = [
     ("隐私设置", "账号、黑名单", "#616"),
-    ("推荐流设置", "刷新保留内容、过滤器", "#616"),
-    ("音视频设置", "画质、音质、解码、缓冲、音频输出等", "#617"),
+    ("推荐流设置", "过滤器与刷新偏好", "#616"),
+    ("音视频设置", "画质、音质、解码、音频输出等", "#617"),
     (
         "播放器设置",
         "双击/长按、全屏、后台播放、弹幕、字幕、底部进度条等",
@@ -268,6 +268,8 @@ struct State {
     session: Arc<Session>,
     rt: Handle,
     current: usize,
+    /// 只在当前分类展开，离开后恢复默认收起。
+    advanced_open: bool,
     /// 进设置搜索前显示的分类，回首页时换回来。
     before_search: usize,
     items: Vec<Item>,
@@ -384,6 +386,7 @@ pub fn install(app: &AppWindow, rt: Handle, session: Arc<Session>, store: Rc<Sto
         session,
         rt,
         current: 0,
+        advanced_open: false,
         before_search: 0,
         items: Vec::new(),
         dialog: Dialog::None,
@@ -450,6 +453,7 @@ fn open_search() {
             s.before_search = s.current;
         }
         s.current = SEARCH;
+        s.advanced_open = false;
         s.items = Vec::new();
         s.dialog = Dialog::None;
     });
@@ -478,8 +482,9 @@ fn run_search(query: &str) {
     render();
 }
 
-/// 在九个分类的全部设置项里搜。标题、副标题按当前设置算（基线
-/// `effectiveTitle` / `effectiveSubtitle`）；弹出选择没有副标题（基线
+/// 在九个分类里搜；高级项只按完整标题定位，普通关键词不混入底层参数。
+/// 标题、副标题按当前设置算（基线 `effectiveTitle` / `effectiveSubtitle`）；
+/// 弹出选择没有副标题（基线
 /// `PopupModel.effectiveSubtitle` 恒为 null，副标题位显示的是当前值）。
 fn search_items(query: &str, settings: &Settings) -> Vec<Item> {
     if query.is_empty() {
@@ -488,6 +493,7 @@ fn search_items(query: &str, settings: &Settings) -> Vec<Item> {
     let all: Vec<Item> = search::SEARCH_CATEGORIES
         .iter()
         .flat_map(|&c| items_of(c))
+        .filter(|it| !it.advanced || it.title == query)
         .collect();
     let texts: Vec<(String, Option<String>)> = all
         .iter()
@@ -534,13 +540,55 @@ fn items_of(category: usize) -> Vec<Item> {
     }
 }
 
+/// 日常行采用现有样式和索引；有高级项的分类多一个可展开的普通行。
+fn visible_items(category: usize, expanded: bool) -> Vec<Item> {
+    let (mut ordinary, advanced): (Vec<_>, Vec<_>) =
+        items_of(category).into_iter().partition(|it| !it.advanced);
+    if advanced.is_empty() {
+        return ordinary;
+    }
+    let description = match category {
+        1 => "兼容旧版推荐刷新方式",
+        2 => "播放缓冲、音画同步、硬解模式；通常无需调整",
+        8 => "横滑与下拉刷新手势；通常无需调整",
+        _ => "通常无需调整",
+    };
+    ordinary.push(
+        Item::new(
+            if expanded {
+                "收起高级选项"
+            } else {
+                "展开高级选项"
+            },
+            Kind::Normal {
+                tap: Some(toggle_advanced),
+            },
+        )
+        .subtitle(description),
+    );
+    if expanded {
+        ordinary.extend(advanced);
+    }
+    ordinary
+}
+
+fn toggle_advanced() {
+    with_state(|s| {
+        s.advanced_open = !s.advanced_open;
+        s.items = visible_items(s.current, s.advanced_open);
+        s.dialog = Dialog::None;
+    });
+    render();
+}
+
 fn select(i: usize) {
     if i > DEMO {
         return;
     }
     with_state(|s| {
         s.current = i;
-        s.items = items_of(i);
+        s.advanced_open = false;
+        s.items = visible_items(i, false);
         s.dialog = Dialog::None;
     });
     if i == webdav::CATEGORY {
@@ -1847,6 +1895,49 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn category_opens_collapsed_without_hiding_user_choices() {
+        for (cat, ordinary, advanced) in [
+            (1, "标题关键词过滤", "刷新后追加上一批推荐"),
+            (2, "开启硬解", "硬解模式"),
+            (2, "蜂窝网络画质", "缓冲时长"),
+            (2, "蜂窝网络直播默认画质", "直播缓冲大小"),
+            (8, "侧滑关闭二级页面", "横向滑动阈值"),
+            (8, "搜索建议", "刷新指示器高度"),
+        ] {
+            let collapsed = visible_items(cat, false);
+            assert!(collapsed.iter().any(|it| it.title == ordinary));
+            assert!(!collapsed.iter().any(|it| it.title == advanced));
+            assert!(collapsed.iter().any(|it| {
+                it.title == "展开高级选项" && matches!(it.kind, Kind::Normal { tap: Some(_) })
+            }));
+            let shown = visible_items(cat, true);
+            assert!(shown.iter().any(|it| it.title == "收起高级选项"));
+            assert!(shown.iter().any(|it| it.title == advanced && it.advanced));
+        }
+        assert!(
+            !visible_items(3, false)
+                .iter()
+                .any(|it| it.title == "展开高级选项")
+        );
+    }
+
+    #[test]
+    fn search_keeps_advanced_rows_reachable_by_exact_title() {
+        let s = Settings::new(bili_domain::settings::HostPlatform::current());
+        assert!(search_items("缓冲", &s).iter().all(|it| !it.advanced));
+        assert!(search_items("横向滑动", &s).iter().all(|it| !it.advanced));
+        for title in [
+            "直播缓冲大小",
+            "视频同步",
+            "刷新指示器高度",
+            "刷新后追加上一批推荐",
+        ] {
+            let results = search_items(title, &s);
+            assert!(results.iter().any(|it| it.title == title && it.advanced));
+        }
     }
 
     #[test]

@@ -279,7 +279,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
         Lit::Bool(false),
     ),
     // ---------------------------------------------------------------- 推荐
-    b("enableSaveLastData", true),
+    // 成功时替换；只有存过 true 才沿用成功后追加上一批的兼容行为（#1038）。
+    b("enableSaveLastData", false),
     i("minDurationForRcmd", 0).with(CUSTOM_INT),
     i("minPlayForRcmd", 0).with(CUSTOM_INT),
     i("minLikeRatioForRecommend", 0).with(CUSTOM_INT),

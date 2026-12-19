@@ -54,9 +54,9 @@ use crate::{
 const HOT_PAGE_SIZE: i64 = 20;
 
 /// 「已关注的 UP 主不受过滤」（基线 `Pref.exemptFilterForFollowed`）。
-/// 过滤阈值与「保留上次内容」也都按设置走（推荐流设置 #616），每次请求时读。
+/// 过滤阈值与「刷新后追加上一批推荐」也都按设置走（推荐流设置 #616），每次请求时读。
 const KEY_EXEMPT_FOLLOWED: &str = "exemptFilterForFollowed";
-/// 下拉刷新时保留上次内容（基线 `Pref.enableSaveLastData`）。
+/// 推荐刷新成功后追加上一批的一部分。等待或失败时保留旧列表不依赖这个键。
 const KEY_SAVE_LAST_DATA: &str = "enableSaveLastData";
 
 /// 首屏等页面上报「一屏放几张」最多等多久，超时就按单次请求处理。与
@@ -1095,8 +1095,8 @@ fn finish(job: Job, mut result: Result<Fetched, LoadError>) {
                     app.global::<RcmdFeed>()
                         .set_banner_count(f.banner_len as i32);
                 }
-                // 推荐刷新「保留上次数据」（基线 `enableSaveLastData` 默认开，
-                // #378；设置页可关，#616）：新卡在前，旧卡接在后面；留多少由
+                // 兼容旧设置（#1038）：显式开启时新卡在前、部分旧卡接在后面。
+                // 没设置过只在成功时替换，等待和失败均不清空旧列表。留多少由
                 // Rust 定（`video_rcmd::keep_last_count`）。旧卡带着已解码的
                 // 封面，不重下。
                 if job.kind == Kind::Rcmd

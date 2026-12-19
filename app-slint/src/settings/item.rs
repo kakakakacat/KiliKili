@@ -131,6 +131,8 @@ pub struct Item {
     pub title: &'static str,
     pub subtitle: Subtitle,
     pub kind: Kind,
+    /// 日常设置页默认不显示；不改变设置键、值或动作。
+    pub advanced: bool,
     /// 写入成功后的提示（基线各处 `showToast('设置成功')` / `'重启生效'`）。
     /// 设置项表里标了重启生效的开关不用填，见 [`super`] 的 `after_write`。
     pub toast: Option<&'static str>,
@@ -152,12 +154,18 @@ impl Item {
             title,
             subtitle: Subtitle::None,
             kind,
+            advanced: false,
             toast: None,
             on_change: None,
             trailing: None,
             read_list: None,
             remove_label: None,
         }
+    }
+
+    pub const fn advanced(mut self) -> Self {
+        self.advanced = true;
+        self
     }
 
     pub const fn subtitle(mut self, s: &'static str) -> Self {

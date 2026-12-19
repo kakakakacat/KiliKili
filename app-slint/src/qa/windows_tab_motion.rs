@@ -2,7 +2,9 @@
 #![allow(clippy::expect_used)]
 
 use super::click;
-use crate::{AppWindow, Design, DynFeed, Fav, Mine, Nav, RcmdFeed};
+use crate::{
+    AppWindow, Design, DynFeed, Fav, Mine, Nav, RcmdFeed, window::apply_windows_tab_motion,
+};
 use slint::{ComponentHandle, PhysicalSize, language::ColorScheme};
 use std::{
     cell::{Cell, RefCell},
@@ -23,6 +25,8 @@ struct Fixture {
     dynamic: Rc<Cell<u32>>,
     fav: Rc<Cell<u32>>,
     mine: Rc<Cell<u32>>,
+    system_motion: Rc<Cell<(i32, i32)>>,
+    reads: Rc<Cell<u32>>,
 }
 
 impl Fixture {
@@ -34,6 +38,24 @@ impl Fixture {
         app.set_current_tab(1);
         app.set_caption_buttons(true);
         app.set_custom_frame(true);
+
+        apply_windows_tab_motion(&app, 0, 1);
+        assert!(app.get_windows_tab_reduce_motion(), "首次查询失败不播放");
+        apply_windows_tab_motion(&app, 1, 1);
+        assert!(!app.get_windows_tab_reduce_motion());
+        let system_motion = Rc::new(Cell::new((1, 1)));
+        let reads = Rc::new(Cell::new(0));
+        app.on_refresh_windows_tab_motion({
+            let weak = app.as_weak();
+            let source = Rc::clone(&system_motion);
+            let reads = Rc::clone(&reads);
+            move || {
+                reads.set(reads.get() + 1);
+                let (success, enabled) = source.get();
+                apply_windows_tab_motion(&weak.unwrap(), success, enabled);
+            }
+        });
+
         let route = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&route);
         let weak = app.as_weak();
@@ -72,6 +94,8 @@ impl Fixture {
             dynamic,
             fav,
             mine,
+            system_motion,
+            reads,
         }
     }
 
@@ -144,13 +168,16 @@ fn root_bottom_clicks_animate_only_windows_content() {
 
     f.app.window().set_size(PhysicalSize::new(1280, 800));
     advance(20);
+    let reads = f.reads.get();
     f.click_tab(690.);
     assert_eq!(*f.route.borrow(), [39, 0, 10, 15]);
+    assert_eq!(f.reads.get(), reads, "同项重选不读系统");
     assert_eq!(f.offset(), 0.);
     f.click_tab(492.);
     advance(220);
     f.click_tab(492.);
     assert_eq!(f.refresh.get(), 1, "首页重选仍只刷新一次");
+    assert_eq!(f.reads.get(), reads + 1, "只在切换异项时读系统");
     assert_eq!(f.offset(), 0.);
 
     f.click_tab(591.);
@@ -164,6 +191,24 @@ fn root_bottom_clicks_animate_only_windows_content() {
     f.app.global::<Design>().set_reduce_motion(false);
     advance(220);
 
+    // 不另行设置 Slint 输入，模拟系统刚变化：点击会在决定是否播放前读取。
+    f.system_motion.set((1, 0));
+    f.click_tab(836.);
+    assert_eq!(f.app.get_page(), 10);
+    assert_eq!(f.offset(), 0., "系统关闭动画后的第一次点击也应无动效");
+    f.system_motion.set((0, 1));
+    f.click_tab(492.);
+    assert_eq!(f.app.get_page(), 0);
+    assert_eq!(f.offset(), 0., "读取失败保留上一次禁用值");
+    f.system_motion.set((-1, -1)); // Win32 BOOL 只区分零与非零。
+    f.click_tab(591.);
+    assert!(f.offset() > 0., "设置恢复后无需重启");
+    apply_windows_tab_motion(&f.app, 1, 0);
+    assert_eq!(f.offset(), 0., "重新获焦读到禁用值会立即落位");
+    apply_windows_tab_motion(&f.app, 1, 1);
+    assert_eq!(f.offset(), 0., "不恢复被取消的旧动画");
+
+    let reads = f.reads.get();
     f.app.invoke_switch_root(0);
     assert_eq!(f.app.get_page(), 0);
     assert_eq!(f.offset(), 0., "程序内切根页不走底栏动效");
@@ -181,4 +226,5 @@ fn root_bottom_clicks_animate_only_windows_content() {
     assert_eq!(f.app.get_page(), 15);
     assert_eq!(f.offset(), 0., "其他平台不走 Windows 动效");
     f.capture("other-fav");
+    assert_eq!(f.reads.get(), reads, "程序路由、侧栏、其他平台均不读系统");
 }

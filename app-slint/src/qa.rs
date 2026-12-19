@@ -37,6 +37,7 @@ mod tree_walk;
 mod user_slots;
 mod vertical_slots;
 mod window_backing;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod windows_tab_motion;
 
 use slint::platform::{PointerEventButton, WindowEvent};

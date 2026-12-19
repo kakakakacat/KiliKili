@@ -88,6 +88,10 @@ qrcodegen = "1.8"
 [target.'cfg(any(windows, target_os = "macos", target_os = "android"))'.dependencies]
 wry = { version = "0.58.2", optional = true }
 
+# #1034：读取 Windows 的「动画效果」，沿用依赖树已有的 Win32 绑定。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [features]
 default = ["webview"]
 webview = ["dep:wry", "slint/raw-window-handle-06"]

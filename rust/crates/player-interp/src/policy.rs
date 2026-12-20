@@ -146,6 +146,26 @@ pub enum Decision {
     Interp(Cadence),
 }
 
+/// 对已启用向上选档的宿主，把跟随上限扩到第一个不低于目标的整数分频。
+/// 已经足够快的片源仍按原目标直通；不改变下方回退阶梯。
+pub(crate) fn follow_cap_at_least_target(
+    target: f32,
+    source_fps: Option<f32>,
+    display_hz: f32,
+) -> f32 {
+    if !display_hz.is_finite()
+        || display_hz <= target
+        || source_fps.is_some_and(|fps| fps * MIN_GAIN > target)
+    {
+        return target;
+    }
+    (1..=MAX_DIVISOR)
+        .rev()
+        .map(|divisor| display_hz / divisor as f32)
+        .find(|fps| *fps >= target)
+        .unwrap_or(target)
+}
+
 /// 能均匀呈现、且确实高于片源的输出节奏，从高到低。
 ///
 /// [`crate::governor::Governor`] 的「降一档」就是在这张表里往后挪一格，挪过

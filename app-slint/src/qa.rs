@@ -7,6 +7,7 @@
 mod bottom_sheet;
 mod cat_motion;
 mod chat_slots;
+mod detail_theme;
 mod dyn_slots;
 mod dyn_up_slots;
 mod dyn_video_cover;

@@ -2174,7 +2174,7 @@ export component DetailPage inherits Rectangle {
     // 桌面顶栏的搜索框与头像（设计稿 Watch / Desktop）。
     callback search();
     callback mine();
-    // 底是窗口那层晕染（app.slint 的 `CanvasWash`，#769），这里不再铺 Canvas。
+    // 让简介、评论和吸顶栏共用窗口的主题底色。此处保持透明，不填住视频洞。
     background: transparent;
     // 宽窗口（≥ 960）用规格的桌面稿：左栏播放器 + 标题区，右栏宽随窗口（1440 时 336）的相关
     // 推荐；窄窗口用手机稿，一栏到底。
@@ -2541,7 +2541,7 @@ export component DetailPage inherits Rectangle {
                                 height: wide-tab-anchor.height;
                                 anchor-y: main-content.y + wide-tab-anchor.y;
                                 content-y: main-col.content-y;
-                                background: Design.canvas-bar;
+                                background: Design.detail-canvas;
                                 Tabs {
                                     compact: false;
                                     position: wide-swipe.position;
@@ -2725,7 +2725,7 @@ export component DetailPage inherits Rectangle {
                                 anchor-y: intro-col.y + narrow-tab-anchor.y;
                                 top-inset: root.portrait-player ? narrow-fold.current-height : 0px;
                                 content-y: single.content-y;
-                                background: Design.canvas-bar;
+                                background: Design.detail-canvas;
                                 Tabs {
                                     x: intro-col.x + narrow-tab-anchor.x;
                                     width: narrow-tab-anchor.width;
@@ -2833,7 +2833,7 @@ export component DetailPage inherits Rectangle {
                 y: 0;
                 width: narrow-slot.width;
                 height: min(root.compact-player-height, narrow-fold.current-height);
-                background: Design.canvas;
+                background: Design.detail-canvas;
                 opacity: root.immersive-fade;
 
                 HorizontalLayout {

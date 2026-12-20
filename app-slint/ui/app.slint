@@ -352,15 +352,16 @@ export component AppWindow inherits Window {
     // 移动端横屏高度可能小于 480；强制窗口最小高度会把底栏推到屏幕外。
     min-width: Theme.touch ? 0px : 360px;
     min-height: Theme.touch ? 0px : 480px;
-    // 首页与详情页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
+    // 首页按设计规格 v1.0 用 Canvas 底色（#700），动态与我的同样
     // （#702），其余页面照旧。
     // 搜索页、搜索结果页、问题反馈页自己铺的是 Canvas 底色，而页面树缩在安全区
     // 里，状态栏那一条露的是这里的窗口底色：不跟着换就是一条颜色不同的带子
     // （#969，iOS 验收发现；Android 同理）。
     // #986 也让工具页在 iOS / Android 安全区外沿用同一画布。
     property <bool> mine-tools-canvas: (page >= 11 && page <= 14) || page == 21 || page == 22 || page == 28;
-    property <brush> canvas-background: page == 0 || page == 5 || page == 39 || page == 15 || page == 10
-        || page == 3 || page == 4 || page == 131 || mine-tools-canvas ? Design.canvas : Theme.surface;
+    property <brush> canvas-background: page == 5 ? Design.detail-canvas
+        : (page == 0 || page == 39 || page == 15 || page == 10 || page == 3 || page == 4
+            || page == 131 || mine-tools-canvas ? Design.canvas : Theme.surface);
     in property <bool> video-layer-alpha: false;
     background: video-layer-alpha || Player.hole ? transparent : canvas-background;
     // 「App字体设置」（#623）：Rust 按设置写。只作用于没有自己指定字体 / 字重 /
@@ -1061,11 +1062,11 @@ export component AppWindow inherits Window {
         hole-width: Player.hole-width; hole-height: Player.hole-height;
     }
 
-    // 首页、详情页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769），以及收藏夹
+    // 首页与另三个根页（动态 / 收藏 / 我的）的晕染底（#769），以及收藏夹
     // 详情 / 搜索 / 新建编辑 / 两种排序（16–20，#838），动态详情、专栏、文集、话题、
     // 推荐话题、我的动态（40–45，#840）：铺满整窗（含安全区），压在
     // 所有页面下面。其余页面照旧只用 Window.background。
-    if page == 0 || page == 5 || page == 39 || page == 15 || page == 10 || (page >= 16 && page <= 20) || (page >= 40 && page <= 45): CanvasWash {
+    if page == 0 || page == 39 || page == 15 || page == 10 || (page >= 16 && page <= 20) || (page >= 40 && page <= 45): CanvasWash {
         width: root.width;
         height: root.height;
     }
@@ -1076,7 +1077,7 @@ export component AppWindow inherits Window {
     if page == 5 && detail-page.immersive-top && root.inset-top > 0: Rectangle {
         y: 0;
         height: root.inset-top;
-        background: #000000.mix(Design.canvas, 1 - detail-page.immersive-fade);
+        background: #000000.mix(Design.detail-canvas, 1 - detail-page.immersive-fade);
         opacity: detail-page.opacity;
     }
 

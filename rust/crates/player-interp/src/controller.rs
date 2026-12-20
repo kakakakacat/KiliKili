@@ -92,6 +92,7 @@ const DELAY_STABLE_VSYNCS: u32 = 30;
 pub struct Controller {
     setting: Setting,
     follow_cap: f32,
+    prefer_at_least_follow_target: bool,
     skip_dups: bool,
     dup_thresh: f32,
     ring: Ring,
@@ -147,6 +148,7 @@ impl Controller {
         Self {
             setting: Setting::Off,
             follow_cap: policy::FOLLOW_CAP_UNVERIFIED,
+            prefer_at_least_follow_target: false,
             skip_dups,
             dup_thresh,
             ring: Ring::new(ring_capacity.max(3)),
@@ -203,6 +205,21 @@ impl Controller {
     #[must_use]
     pub fn follow_cap(&self) -> f32 {
         self.follow_cap
+    }
+
+    /// 宿主明确启用时，视跟随上限为希望达到的目标，不改变其他宿主默认行为。
+    pub fn set_prefer_at_least_follow_target(&mut self, enabled: bool) {
+        self.prefer_at_least_follow_target = enabled;
+    }
+
+    fn effective_follow_cap(&self, source_fps: Option<f32>, display_hz: Option<f32>) -> f32 {
+        if self.prefer_at_least_follow_target
+            && let Some(hz) = display_hz
+        {
+            policy::follow_cap_at_least_target(self.follow_cap, source_fps, hz)
+        } else {
+            self.follow_cap
+        }
     }
 
     /// 平台报告的刷新率（Android 刷新率回调、iOS `maximumFramesPerSecond` /
@@ -456,11 +473,13 @@ impl Controller {
         if self.governor.thermal_blocks() {
             return Decision::Direct(DirectReason::Thermal);
         }
+        let source_fps = self.source_fps();
+        let display_hz = self.display_hz();
         policy::decide(
             self.setting,
-            self.source_fps(),
-            self.display_hz(),
-            self.follow_cap,
+            source_fps,
+            display_hz,
+            self.effective_follow_cap(source_fps, display_hz),
             self.governor.steps_down(),
         )
     }
@@ -647,9 +666,10 @@ impl Controller {
         let source_fps = self.source_fps();
         Status {
             setting: self.setting,
-            requested_fps: self
-                .setting
-                .requested_fps(display_hz.unwrap_or(60.0), self.follow_cap),
+            requested_fps: self.setting.requested_fps(
+                display_hz.unwrap_or(60.0),
+                self.effective_follow_cap(source_fps, display_hz),
+            ),
             display_hz,
             source_fps,
             output_fps: match self.decision {
@@ -743,6 +763,122 @@ mod tests {
                 false
             }
         }
+    }
+
+    #[test]
+    fn optional_follow_floor_selects_the_nearest_uniform_rate() {
+        for (display, source, enabled, target, expected) in [
+            (
+                144.,
+                24.,
+                true,
+                72.,
+                Some(Cadence {
+                    fps: 72.,
+                    divisor: 2,
+                }),
+            ),
+            (
+                144.,
+                30.,
+                true,
+                72.,
+                Some(Cadence {
+                    fps: 72.,
+                    divisor: 2,
+                }),
+            ),
+            (
+                144.,
+                30.,
+                false,
+                60.,
+                Some(Cadence {
+                    fps: 48.,
+                    divisor: 3,
+                }),
+            ),
+            (
+                120.,
+                30.,
+                true,
+                60.,
+                Some(Cadence {
+                    fps: 60.,
+                    divisor: 2,
+                }),
+            ),
+            (
+                119.88,
+                30.,
+                true,
+                60.,
+                Some(Cadence {
+                    fps: 60.,
+                    divisor: 2,
+                }),
+            ),
+            (
+                165.,
+                30.,
+                true,
+                82.5,
+                Some(Cadence {
+                    fps: 82.5,
+                    divisor: 2,
+                }),
+            ),
+            (
+                50.,
+                30.,
+                true,
+                50.,
+                Some(Cadence {
+                    fps: 50.,
+                    divisor: 1,
+                }),
+            ),
+            (144., 60., true, 60., None),
+        ] {
+            let mut c = Sim::new(Setting::FollowDisplay).c;
+            c.set_prefer_at_least_follow_target(enabled);
+            c.set_source_fps_hint(Some(source));
+            c.set_display_refresh(Some(display));
+            c.begin_vsync(1_000_000);
+            assert_eq!(c.status().requested_fps, Some(target));
+            assert_eq!(
+                c.decision(),
+                expected.map_or(
+                    Decision::Direct(DirectReason::SourceFastEnough),
+                    Decision::Interp
+                ),
+                "{display} Hz, {source} fps, enabled: {enabled}"
+            );
+        }
+    }
+
+    #[test]
+    fn higher_windows_target_preserves_overload_fallback() {
+        let mut c = Sim::new(Setting::FollowDisplay).c;
+        c.set_prefer_at_least_follow_target(true);
+        c.set_source_fps_hint(Some(30.));
+        c.set_display_refresh(Some(144.));
+        let mut reached_48 = false;
+        for tick in 0..1500 {
+            let _ = c.begin_vsync(1_000_000 + tick * 6_944);
+            if c.decision()
+                == Decision::Interp(Cadence {
+                    fps: 48.,
+                    divisor: 3,
+                })
+            {
+                reached_48 = true;
+                assert_eq!(c.status().requested_fps, Some(72.));
+                break;
+            }
+            c.end_vsync(40_000);
+        }
+        assert!(reached_48, "after overload: {:?}", c.decision());
     }
 
     #[test]

@@ -74,6 +74,11 @@ impl InterpHost {
     pub(super) fn new(setting: Setting) -> Self {
         let mut engine = Interpolator::new();
         engine.set_setting(setting);
+        // #1046：仅 Windows 的跟随档从 60 向上取均匀档，其他平台保留原上限。
+        #[cfg(target_os = "windows")]
+        engine
+            .controller_mut()
+            .set_prefer_at_least_follow_target(true);
         Self {
             engine,
             gl: GlState::Detached,

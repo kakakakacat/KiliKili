@@ -408,6 +408,9 @@ impl Render {
             return None;
         }
         let player = self.player.clone()?;
+        if let Some(surface) = &self.pipe.surface {
+            surface.wait_previous();
+        }
         let overlay = inputs.overlay.and_then(|o| {
             let now = Instant::now();
             let danmaku = o

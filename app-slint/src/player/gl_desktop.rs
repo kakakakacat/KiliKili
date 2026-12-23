@@ -55,6 +55,19 @@ impl Surface {
             finish_in_draw: false,
         })
     }
+    /// 上一帧还没画完就先等它，再开始传下一帧。不等的话 GPU 忙不过来时纹理一直被
+    /// 占着，驱动每次上传都另分一块内存（平板竖屏小窗实测线程占用 16% → 52%，#1049）。
+    /// GPU 跟得上时栅栏早已过了，不会等。
+    pub fn wait_previous(&self) {
+        if let Some(fence) = &self.fence {
+            // 最多等 50ms：驱动出错时也不至于卡死出帧线程。
+            // SAFETY: 工作线程自己的上下文 current，栅栏由 `self` 持有。
+            unsafe {
+                self.gl
+                    .client_wait_sync(fence.0, glow::SYNC_FLUSH_COMMANDS_BIT, 50_000_000);
+            }
+        }
+    }
     /// 把本线程到此为止的命令提交给 GPU，返回读端要等的栅栏。
     pub fn submit(&mut self) -> Option<Arc<Fence>> {
         // SAFETY: 工作线程自己的上下文 current；栅栏只剩一份引用时才删。

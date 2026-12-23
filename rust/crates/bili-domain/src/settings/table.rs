@@ -187,10 +187,11 @@ pub(super) const TABLE: &[SettingSpec] = &[
     b("preferHdr", true),
     b("autoPlayEnable", true),
     // 基线第一次读时按「横屏布局且是平板」写入 none(1)，否则 auto(0)。
+    // 与基线不同：桌面取 auto（理由见 `Cond::MobileTablet`）。
     by(
         "fullScreenMode",
         Int,
-        Cond::Tablet,
+        Cond::MobileTablet,
         Lit::Int(1),
         Lit::Int(0),
     )

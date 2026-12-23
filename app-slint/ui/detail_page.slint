@@ -2193,6 +2193,10 @@ export component DetailPage inherits Rectangle {
     // 窄桌面窗口沿用 Watch 稿，只有触屏竖屏用基线的可折叠播放区。
     property <bool> portrait-layout: Theme.touch && !root.wide && root.height >= root.width && !DetailFeed.offline;
     property <bool> has-player: Player.phase != PlayerPhase.idle && !Player.live && DetailFeed.phase == FeedPhase.ready;
+    // 全屏时正文整页压在播放器下面（黑底不透明，或挖了洞、ADR-017），整棵不画。
+    // 渲染器不做遮挡剔除：照画的话每帧都白画一遍封面和卡片，平板（Mali-G57）上
+    // 全屏的加载画面因此占满 GPU。
+    property <bool> player-covers: Player.fullscreen && root.has-player;
     property <bool> portrait-player: root.portrait-layout && root.has-player;
     // 唯一的加载圈（#757 第 32 项）：详情加载中，或播放器在取流 / 缓冲。
     property <bool> loading-shown: DetailFeed.phase == FeedPhase.loading
@@ -2427,8 +2431,7 @@ export component DetailPage inherits Rectangle {
             //
             // 桌面稿：左右留边 32、两栏间距 24，播放器离顶栏 16、圆角 12。
             HorizontalLayout {
-                // 全屏挖洞时（ADR-017）整页都在播放器下面。
-                visible: DetailFeed.phase == FeedPhase.ready && wide && !(Player.hole && Player.fullscreen);
+                visible: DetailFeed.phase == FeedPhase.ready && wide && !root.player-covers;
                 width: body.width;
                 height: body.height;
                 padding-left: 32px;
@@ -2597,11 +2600,12 @@ export component DetailPage inherits Rectangle {
             }
 
             // 视频图层挖洞时（ADR-017）播放器下面不能有东西：正文滚到播放器底下的
-            // 那一段（竖屏固定在顶部的播放器、全屏）整段裁掉。正文自己的坐标不动
-            // （外层下移多少、里层上移多少），挖洞开关时不重新排版。
+            // 那一段（竖屏固定在顶部的播放器）整段裁掉；全屏时不管挖不挖洞都整页
+            // 裁掉（`player-covers`）。正文自己的坐标不动（外层下移多少、里层上移
+            // 多少），切换时不重新排版。
             Rectangle {
-                property <length> cut: !Player.hole ? 0px : Player.fullscreen ? body.height
-                    : root.portrait-player ? narrow-fold.current-height : 0px;
+                property <length> cut: root.player-covers ? body.height
+                    : Player.hole && root.portrait-player ? narrow-fold.current-height : 0px;
                 x: 0px;
                 y: self.cut;
                 width: body.width;

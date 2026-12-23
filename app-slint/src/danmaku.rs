@@ -35,7 +35,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use bili_api::transport_reqwest::ReqwestTransport;
@@ -59,7 +59,11 @@ use crate::{AppWindow, Danmaku};
 /// 40ms 的合并延迟，阈值要比它大一截，否则每个快照都会把时钟往回拽。
 const RESYNC_MS: f64 = 150.0;
 
-const MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+/// 字号、字重用不用移动端那一档：与界面同一个判断，触屏的 Linux 平板也算（#1049）。
+fn mobile() -> bool {
+    static MOBILE: OnceLock<bool> = OnceLock::new();
+    *MOBILE.get_or_init(crate::is_touch)
+}
 
 /// 量过的宽度最多记这么多条，满了整个清掉重来（刷屏的同内容弹幕不用反复排版）。
 const WIDTH_CACHE: usize = 2048;
@@ -152,7 +156,7 @@ fn feed_of(s: &State) -> Option<crate::danmaku_overlay::Feed> {
 }
 
 fn options(fullscreen: bool) -> LayoutOptions {
-    LayoutOptions::baseline(MOBILE, fullscreen).with_settings(&crate::store::current_settings())
+    LayoutOptions::baseline(mobile(), fullscreen).with_settings(&crate::store::current_settings())
 }
 
 /// 开视频 / 进直播时按设置重来一遍：开关、行高与屏蔽彩色。
@@ -236,7 +240,7 @@ fn style_of(o: &LayoutOptions) -> Style {
     Style {
         font_size: o.font_size,
         // 基线字重是 `FontWeight.values` 的下标（0 = w100）。
-        font_weight: u16::try_from((LayoutOptions::baseline_font_weight(MOBILE) + 1) * 100)
+        font_weight: u16::try_from((LayoutOptions::baseline_font_weight(mobile()) + 1) * 100)
             .unwrap_or(700),
         stroke_width: o.stroke_width,
     }

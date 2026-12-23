@@ -235,6 +235,9 @@ impl Lit {
 pub enum Cond {
     /// 基线 `PlatformUtils.isMobile`。
     Mobile,
+    /// 触屏设备。基线没有这一条：弹幕字号、描边、字重在基线跟 `Mobile`，桌面取大
+    /// 一档是因为隔着桌子看显示器；Linux 平板拿在手里看，要用移动端那一档（#1049）。
+    Touch,
     /// 基线 `Platform.isIOS`。
     Ios,
     /// 基线 `Platform.isAndroid`。
@@ -364,6 +367,9 @@ pub fn spec(key: &str) -> Option<&'static SettingSpec> {
 #[allow(clippy::struct_excessive_bools)]
 pub struct HostPlatform {
     pub mobile: bool,
+    /// 主要用手指操作、拿在手里看。移动端都是；Linux 上的平板（Cheip OS）系统是
+    /// 桌面那一套，只有宿主知道，由宿主改成 `true`。
+    pub touch: bool,
     pub ios: bool,
     pub android: bool,
     /// 基线按窗口最短边 ≥ 600 判平板。桌面窗口几乎总满足（默认 1180×720），
@@ -381,6 +387,7 @@ impl HostPlatform {
         let android = cfg!(target_os = "android");
         Self {
             mobile: ios || android,
+            touch: ios || android,
             ios,
             android,
             tablet: !(ios || android),
@@ -391,6 +398,7 @@ impl HostPlatform {
     const fn holds(self, c: Cond) -> bool {
         match c {
             Cond::Mobile => self.mobile,
+            Cond::Touch => self.touch,
             Cond::Ios => self.ios,
             Cond::Android => self.android,
             Cond::Tablet => self.tablet,
@@ -840,6 +848,7 @@ mod tests {
     fn desktop() -> HostPlatform {
         HostPlatform {
             mobile: false,
+            touch: false,
             ios: false,
             android: false,
             tablet: true,
@@ -850,6 +859,7 @@ mod tests {
     fn phone_ios() -> HostPlatform {
         HostPlatform {
             mobile: true,
+            touch: true,
             ios: true,
             android: false,
             tablet: false,
@@ -929,6 +939,46 @@ mod tests {
         assert_eq!(t.int("fullScreenMode"), 1);
         assert!(spec("enableHttp2").unwrap().need_reboot);
         assert!(!spec("retryCount").unwrap().need_reboot);
+    }
+
+    #[test]
+    fn danmaku_size_follows_touch_not_mobile() {
+        let danmaku = |s: &Settings| {
+            (
+                s.double("danmakuFontScale"),
+                s.double("danmakuFontScaleFS"),
+                s.double("strokeWidth"),
+                s.int("fontWeight"),
+            )
+        };
+        assert_eq!(danmaku(&Settings::new(desktop())), (1.4, 1.7, 2.5, 6));
+        assert_eq!(danmaku(&Settings::new(phone_ios())), (1.0, 1.2, 1.5, 5));
+        let mut tablet = Settings::new(HostPlatform {
+            touch: true,
+            ..desktop()
+        });
+        assert_eq!(danmaku(&tablet), (1.0, 1.2, 1.5, 5));
+        // 其他跟着移动端走的默认值不受触屏影响。
+        for spec in all() {
+            if ![
+                "danmakuFontScale",
+                "danmakuFontScaleFS",
+                "strokeWidth",
+                "fontWeight",
+            ]
+            .contains(&spec.key)
+            {
+                assert_eq!(
+                    tablet.get(spec.key),
+                    Settings::new(desktop()).get(spec.key),
+                    "{}",
+                    spec.key
+                );
+            }
+        }
+        // 用户自己存过的值优先。
+        tablet.set("danmakuFontScaleFS", 1.7).unwrap();
+        assert_eq!(tablet.double("danmakuFontScaleFS"), 1.7);
     }
 
     #[test]

@@ -503,14 +503,14 @@ pub(super) const TABLE: &[SettingSpec] = &[
     by(
         "danmakuFontScale",
         Double,
-        Cond::Mobile,
+        Cond::Touch,
         Lit::Double(1.0),
         Lit::Double(1.4),
     ),
     by(
         "danmakuFontScaleFS",
         Double,
-        Cond::Mobile,
+        Cond::Touch,
         Lit::Double(1.2),
         Lit::Double(1.7),
     ),
@@ -526,11 +526,11 @@ pub(super) const TABLE: &[SettingSpec] = &[
     by(
         "strokeWidth",
         Double,
-        Cond::Mobile,
+        Cond::Touch,
         Lit::Double(1.5),
         Lit::Double(2.5),
     ),
-    by("fontWeight", Int, Cond::Mobile, Lit::Int(5), Lit::Int(6)).with(IntRange { min: 0, max: 8 }),
+    by("fontWeight", Int, Cond::Touch, Lit::Int(5), Lit::Int(6)).with(IntRange { min: 0, max: 8 }),
     // ---------------------------------------------------------------- 代理
     s("systemProxyHost", ""),
     s("systemProxyPort", ""),

@@ -278,6 +278,7 @@ mod tests {
     fn desktop() -> HostPlatform {
         HostPlatform {
             mobile: false,
+            touch: false,
             ios: false,
             android: false,
             tablet: true,

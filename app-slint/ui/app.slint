@@ -547,6 +547,7 @@ export component AppWindow inherits Window {
     property <length> content-width: root.width - root.inset-left - root.inset-right - root.side-nav-width;
     init => {
         Design.viewport-width = root.content-width;
+        Design.viewport-height = root.height;
         root.sync-player-insets();
     }
     changed content-width => {
@@ -780,6 +781,7 @@ export component AppWindow inherits Window {
         root.sync-soft-keyboard-top();
     }
     changed height => {
+        Design.viewport-height = root.height;
         root.sync-soft-keyboard-top();
     }
     // 登录面板跟着滤过的占高用一条动画挪过去（#868）：Rust 只给终点，

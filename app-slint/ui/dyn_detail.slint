@@ -443,8 +443,8 @@ component TabBody inherits VerticalLayout {
         padding-right: 16px;
         padding-top: 4px;
         Panel {
-            growing: true;
-            clip: true;
+            // 圆角裁剪要按全高建图层，太高就不裁：只差首末行悬停底色的圆角（#1050）。
+            clip: !self.tall;
             height: repost-list.preferred-height;
             repost-list := RepostList {
                 media-viewport: root.media-viewport;
@@ -460,8 +460,8 @@ component TabBody inherits VerticalLayout {
         padding-right: 16px;
         padding-top: 4px;
         Panel {
-            growing: true;
-            clip: true;
+            // 圆角裁剪要按全高建图层，太高就不裁：只差首末行悬停底色的圆角（#1050）。
+            clip: !self.tall;
             height: like-list.preferred-height;
             like-list := LikeList {
                 media-viewport: root.media-viewport;

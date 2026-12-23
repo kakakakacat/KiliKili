@@ -2585,7 +2585,6 @@ export component DetailPage inherits Rectangle {
                         alignment: start;
                         // 相关推荐只建当前那套布局的（#938，同横条）。
                         if wide: GlassCard {
-                            growing: true;
                             pad: 16px;
                             RelatedList {
                                 compact: false;
@@ -2707,7 +2706,6 @@ export component DetailPage inherits Rectangle {
                                         if root.tab == 0 && !wide && DetailFeed.show-related: VerticalLayout {
                                             padding-bottom: 32px;
                                             GlassCard {
-                                                growing: true;
                                                 RelatedList {
                                                     compact: true;
                                                     padding-bottom: 0px;

@@ -4,6 +4,7 @@
 //
 // 只摆，不判：数值都来自 `Design` / `Type`（ui/design.slint）。
 import { Design, Motion, Type } from "design.slint";
+import { TallCardBacking } from "tall_card.slint";
 import { Login } from "login_page.slint";
 
 // 面板底：玻璃 Standard 档（#769）——半透明底、1px 亮边、淡投影，可设圆角。
@@ -11,16 +12,22 @@ import { Login } from "login_page.slint";
 export component Panel inherits Rectangle {
     in property <length> radius: Design.glass-radius;
     border-radius: radius;
-    background: Design.glass-surface;
-    border-width: 1px;
+    background: root.tall ? transparent : Design.glass-surface;
+    border-width: root.tall ? 0px : 1px;
     border-color: Design.glass-edge;
-    // 与 `GlassCard` 同一条规则（#1050）：会越滚越长的列表、太高的卡片不画投影。
-    in property <bool> growing;
-    out property <bool> has-shadow: !root.growing
-        && root.height + 2 * root.drop-shadow-blur <= Design.shadow-texture-max * 1phx;
-    drop-shadow-color: root.has-shadow ? Design.glass-shadow : transparent;
-    drop-shadow-blur: 18px;
+    // 太高的卡片自己不画底，交给 `TallCardBacking`（#1050）。
+    out property <bool> tall: root.height + 2 * Design.glass-shadow-blur > Design.tall-card * 1phx;
+    drop-shadow-color: root.tall ? transparent : Design.glass-shadow;
+    drop-shadow-blur: Design.glass-shadow-blur;
     drop-shadow-offset-y: 4px;
+
+    if root.tall: TallCardBacking {
+        x: 0px;
+        width: root.width;
+        card-height: root.height;
+        card-top: root.absolute-position.y;
+        radius: root.radius;
+    }
 }
 
 // 顶栏的方形工具按钮：40 × 40、圆角 12、Pressed 底、图标 20。可带数字角标或红点。

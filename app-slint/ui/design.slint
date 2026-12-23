@@ -49,13 +49,15 @@ export global Design {
     // 不加背景模糊——下面可能正在播视频，逐帧模糊太贵。
     out property <color> glass-dialog: dark ? #1E1E24F2 : #FFFFFFF0;
     out property <length> glass-radius: 20px;
-    // 投影贴图的边长上限（物理像素）。渲染器按卡片全高加两边模糊建投影贴图，超过 GPU
-    // 的上限（平板 Mali-G57 实测 24600 已经建不起来）就画成灰底和黑色锯齿（#1050）。
-    // 取 4096：远低于上限，也免得为看不见的投影占几十 MB 显存。
-    out property <int> shadow-texture-max: 4096;
+    // 卡片（连同投影的模糊）超过这么多物理像素高，底就改由 `TallCardBacking` 只画窗口
+    // 附近的一段（#1050）。平板 Mali-G57 实测 24600 已经画坏；4096 远低于各端 GPU 的
+    // 贴图上限，也免得为看不见的投影占几十 MB 显存。
+    out property <int> tall-card: 4096;
     // 玻璃卡片的投影（#769 首页 / 播放页切片）：浅色是带紫调的淡影，深色不画——
     // 深底上投影看不出来，只多一遍模糊。
     out property <color> glass-shadow: dark ? transparent : #2013221A;
+    // 模糊半径单独放：在元素里读自己的 `drop-shadow-blur` 得到的是 0（#1050）。
+    out property <length> glass-shadow-blur: 18px;
     // 背景晕染（#769，概念稿 home-player.jpg 的粉 / 淡紫底）：两团静态径向渐变
     // 压在 Canvas 上，不做实时模糊（DESIGN.md「Glass material tiers」）。
     out property <color> wash-pink: dark ? #FF8BAC14 : #F7C6D8A6;
@@ -112,6 +114,8 @@ export global Design {
     // 若跟着自身所在布局的宽度走，会卷进布局求解成环。app.slint 在窗口尺寸、
     // 侧边栏变化时写入。
     in-out property <length> viewport-width: 390px;
+    // 窗口高度，app.slint 写入。只给 `TallCardBacking` 判断露出哪一段，不用来定尺寸。
+    in-out property <length> viewport-height: 844px;
     public pure function fluid(ratio: float, lo: length, hi: length) -> length {
         return clamp(self.viewport-width * ratio, lo, hi);
     }

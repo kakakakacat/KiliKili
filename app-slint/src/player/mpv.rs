@@ -579,6 +579,8 @@ fn pump_events(
 ) {
     let mut observed = Observed::default();
     let mut dirty = false;
+    // 正在打开（START_FILE 之后、FILE_LOADED 之前）的文件属于哪一代。
+    let mut starting: Option<Generation> = None;
     let mut last_emit = Instant::now()
         .checked_sub(Duration::from_secs(1))
         .unwrap_or_else(Instant::now);
@@ -605,6 +607,7 @@ fn pump_events(
                 break;
             }
             event::START_FILE => {
+                starting = gen_state.lock().ok().map(|s| s.target);
                 observed.loaded = false;
                 // FILE_LOADED 可能早于新 time-pos，旧时钟会一次耗尽重连后的预取字幕。
                 observed.position_ms = 0;
@@ -620,6 +623,7 @@ fn pump_events(
                 dirty = true;
             }
             event::FILE_LOADED => {
+                starting = None;
                 observed.loaded = true;
                 observed.eof = false;
                 dirty = true;
@@ -644,6 +648,17 @@ fn pump_events(
                 }
             }
             event::END_FILE => {
+                // 还没打开成功就失败的，不会有 FILE_LOADED 来切代际：按旧代际发出去
+                // 会被当成过期事件丢掉，界面一直停在「加载中」。只在这之后没有再
+                // 打开别的时才切，免得把上一个文件的失败算到新文件头上。
+                let opening = starting.take();
+                let failed_in = || {
+                    let current = gen_state.lock().ok().map(|s| s.target);
+                    opening
+                        .filter(|g| current == Some(*g))
+                        .and_then(|_| promote(gen_state, Trigger::Load))
+                        .unwrap_or(generation)
+                };
                 // SAFETY: END_FILE 的 data 指向 mpv_event_end_file。
                 match unsafe { end_file_reason(event.data) } {
                     Some((4, code)) => {
@@ -653,7 +668,7 @@ fn pump_events(
                             "[player] mpv 播放失败（拉流 / 解码）：{}（{code}）",
                             lib.error_text(code)
                         );
-                        emit(sink, PlaybackEvent::Failed(failure_kind(code)), generation);
+                        emit(sink, PlaybackEvent::Failed(failure_kind(code)), failed_in());
                     }
                     Some((0, _)) => {
                         observed.eof = true;

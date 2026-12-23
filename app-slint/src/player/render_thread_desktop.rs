@@ -2,7 +2,7 @@
 //! 出帧、超分、插帧与弹幕脱离 UI；后台无输入时不空转。定时器依据显示刷新率，
 //! 不冒充独立系统 vsync；原生窗口图层仍是后续工作。
 #![allow(unsafe_code)]
-use super::danmaku_gl::DanmakuGl;
+use super::danmaku_gl::{DanmakuGl, WindowPainter};
 use super::gl_desktop as gl;
 use super::interp::InterpHost;
 use super::mpv::MpvCore;
@@ -35,6 +35,8 @@ pub(super) struct Inputs {
     pub overlay: Option<OverlayParams>,
     pub draw_allowed: bool,
     pub refresh_hz: Option<f32>,
+    /// 视频与弹幕分开交，由主窗口直接画进窗口（`layer_desktop.rs`）。
+    pub split: bool,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct OverlayParams {
@@ -57,7 +59,7 @@ struct Shared {
     render_ready: AtomicBool,
     wants_vsync: AtomicBool,
     status: Mutex<Option<Status>>,
-    latest: Mutex<Option<Arc<gl::Buffer>>>,
+    latest: Mutex<Option<Arc<gl::Frame>>>,
     redraw_pending: AtomicBool,
     tx: Sender<Msg>,
 }
@@ -171,10 +173,11 @@ impl Handle {
     pub fn redraw_taken(&self) {
         self.shared.redraw_pending.store(false, Ordering::Release);
     }
-    pub fn importer(&self, gl: glow::Context) -> Importer {
+    pub fn importer(&self, gl: glow::Context, painter: Option<WindowPainter>) -> Importer {
         Importer {
             shared: Arc::clone(&self.shared),
             gl,
+            painter,
             held: None,
             retired: Vec::new(),
         }
@@ -192,8 +195,10 @@ impl Drop for Handle {
 pub(super) struct Importer {
     shared: Arc<Shared>,
     gl: glow::Context,
-    held: Option<Arc<gl::Buffer>>,
-    retired: Vec<Arc<gl::Buffer>>,
+    painter: Option<WindowPainter>,
+    held: Option<Arc<gl::Frame>>,
+    /// 换下来的帧，连同「最后读它的那次绘制」的栅栏（还没插上时 `None`）。
+    retired: Vec<(Arc<gl::Frame>, Option<glow::Fence>)>,
 }
 impl Importer {
     pub fn take_latest(&mut self) -> Option<slint::Image> {
@@ -205,35 +210,86 @@ impl Importer {
         {
             return None;
         }
-        // SAFETY: 工作线程 finish 后才发布；重新绑定让共享对象修改对读上下文可见。
+        // SAFETY: 先让本上下文的 GPU 队列等写端的栅栏（不卡 CPU）；重新绑定让共享
+        // 对象的修改对读上下文可见。
         let image = super::gl::with_slint_state(&self.gl, |gl| unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(frame.texture));
+            if let Some(fence) = &frame.fence {
+                gl.wait_sync(fence.0, 0, glow::TIMEOUT_IGNORED);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, Some(frame.video.texture));
             slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
-                frame.texture.0,
-                frame.size.into(),
+                frame.video.texture.0,
+                frame.video.size.into(),
             )
             .build()
         });
         if let Some(old) = self.held.replace(frame) {
-            self.retired.push(old);
+            self.retired.push((old, None));
         }
         Some(image)
     }
+    pub fn can_paint(&self) -> bool {
+        self.painter.is_some()
+    }
+    /// 把手上这一帧直接画进窗口；画不了时返回 `false`。
+    pub fn paint(&self, surface: [i32; 4], clip: [i32; 4], window_height: i32) -> bool {
+        let (Some(painter), Some(frame)) = (&self.painter, &self.held) else {
+            return false;
+        };
+        painter.paint(
+            frame.video.texture,
+            frame.video.size,
+            frame.overlay.as_ref(),
+            surface,
+            clip,
+            window_height,
+        );
+        true
+    }
     pub fn after_rendering(&mut self) {
-        if !self.retired.is_empty() {
-            // SAFETY: Slint current；旧 Image 可能还有上帧 GPU 读取，完成之后才归还纹理池。
-            unsafe {
-                self.gl.finish();
+        // SAFETY: Slint current；旧帧可能还有上一次绘制在读，等栅栏过了才归还纹理池。
+        // 只问不等：在这里 finish 会让主线程干等整条 GPU 队列。
+        unsafe {
+            if !gl::trial("KK_X_FENCE") {
+                if !self.retired.is_empty() {
+                    self.gl.finish();
+                    self.retired.clear();
+                }
+                return;
             }
-            self.retired.clear();
+            for (_, fence) in &mut self.retired {
+                if fence.is_none() {
+                    // 命令随后由交换缓冲一起提交。
+                    *fence = self.gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0).ok();
+                    if fence.is_none() {
+                        self.gl.finish();
+                    }
+                }
+            }
+            let gl = &self.gl;
+            self.retired.retain(|(_, fence)| {
+                let Some(fence) = *fence else { return false };
+                let waiting = gl.client_wait_sync(fence, 0, 0) == glow::TIMEOUT_EXPIRED;
+                if !waiting {
+                    gl.delete_sync(fence);
+                }
+                waiting
+            });
         }
     }
     pub fn teardown(&mut self) {
         // SAFETY: RenderingTeardown 中读端上下文仍 current。
         unsafe {
             self.gl.finish();
+            for (_, fence) in self.retired.drain(..) {
+                if let Some(fence) = fence {
+                    self.gl.delete_sync(fence);
+                }
+            }
         }
-        self.retired.clear();
+        if let Some(painter) = self.painter.take() {
+            painter.delete();
+        }
         self.held = None;
     }
 }
@@ -249,6 +305,8 @@ struct Render {
     current: Option<super::desktop_context::Current>,
     refresh_hz: f32,
     stopping: bool,
+    /// 拆层出帧时最近一张视频：只有弹幕在动时配着新的叠加层再交一次。
+    video: Option<Arc<gl::Buffer>>,
 }
 impl Render {
     fn apply(&mut self, msg: Msg) {
@@ -269,6 +327,7 @@ impl Render {
                 }
             }
             Msg::Reset(ack) => {
+                self.video = None;
                 self.pipe.detach_gl();
                 self.shared.render_ready.store(false, Ordering::Release);
                 if let Ok(mut latest) = self.shared.latest.lock() {
@@ -281,6 +340,7 @@ impl Render {
             Msg::Wake => {}
             Msg::Stop => self.stopping = true,
             Msg::Player(core) => {
+                self.video = None;
                 // render context 先于 mpv 实例释放：MpvRender 自己持有一份 Arc。
                 self.pipe.render = None;
                 self.shared.render_ready.store(false, Ordering::Release);
@@ -348,7 +408,7 @@ impl Render {
         }
     }
 
-    fn draw(&mut self, loader: &dyn Fn(&CStr) -> *const c_void) -> Option<Arc<gl::Buffer>> {
+    fn draw(&mut self, loader: &dyn Fn(&CStr) -> *const c_void) -> Option<Arc<gl::Frame>> {
         let inputs = self.inputs?;
         let (w, h) = inputs.size;
         if w == 0 || h == 0 || !inputs.has_source {
@@ -370,12 +430,32 @@ impl Render {
                 o.surface_height,
             )
         });
-        self.pipe.frame(pipeline::FrameInput {
+        if let Some(surface) = self.pipe.surface.as_mut() {
+            // 叠加层另画时插帧原来就只量提交耗时，保持不变，免得降档门槛跟着动。
+            surface.finish_in_draw = self.pipe.interp.engaged() && overlay.is_none();
+        }
+        let input = pipeline::FrameInput {
             player: &player,
             overlay,
             upscale_shaders: inputs.upscale_shaders,
             loader,
-        })
+        };
+        let (video, overlay) = if inputs.split {
+            let split = self.pipe.split_frame(input)?;
+            if split.video.is_some() {
+                self.video = split.video;
+            }
+            (self.video.clone()?, split.overlay)
+        } else {
+            self.video = None;
+            (self.pipe.frame(input)?, None)
+        };
+        let fence = self.pipe.surface.as_mut()?.submit();
+        Some(Arc::new(gl::Frame {
+            video,
+            overlay,
+            fence,
+        }))
     }
 
     /// 插帧状态给 UI（播放信息那一行）；`wants_vsync` 变了要让 UI 改向系统请求
@@ -456,6 +536,7 @@ fn run(
         current: None,
         refresh_hz: 60.0,
         stopping: false,
+        video: None,
     };
     #[cfg(windows)]
     let mut precision = None;

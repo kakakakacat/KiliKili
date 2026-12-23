@@ -66,6 +66,11 @@ void main() {
 }
 ";
 
+/// 小图纹理。拆层出帧时（[`DrawList`]）主窗口在另一个上下文里还在读它，所以按
+/// 引用计数：缓存淘汰只是放进 `DanmakuGl::graveyard`，没人用了才真删。GL 允许别的
+/// 上下文删掉正在用的纹理名，删早了主窗口再绑定就是空的，弹幕会整条消失。
+type Sprite = Arc<glow::Texture>;
+
 struct Gpu {
     gl: glow::Context,
     program: glow::Program,
@@ -79,19 +84,41 @@ struct Gpu {
 
 /// 这一帧要贴的一张小图。
 struct Quad {
-    texture: glow::Texture,
+    texture: Sprite,
     rect: overlay::Rect,
+}
+
+/// 一帧叠加层的备料：贴哪些小图、贴在哪（坐标相对 `size` 那么大的视频纹理）。
+/// 可以在本线程贴进输出纹理（[`DanmakuGl::compose`]），也可以交给主窗口直接贴
+/// 进窗口（[`WindowPainter`]，省掉一次整屏拷贝）。
+pub(super) struct DrawList {
+    size: (u32, u32),
+    quads: Vec<Quad>,
+    /// `quads` 里前几张是弹幕（要过人像遮罩），其余是字幕。
+    danmaku: usize,
+    mask: Option<(Sprite, (u32, u32))>,
+}
+
+/// 画到哪里。`viewport` 与 `scissor` 都是 GL 坐标（原点在左下）。
+struct Target {
+    fbo: Option<glow::Framebuffer>,
+    viewport: [i32; 4],
+    scissor: Option<[i32; 4]>,
+    /// 视频纹理第 0 行是画面顶边。画进同样约定的纹理不翻，画进窗口要上下翻。
+    flip: bool,
 }
 
 pub(super) struct DanmakuGl {
     gpu: Option<Gpu>,
-    mask_texture: Option<(Arc<overlay::mask::Bitmap>, glow::Texture)>,
+    mask_texture: Option<(Arc<overlay::mask::Bitmap>, Sprite)>,
+    /// 已经不用、但主窗口可能还在读的纹理（见 [`Sprite`]）。
+    graveyard: Vec<Sprite>,
     /// 这个上下文上建过、失败了：不再重试，弹幕不画（视频照常）。
     failed: bool,
-    cache: SpriteCache<SpriteKey, glow::Texture>,
+    cache: SpriteCache<SpriteKey, Sprite>,
     worker: Worker<SpriteKey>,
     /// 字幕（#889）：小图缓存与光栅化线程，和弹幕分开，长句排版不卡弹幕。
-    subtitle_cache: SpriteCache<SubtitleKey, glow::Texture>,
+    subtitle_cache: SpriteCache<SubtitleKey, Sprite>,
     subtitle_worker: Worker<SubtitleKey>,
     /// 上一次合成时显示的字幕（`None` = 没挂字幕）与它的小图键。
     subtitle_shown: Option<Shown>,
@@ -123,6 +150,7 @@ impl DanmakuGl {
         Self {
             gpu: None,
             mask_texture: None,
+            graveyard: Vec::new(),
             failed: false,
             cache: SpriteCache::new(BUDGET_BYTES, IDLE_FRAMES),
             worker: Worker::new(wake.clone(), collection.clone()),
@@ -150,7 +178,12 @@ impl DanmakuGl {
             return false;
         }
         // SAFETY: 见函数文档。
-        match unsafe { Gpu::new(loader) } {
+        let gpu = unsafe {
+            Gpu::new(glow::Context::from_loader_function_cstr(|name| {
+                loader(name)
+            }))
+        };
+        match gpu {
             Ok(gpu) => {
                 self.gpu = Some(gpu);
                 true
@@ -163,18 +196,37 @@ impl DanmakuGl {
         }
     }
 
+    /// 全部小图与遮罩移进待删列表。
+    fn bury_all(&mut self) {
+        self.graveyard.extend(self.cache.drain());
+        self.graveyard.extend(self.subtitle_cache.drain());
+        self.graveyard
+            .extend(self.mask_texture.take().map(|(_, texture)| texture));
+    }
+
+    /// 删掉待删列表里没人再用的纹理。上下文 current。
+    fn sweep(&mut self) {
+        let Some(gpu) = &self.gpu else { return };
+        self.graveyard.retain(|t| {
+            let used = Arc::strong_count(t) > 1;
+            if !used {
+                // SAFETY: 纹理是在这个上下文上建的，只剩这一份引用。
+                unsafe { gpu.gl.delete_texture(**t) };
+            }
+            used
+        });
+    }
+
     /// 上下文要销毁了（仍是 current 的）：纹理与程序一起删，新上下文上重建。
+    /// 主窗口那边已经先撤回了它的帧（`layer_desktop::teardown`），这里不看引用数。
     pub(super) fn detach_gl(&mut self) {
-        let mut textures = self.cache.drain();
-        if let Some((_, texture)) = self.mask_texture.take() {
-            textures.push(texture);
-        }
-        textures.extend(self.subtitle_cache.drain());
+        self.bury_all();
+        let textures = std::mem::take(&mut self.graveyard);
         if let Some(gpu) = self.gpu.take() {
             // SAFETY: 对象都是在这个上下文上建的。
             unsafe {
                 for t in textures {
-                    gpu.gl.delete_texture(t);
+                    gpu.gl.delete_texture(*t);
                 }
                 gpu.gl.delete_program(gpu.program);
                 gpu.gl.delete_vertex_array(gpu.vao);
@@ -187,19 +239,8 @@ impl DanmakuGl {
     /// 弹幕不显示了（关了、画中画藏弹幕、离开播放）：纹理留在缓存里没意义，
     /// 删掉。上下文 current。
     pub(super) fn release(&mut self) {
-        let mut textures = self.cache.drain();
-        if let Some((_, texture)) = self.mask_texture.take() {
-            textures.push(texture);
-        }
-        textures.extend(self.subtitle_cache.drain());
-        if let Some(gpu) = &self.gpu {
-            // SAFETY: 纹理都是在这个上下文上建的。
-            unsafe {
-                for t in textures {
-                    gpu.gl.delete_texture(t);
-                }
-            }
-        }
+        self.bury_all();
+        self.sweep();
         self.reset();
     }
 
@@ -280,6 +321,24 @@ impl DanmakuGl {
         base: glow::Texture,
         o: &Overlay,
     ) -> Result<(), String> {
+        let list = self.prepare(size, o)?;
+        let gpu = self.gpu.as_ref().ok_or("弹幕的 GL 侧还没建")?;
+        let w = i32::try_from(size.0).map_err(|e| e.to_string())?;
+        let h = i32::try_from(size.1).map_err(|e| e.to_string())?;
+        let target = Target {
+            fbo: id(fbo).map(glow::NativeFramebuffer),
+            viewport: [0, 0, w, h],
+            scissor: None,
+            flip: false,
+        };
+        // SAFETY: 上下文 current，`fbo` 与 `base` 由 `VideoSurface` 建、尺寸一致。
+        unsafe { gpu.draw(&target, base, size, Some(&list)) };
+        Ok(())
+    }
+
+    /// 只备料不画：上传画好的小图、定这一刻贴哪些。上下文 current。
+    pub(super) fn prepare(&mut self, size: (u32, u32), o: &Overlay) -> Result<DrawList, String> {
+        self.sweep();
         let (scale, offset_y) = (o.scale, o.offset_y);
         let Some(gpu) = self.gpu.as_ref() else {
             return Err("弹幕的 GL 侧还没建".to_owned());
@@ -291,10 +350,9 @@ impl DanmakuGl {
             // SAFETY: 上下文 current（调用方保证）。
             match unsafe { gpu.upload(&bitmap.pixels, bitmap.size) } {
                 Ok(texture) => {
-                    if let Some(old) = self.cache.insert(key, texture, bitmap.size, frame) {
-                        // SAFETY: 同上。
-                        unsafe { gpu.gl.delete_texture(old) };
-                    }
+                    let texture = Arc::new(texture);
+                    self.graveyard
+                        .extend(self.cache.insert(key, texture, bitmap.size, frame));
                 }
                 Err(e) => eprintln!("[danmaku] 上传弹幕纹理失败：{e}"),
             }
@@ -303,11 +361,13 @@ impl DanmakuGl {
             // SAFETY: 上下文 current（调用方保证）。
             match unsafe { gpu.upload(&bitmap.pixels, bitmap.size) } {
                 Ok(texture) => {
-                    if let Some(old) = self.subtitle_cache.insert(key, texture, bitmap.size, frame)
-                    {
-                        // SAFETY: 同上。
-                        unsafe { gpu.gl.delete_texture(old) };
-                    }
+                    let texture = Arc::new(texture);
+                    self.graveyard.extend(self.subtitle_cache.insert(
+                        key,
+                        texture,
+                        bitmap.size,
+                        frame,
+                    ));
                 }
                 Err(e) => eprintln!("[subtitle] 上传字幕纹理失败：{e}"),
             }
@@ -326,12 +386,8 @@ impl DanmakuGl {
                 .as_ref()
                 .is_none_or(|(previous, _)| !Arc::ptr_eq(previous, bitmap))
         {
-            if let Some((_, texture)) = self.mask_texture.take() {
-                // SAFETY: 上下文 current，纹理由本实例创建。
-                unsafe {
-                    gpu.gl.delete_texture(texture);
-                }
-            }
+            self.graveyard
+                .extend(self.mask_texture.take().map(|(_, texture)| texture));
             // SAFETY: 后台给出的 RGBA 长度与位图尺寸一致。
             if let Ok(texture) = unsafe {
                 gpu.upload(
@@ -343,13 +399,13 @@ impl DanmakuGl {
                     },
                 )
             } {
-                self.mask_texture = Some((bitmap.clone(), texture));
+                self.mask_texture = Some((bitmap.clone(), Arc::new(texture)));
             }
         }
         let mask_texture = mask
             .as_ref()
             .and(self.mask_texture.as_ref())
-            .and_then(|(_, texture)| o.video_size.map(|video| (*texture, video)));
+            .and_then(|(_, texture)| o.video_size.map(|video| (Arc::clone(texture), video)));
         let mut quads = Vec::new();
         if let Some(scene) = &o.scene {
             for item in scene.items.iter() {
@@ -358,10 +414,11 @@ impl DanmakuGl {
                 }
                 let key = SpriteKey::new(item, scene.style, scale);
                 match self.cache.get(&key, frame) {
-                    Some((&texture, sprite)) => {
+                    Some((texture, sprite)) => {
                         if let Some(rect) =
                             overlay::place(item, scene.now_ms, sprite, scale, offset_y, size)
                         {
+                            let texture = Arc::clone(texture);
                             quads.push(Quad { texture, rect });
                         }
                     }
@@ -375,10 +432,11 @@ impl DanmakuGl {
             let shown = feed.frame(o.now);
             if let Some(key) = subtitle_key_for(&mut self.subtitle_key, feed, &shown, scale) {
                 match self.subtitle_cache.get(&key, frame) {
-                    Some((&texture, sprite)) => {
+                    Some((texture, sprite)) => {
                         if let Some(rect) =
                             subtitle::place(&feed.style, feed.view, sprite, scale, offset_y)
                         {
+                            let texture = Arc::clone(texture);
                             quads.push(Quad { texture, rect });
                         }
                     }
@@ -387,21 +445,17 @@ impl DanmakuGl {
             }
             shown
         });
-        // SAFETY: 上下文 current，`fbo` 与 `base` 由 `VideoSurface` 建、尺寸一致。
-        let result = unsafe { gpu.draw(fbo, size, base, &quads, danmaku_quads, mask_texture) };
-        for t in self
-            .cache
-            .evict(frame)
-            .into_iter()
-            .chain(self.subtitle_cache.evict(frame))
-        {
-            // SAFETY: 同上。
-            unsafe { gpu.gl.delete_texture(t) };
-        }
+        self.graveyard.extend(self.cache.evict(frame));
+        self.graveyard.extend(self.subtitle_cache.evict(frame));
         self.drawn = danmaku_quads;
         self.revision = o.scene.as_ref().map(|s| s.revision);
         self.animating = o.scene.as_ref().is_some_and(overlay::animating);
-        result
+        Ok(DrawList {
+            size,
+            quads,
+            danmaku: danmaku_quads,
+            mask: mask_texture,
+        })
     }
 }
 
@@ -435,11 +489,10 @@ fn subtitle_key_for(
 
 impl Gpu {
     /// # Safety
-    /// GL 上下文 current，`loader` 解析的是它的函数。
-    unsafe fn new(loader: &dyn Fn(&CStr) -> *const c_void) -> Result<Self, String> {
+    /// GL 上下文 current，`gl` 是它的函数表。
+    unsafe fn new(gl: glow::Context) -> Result<Self, String> {
         // SAFETY: 见函数文档。
         unsafe {
-            let gl = glow::Context::from_loader_function_cstr(|name| loader(name));
             let header = player_interp::shaders::header(gl.version().is_embedded);
             let program = gl.create_program()?;
             let mut shaders = Vec::new();
@@ -524,36 +577,34 @@ impl Gpu {
     }
 
     /// # Safety
-    /// 上下文 current；`fbo` 完整、尺寸为 `size`。
+    /// 上下文 current；`target` 的 framebuffer 完整。`size` 是视频纹理的像素尺寸，
+    /// 小图坐标以它为准。
     unsafe fn draw(
         &self,
-        fbo: i32,
-        size: (u32, u32),
+        target: &Target,
         base: glow::Texture,
-        quads: &[Quad],
-        danmaku_count: usize,
-        mask: Option<(glow::Texture, (u32, u32))>,
-    ) -> Result<(), String> {
+        size: (u32, u32),
+        list: Option<&DrawList>,
+    ) {
         let gl = &self.gl;
-        let w = i32::try_from(size.0).map_err(|e| e.to_string())?;
-        let h = i32::try_from(size.1).map_err(|e| e.to_string())?;
-        let fbo = u32::try_from(fbo)
-            .ok()
-            .and_then(std::num::NonZeroU32::new)
-            .map(glow::NativeFramebuffer);
+        let [vx, vy, vw, vh] = target.viewport;
+        let (fw, fh) = (size.0 as f32, size.1 as f32);
+        let mask = list.and_then(|l| l.mask.as_ref());
+        let sign = if target.flip { -1.0 } else { 1.0 };
         // SAFETY: 见函数文档。framebuffer、视口、当前纹理单元上的纹理绑定由
         // `VideoSurface::draw` 存还（Android 上连 Skia 缓存的整组状态）；这里另外
         // 存还自己改的程序、VAO、混合等，桌面 femtovg 不必替我们收拾。
         unsafe {
             let saved = DrawState::save(gl);
-            gl.bind_framebuffer(glow::FRAMEBUFFER, fbo);
-            gl.viewport(0, 0, w, h);
-            for cap in [
-                glow::SCISSOR_TEST,
-                glow::DEPTH_TEST,
-                glow::STENCIL_TEST,
-                glow::CULL_FACE,
-            ] {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, target.fbo);
+            gl.viewport(vx, vy, vw, vh);
+            if let Some([x, y, w, h]) = target.scissor {
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(x, y, w, h);
+            } else {
+                gl.disable(glow::SCISSOR_TEST);
+            }
+            for cap in [glow::DEPTH_TEST, glow::STENCIL_TEST, glow::CULL_FACE] {
                 gl.disable(cap);
             }
             gl.color_mask(true, true, true, true);
@@ -567,18 +618,21 @@ impl Gpu {
             gl.uniform_1_i32(self.portrait_mask.as_ref(), 1);
             gl.active_texture(glow::TEXTURE1);
             gl.bind_sampler(1, None);
-            gl.bind_texture(glow::TEXTURE_2D, mask.map(|(texture, _)| texture));
+            gl.bind_texture(glow::TEXTURE_2D, mask.map(|(texture, _)| **texture));
             if let Some((_, video)) = mask {
                 // mpv 当前按原比例居中加黑边；遮罩用同一 fit 映射，窗口变化每帧重算。
-                let scale = (size.0 as f32 / video.0 as f32).min(size.1 as f32 / video.1 as f32);
+                let (sx, sy) = (vw as f32 / fw, vh as f32 / fh);
+                let scale = (fw / video.0 as f32).min(fh / video.1 as f32);
                 let mw = video.0 as f32 * scale;
                 let mh = video.1 as f32 * scale;
+                let top = (fh - mh) / 2.0 * sy;
                 gl.uniform_4_f32(
                     self.mask_rect.as_ref(),
-                    (size.0 as f32 - mw) / 2.0,
-                    (size.1 as f32 - mh) / 2.0,
-                    mw,
-                    mh,
+                    vx as f32 + (fw - mw) / 2.0 * sx,
+                    // 上下翻时从视口顶边往下量，高度取负，着色器里的算式不用分支。
+                    vy as f32 + if target.flip { vh as f32 - top } else { top },
+                    mw * sx,
+                    mh * sy * sign,
                 );
             }
             gl.active_texture(glow::TEXTURE0);
@@ -586,10 +640,10 @@ impl Gpu {
             // 底图整张铺满，不混合。
             gl.disable(glow::BLEND);
             gl.bind_texture(glow::TEXTURE_2D, Some(base));
-            gl.uniform_4_f32(self.rect.as_ref(), -1.0, -1.0, 1.0, 1.0);
+            gl.uniform_4_f32(self.rect.as_ref(), -1.0, -sign, 1.0, sign);
             gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
 
-            if !quads.is_empty() {
+            if let Some(list) = list.filter(|l| !l.quads.is_empty()) {
                 // 小图是预乘 alpha。
                 gl.enable(glow::BLEND);
                 gl.blend_equation(glow::FUNC_ADD);
@@ -599,25 +653,76 @@ impl Gpu {
                     glow::ONE,
                     glow::ONE_MINUS_SRC_ALPHA,
                 );
-                let (fw, fh) = (size.0 as f32, size.1 as f32);
-                for (index, q) in quads.iter().enumerate() {
+                for (index, q) in list.quads.iter().enumerate() {
                     gl.uniform_1_i32(
                         self.mask_enabled.as_ref(),
-                        i32::from(mask.is_some() && index < danmaku_count),
+                        i32::from(mask.is_some() && index < list.danmaku),
                     );
                     // 纹理第 0 行是画面顶边（`gl.rs`），所以 y 向下就是 NDC 从 −1 往上。
                     let x0 = q.rect.x as f32 / fw * 2.0 - 1.0;
                     let y0 = q.rect.y as f32 / fh * 2.0 - 1.0;
                     let x1 = (q.rect.x as f32 + q.rect.width as f32) / fw * 2.0 - 1.0;
                     let y1 = (q.rect.y as f32 + q.rect.height as f32) / fh * 2.0 - 1.0;
-                    gl.bind_texture(glow::TEXTURE_2D, Some(q.texture));
-                    gl.uniform_4_f32(self.rect.as_ref(), x0, y0, x1, y1);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(*q.texture));
+                    gl.uniform_4_f32(self.rect.as_ref(), x0, y0 * sign, x1, y1 * sign);
                     gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
                 }
             }
             saved.restore(gl);
         }
-        Ok(())
+    }
+}
+
+/// 主窗口那一侧（只有 Windows / Linux 用）：在 Slint 画界面之前，把视频纹理与
+/// 叠加层直接画进窗口。原来是「底图整屏拷进输出纹理 → Slint 再整屏贴进窗口」，
+/// 平板的 GPU 上这两遍每帧要 10 ms 左右，弹幕因此滚不到屏幕刷新率。
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub(super) struct WindowPainter(Gpu);
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+impl WindowPainter {
+    /// 调用方保证 Slint 的上下文 current，`gl` 是它的函数表。
+    pub(super) fn new(gl: glow::Context) -> Result<Self, String> {
+        // SAFETY: 见函数文档。
+        unsafe { Gpu::new(gl) }.map(Self)
+    }
+
+    /// `surface`：视频纹理铺在窗口的哪里；`clip`：其中看得见的那块。都是
+    /// 左上原点的物理像素 `[x, y, 宽, 高]`。只在 `BeforeRendering` 里调用。
+    pub(super) fn paint(
+        &self,
+        base: glow::Texture,
+        size: (u32, u32),
+        list: Option<&DrawList>,
+        surface: [i32; 4],
+        clip: [i32; 4],
+        window_height: i32,
+    ) {
+        // 尺寸刚变时叠加层可能还是按旧尺寸排的，这一帧先不贴。
+        let list = list.filter(|l| l.size == size);
+        let flip = |[x, y, w, h]: [i32; 4]| [x, window_height - y - h, w, h];
+        super::gl::with_slint_state(&self.0.gl, |gl| {
+            // SAFETY: 渲染回调期间上下文 current，此刻绑着的就是窗口的 framebuffer。
+            unsafe {
+                let target = Target {
+                    fbo: id(gl.get_parameter_i32(glow::DRAW_FRAMEBUFFER_BINDING))
+                        .map(glow::NativeFramebuffer),
+                    viewport: flip(surface),
+                    scissor: Some(flip(clip)),
+                    flip: true,
+                };
+                self.0.draw(&target, base, size, list);
+            }
+        });
+    }
+
+    /// 上下文 current；`RenderingTeardown` 里调用。
+    pub(super) fn delete(self) {
+        // SAFETY: 见函数文档。
+        unsafe {
+            self.0.gl.delete_program(self.0.program);
+            self.0.gl.delete_vertex_array(self.0.vao);
+        }
     }
 }
 

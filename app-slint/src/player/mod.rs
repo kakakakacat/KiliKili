@@ -2546,7 +2546,10 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                         #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
+                                #[cfg(target_os = "android")]
                                 layer::setup(c, gl);
+                                #[cfg(not(target_os = "android"))]
+                                layer::setup(c, gl, new_glow(&loader));
                                 return;
                             }
                         }

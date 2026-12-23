@@ -91,6 +91,8 @@ pub struct MpvPlayer {
     /// 初始化后 mpv 的 `scale` / `cscale` 原值：超分关掉时还原成它们，
     /// 不在这里写死某个 mpv 版本的默认值。
     default_scalers: (String, String),
+    /// [`SINGLE_PASS`] 里各选项的原值；这个 libmpv 没有的选项不在里面。
+    single_pass_defaults: Vec<(&'static str, String)>,
 }
 
 impl MpvCore {
@@ -245,6 +247,10 @@ impl MpvPlayer {
             get_property_text(&lib, handle, "scale").unwrap_or_else(|| "lanczos".to_owned()),
             get_property_text(&lib, handle, "cscale").unwrap_or_else(|| "lanczos".to_owned()),
         );
+        let single_pass_defaults = SINGLE_PASS
+            .iter()
+            .filter_map(|(name, _)| Some((*name, get_property_text(&lib, handle, name)?)))
+            .collect();
         let stop = Arc::new(AtomicBool::new(false));
         let video = Arc::new(VideoWatch::default());
         let pump = {
@@ -286,6 +292,7 @@ impl MpvPlayer {
             next_start: None,
             next_options: Vec::new(),
             default_scalers,
+            single_pass_defaults,
         })
     }
 
@@ -347,6 +354,20 @@ impl MpvPlayer {
         };
         self.set_property_string("scale", scale)?;
         self.set_property_string("cscale", cscale)?;
+        let single = plan.exact && std::env::var("KK_X_FAST").map_or(true, |v| v != "0");
+        eprintln!("[player] 单遍={single}");
+        for (name, default) in &self.single_pass_defaults {
+            let value = if single {
+                single_pass_value(name)
+            } else {
+                default
+            };
+            self.set_property_string(name, value)?;
+        }
+        if single {
+            self.set_property_string("scale", "bilinear")?;
+            self.set_property_string("cscale", "bilinear")?;
+        }
         let shaders = match shader_dir {
             Some(dir) => plan
                 .shaders
@@ -549,6 +570,26 @@ const HQ_SCALER: &str = "ewa_lanczossharp";
 /// 的 GLES 上都正常。换成可分离的 `spline36`。属后端选项的平台差异，留在宿主。
 #[cfg(target_os = "android")]
 const HQ_SCALER: &str = "spline36";
+
+/// 片源与播放区像素一一对应（[`UpscalePlan::exact`]）时改成这些值，mpv 就自动
+/// 走一遍画完的路径（`gpu-dumb-mode=auto` 的条件）。默认值下它要把两个色度平面
+/// 合并、放大（横竖各一遍）、转 RGB、再加抖动画到目标，共五遍整屏或半屏贴图。
+///
+/// 1:1 时亮度不缩放，这几项只对缩放有意义，所以唯一的画面差别是色度从 lanczos
+/// 放大变成双线性放大。
+const SINGLE_PASS: [(&str, &str); 4] = [
+    ("dscale", "bilinear"),
+    ("correct-downscaling", "no"),
+    ("linear-downscaling", "no"),
+    ("sigmoid-upscaling", "no"),
+];
+
+fn single_pass_value(name: &str) -> &'static str {
+    SINGLE_PASS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map_or("no", |(_, v)| *v)
+}
 
 /// 同步读一个字符串属性。**只在初始化阶段用**（还没有 render context，不会
 /// 与渲染线程互等）；之后一律异步。

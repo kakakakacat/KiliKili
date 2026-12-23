@@ -100,12 +100,15 @@ pub struct UpscalePlan {
     pub hq_scaler: bool,
     /// 要加载的着色器（文件名，按执行顺序）；空表示不加载。
     pub shaders: &'static [&'static str],
+    /// 片源像素与播放区像素一一对应：不用缩放亮度，mpv 可以一遍画完。
+    pub exact: bool,
 }
 
 impl UpscalePlan {
     pub const NONE: Self = Self {
         hq_scaler: false,
         shaders: &[],
+        exact: false,
     };
 }
 
@@ -131,14 +134,15 @@ pub fn fit_factor(video: (u32, u32), surface: (u32, u32)) -> Option<f64> {
 /// 比例与旋转），不是码流宽高。
 #[must_use]
 pub fn plan(level: UpscaleLevel, video: (u32, u32), surface: (u32, u32)) -> UpscalePlan {
-    if level == UpscaleLevel::Off {
-        return UpscalePlan::NONE;
-    }
     let Some(factor) = fit_factor(video, surface) else {
         return UpscalePlan::NONE;
     };
-    if factor <= 1.0 {
-        return UpscalePlan::NONE;
+    if level == UpscaleLevel::Off || factor <= 1.0 {
+        return UpscalePlan {
+            // 整数相等时两个比值里总有一个恰好是 1，不会有舍入误差。
+            exact: factor.total_cmp(&1.0).is_eq(),
+            ..UpscalePlan::NONE
+        };
     }
     UpscalePlan {
         hq_scaler: true,
@@ -147,6 +151,7 @@ pub fn plan(level: UpscaleLevel, video: (u32, u32), surface: (u32, u32)) -> Upsc
         } else {
             &[]
         },
+        exact: false,
     }
 }
 
@@ -188,7 +193,10 @@ mod tests {
         // 1080p 放进 1080p 播放区：1 倍。
         assert_eq!(
             plan(UpscaleLevel::Enhanced, (1920, 1080), (1920, 1080)),
-            UpscalePlan::NONE
+            UpscalePlan {
+                exact: true,
+                ..UpscalePlan::NONE
+            }
         );
         // 4K 放进小窗：缩小。
         assert_eq!(

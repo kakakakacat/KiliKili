@@ -2,7 +2,8 @@
 //! 常亮、画中画来源、启动时带进来的链接。
 //!
 //! 「什么情况锁什么方向」是规则，在 `bili_core::screen_orientation`；这里只把
-//! 结果交给系统。桌面上全是空操作（桌面的全屏是窗口全屏，在 `player` 里）。
+//! 结果交给系统。桌面上全是空操作（桌面的全屏是窗口全屏，在 `player` 里），
+//! 只有 Linux 会在播放器全屏时向 Cheip OS 请求方向（`cheipos_host`）。
 //!
 //! iOS 刻意没接的两项：画中画来源（iOS 的小窗由 `ios_host` 按在播状态自己装，
 //! 不经这里）；启动链接（`bilibili://` 要 `application:openURL:`，winit 的
@@ -51,11 +52,27 @@ pub fn apply_idle_orientation() {
 ///
 /// `vertical_video` 是视频高大于宽；`screen_ratio` 是屏幕长边比短边。
 pub fn player_fullscreen(on: bool, vertical_video: bool, screen_ratio: f64) {
-    if !cfg!(any(target_os = "android", target_os = "ios")) {
+    if !cfg!(any(
+        target_os = "android",
+        target_os = "ios",
+        target_os = "linux"
+    )) {
         return;
     }
     let settings = crate::store::current_settings();
     let mode = FullScreenMode::from_index(settings.int("fullScreenMode"));
+    // Linux 只在全屏期间占着方向，退出就撤销：平时锁不锁、怎么转归系统管，
+    // 不照移动端那样在全屏外也锁竖屏（平板本来就常横着用）。
+    #[cfg(target_os = "linux")]
+    if on {
+        crate::cheipos_host::set_orientation(screen_orientation::enter_fullscreen(
+            mode,
+            vertical_video,
+            screen_ratio,
+        ));
+    } else {
+        crate::cheipos_host::release();
+    }
     set_system_bars_hidden(on);
     apply(if on {
         screen_orientation::enter_fullscreen(mode, vertical_video, screen_ratio)

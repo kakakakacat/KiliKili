@@ -100,6 +100,7 @@ Windows 上实跑一轮：**`backdrop-blur` 在 FemtoVG 上生效**（官方文�
 | `mac.yml` | `macos-26` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：.app + dmg，libmpv 框架随包；#967 起按芯片出两个 dmg（`KiliKili_mac_<版本>_arm64.dmg` / `_x86_64.dmg`），可执行文件与框架都只含对应架构，组装后自检架构、rpath 与框架依赖 |
 | `win_x64.yml` | `windows-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：Inno Setup 安装包 + 便携 zip，`libmpv-2.dll` 随包 |
 | `linux_x64.yml` | `ubuntu-latest` | 手动 / 被 `build.yml` 调用 | 2026-12-06 起为 Slint 版（#450）：deb / rpm 依赖系统 libmpv，AppImage / tar.gz 随包带 libmpv |
+| `cheipos_arm64.yml` | 自托管 x64（交叉编译） | 手动 / 推送 `feat/cheipos-*` | Cheip OS 平板（Alpine edge，aarch64 + musl）验证包，随包带 libmpv；只证明能编译、能组包，运行效果要真机验证 |
 
 ### 2.1 五端构建不在 push / PR 上自动运行
 

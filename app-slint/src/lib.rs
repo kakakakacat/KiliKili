@@ -352,6 +352,8 @@ fn android_main(android: slint::android::AndroidApp) {
 
 #[cfg(target_os = "android")]
 mod android_host;
+#[cfg(target_os = "linux")]
+mod cheipos_host;
 
 /// iOS 入口：`ios/main.c` 的 `main()` 调这里（#449）。Slint 的 winit 后端在
 /// `run()` 里调 `UIApplicationMain`，不会返回；返回了就是没起来。

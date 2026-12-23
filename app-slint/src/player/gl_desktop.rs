@@ -10,11 +10,36 @@ pub(super) struct Buffer {
     pub texture: glow::NativeTexture,
     pub size: (u32, u32),
 }
+/// 写端提交完命令后插的栅栏，读端让自己的 GPU 队列等它（`Importer`）。
+///
+/// 不在写端 `glFinish`：那要等整条 GPU 队列（主窗口、系统合成器的活都在里面），
+/// 平板上一等十几毫秒，下一拍弹幕就迟了。
+pub(super) struct Fence(pub glow::Fence);
+// SAFETY: GLsync 是共享组里的对象名，不是线程私有内存；GL 允许在共享组的任何
+// 上下文里等待、删除它。
+unsafe impl Send for Fence {}
+// SAFETY: 同上；这里只读这个名字。
+unsafe impl Sync for Fence {}
+
+/// 交给主窗口的一帧。
+pub(super) struct Frame {
+    pub video: Arc<Buffer>,
+    /// 拆层出帧时的弹幕与字幕；合成进视频纹理时是 `None`。
+    pub overlay: Option<super::danmaku_gl::DrawList>,
+    /// 读之前要等的写端命令。没有新的 GPU 工作时沿用上一个（可能还没等过）。
+    pub fence: Option<Arc<Fence>>,
+}
+
 pub(super) struct Surface {
     gl: glow::Context,
     fbo: glow::NativeFramebuffer,
     pool: Vec<Arc<Buffer>>,
     base: Option<Base>,
+    fence: Option<Arc<Fence>>,
+    /// 换下来的栅栏：读端可能正要等，没人引用了才删。
+    old_fences: Vec<Arc<Fence>>,
+    /// 画完就地等 GPU 做完。插帧靠出帧耗时判断机器吃不吃得消，不等就量不到。
+    pub finish_in_draw: bool,
 }
 impl Surface {
     pub fn new(gl: glow::Context) -> Result<Self, String> {
@@ -25,7 +50,50 @@ impl Surface {
             fbo,
             pool: Vec::new(),
             base: None,
+            fence: None,
+            old_fences: Vec::new(),
+            finish_in_draw: false,
         })
+    }
+    /// 上一帧还没画完就先等它，再开始传下一帧。不等的话 GPU 忙不过来时纹理一直被
+    /// 占着，驱动每次上传都另分一块内存（平板竖屏小窗实测线程占用 16% → 52%，#1049）。
+    /// GPU 跟得上时栅栏早已过了，不会等。
+    pub fn wait_previous(&self) {
+        if let Some(fence) = &self.fence {
+            // 最多等 50ms：驱动出错时也不至于卡死出帧线程。
+            // SAFETY: 工作线程自己的上下文 current，栅栏由 `self` 持有。
+            unsafe {
+                self.gl
+                    .client_wait_sync(fence.0, glow::SYNC_FLUSH_COMMANDS_BIT, 50_000_000);
+            }
+        }
+    }
+    /// 把本线程到此为止的命令提交给 GPU，返回读端要等的栅栏。
+    pub fn submit(&mut self) -> Option<Arc<Fence>> {
+        // SAFETY: 工作线程自己的上下文 current；栅栏只剩一份引用时才删。
+        unsafe {
+            match self.gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) {
+                Ok(fence) => {
+                    // 栅栏自己也要送到 GPU，否则别的上下文会一直等下去。
+                    self.gl.flush();
+                    let old = self.fence.replace(Arc::new(Fence(fence)));
+                    self.old_fences.extend(old);
+                }
+                Err(e) => {
+                    eprintln!("[player] 建不了 GL 栅栏，改为等待完成：{e}");
+                    self.gl.finish();
+                    self.old_fences.extend(self.fence.take());
+                }
+            }
+            self.old_fences.retain(|f| {
+                let used = Arc::strong_count(f) > 1;
+                if !used {
+                    self.gl.delete_sync(f.0);
+                }
+                used
+            });
+        }
+        self.fence.clone()
     }
     fn acquire(&mut self, size: (u32, u32)) -> Result<Arc<Buffer>, String> {
         // SAFETY: 只在所属 GL 线程调用；读端持有 Arc 到 GPU 完成之后。
@@ -76,6 +144,13 @@ impl Surface {
         }
     }
 }
+/// 这块 GPU 上 1:1 播放该不该让 mpv 一遍画完（判断在 `bili_domain`）。
+/// 上下文 current。
+pub(super) fn single_pass_gpu(gl: &glow::Context) -> bool {
+    // SAFETY: 只读上下文的名字。
+    let renderer = unsafe { gl.get_parameter_string(glow::RENDERER) };
+    bili_domain::player_upscale::single_pass_gpu(&renderer)
+}
 impl Output for Surface {
     type Frame = Arc<Buffer>;
     fn draw(
@@ -99,8 +174,9 @@ impl Output for Surface {
                 return Err("共享纹理 framebuffer 不完整".into());
             }
             paint(self.fbo.0.get() as i32)?;
-            // 两个上下文没有隐含执行顺序；先选择明确完成的同步，后续性能轮次再测 fence。
-            self.gl.finish();
+            if self.finish_in_draw {
+                self.gl.finish();
+            }
         }
         Ok(frame)
     }
@@ -146,6 +222,9 @@ impl Drop for Surface {
             self.gl.delete_framebuffer(self.fbo);
             for b in &self.pool {
                 self.gl.delete_texture(b.texture);
+            }
+            for f in self.old_fences.drain(..).chain(self.fence.take()) {
+                self.gl.delete_sync(f.0);
             }
         }
         self.drop_base();

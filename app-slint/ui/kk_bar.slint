@@ -1,6 +1,7 @@
 // 设计规格 v1.0（#700）首页与播放页顶栏共用的小件：方按钮、搜索框、头像。
 
 import { Design } from "design.slint";
+import { TallCardBacking } from "tall_card.slint";
 import { SearchFeed } from "search_page.slint";
 import { Login } from "login_page.slint";
 import { Player } from "player.slint";
@@ -97,15 +98,25 @@ export component GlassCard inherits Rectangle {
     in property <length> spacing: 12px;
     in property <length> radius: Design.glass-radius;
     border-radius: root.radius;
-    background: Design.glass-surface;
-    border-width: 1px;
+    background: root.tall ? transparent : Design.glass-surface;
+    border-width: root.tall ? 0px : 1px;
     border-color: Design.glass-edge;
-    drop-shadow-color: Design.glass-shadow;
-    drop-shadow-blur: 18px;
+    // 太高的卡片自己不画底，交给 `TallCardBacking`（#1050）。
+    out property <bool> tall: root.height + 2 * Design.glass-shadow-blur > Design.tall-card * 1phx;
+    drop-shadow-color: root.tall ? transparent : Design.glass-shadow;
+    drop-shadow-blur: Design.glass-shadow-blur;
     drop-shadow-offset-y: 4px;
     min-height: inner.min-height;
     preferred-height: inner.preferred-height;
     max-height: inner.preferred-height;
+    if root.tall: TallCardBacking {
+        x: 0px;
+        width: root.width;
+        card-height: root.height;
+        card-top: root.absolute-position.y;
+        radius: root.radius;
+    }
+
     inner := VerticalLayout {
         padding: root.pad;
         spacing: root.spacing;

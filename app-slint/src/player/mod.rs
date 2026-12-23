@@ -34,6 +34,7 @@ mod danmaku_gl;
 mod desktop_context;
 #[cfg(target_os = "android")]
 mod egl_android;
+mod failover;
 mod fetch;
 mod gesture;
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]
@@ -76,6 +77,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bili_core::cdn_failover::SourceCandidates;
 use bili_core::live_subtitle::FlvAttempt;
 use bili_core::media_select::VideoCodec;
 use bili_core::play_plan::{self, PlayPlan, PlayPrefs};
@@ -199,6 +201,8 @@ struct Core {
     heart: Option<heartbeat::Armed>,
     /// 最近一次交给 [`start`] 的媒体，表面重建后重开用（#448）。
     opened: Option<MediaSource>,
+    /// 点播连不上时换线路。
+    failover: failover::Watch,
     /// render context 随表面一起销毁过，下次建好后要重开 [`Self::opened`]：
     /// 只换回视频轨不出画面（ADR-004 Android 恢复配方，SPIKE-002 坑 5）。
     reopen: bool,
@@ -218,6 +222,8 @@ struct Core {
     /// [`Self::pipe`] 闲着。`None` 时走「回调内」。
     #[cfg(any(unix, windows))]
     thread: Option<layer::ThreadVideo>,
+    /// 见 `player_upscale::single_pass_gpu`；只有 Windows / Linux 会查，别处恒假。
+    single_pass_gpu: bool,
 }
 
 /// 流水线在哪条线程上，插帧与出帧的这几样都分两头走。
@@ -498,6 +504,7 @@ pub fn install(
             #[cfg(target_os = "ios")]
             ios_media: ios_media::Media::default(),
             opened: None,
+            failover: failover::Watch::default(),
             reopen: false,
             paused_for_background: false,
             reported_playing: (false, None),
@@ -505,6 +512,7 @@ pub fn install(
             interp_timer: slint::Timer::default(),
             #[cfg(any(unix, windows))]
             thread: layer::spawn(interp_setting),
+            single_pass_gpu: false,
         });
     });
 
@@ -845,6 +853,7 @@ pub fn play_local(src: LocalSource) {
         // 倍速等「已开播」的判断照常成立。
         c.plan = Some(PlayPlan {
             source: src.media.clone(),
+            candidates: SourceCandidates::default(),
             quality: src.quality,
             codec: VideoCodec::Avc,
             audio_quality: None,
@@ -1259,6 +1268,7 @@ fn fetched(request: u64, result: Result<fetch::Fetched, fetch::FetchError>) {
                 c.play = Some(fetched.play);
                 show_plan(c, &plan);
                 let source = plan.source.clone();
+                failover::plan(c, &plan);
                 c.plan = Some(plan);
                 start_new(c, source, start_ms);
             }
@@ -1458,6 +1468,7 @@ fn start(c: &mut Core, source: MediaSource, start_ms: Option<u64>) {
     }
     c.opened = Some(source.clone());
     c.pending_open = Some(source);
+    failover::opened(c, start_ms);
     c.force_render();
     // render context 已在：直接开；否则等它建好再开（回调内是下一次
     // BeforeRendering，渲染线程是它报回来的 `thread_render_ready`）。
@@ -1674,6 +1685,7 @@ fn stop_playback(c: &mut Core) {
     c.set_interp_playing(false);
     c.pending_open = None;
     c.opened = None;
+    failover::stop(c);
     c.reopen = false;
     c.paused_for_background = false;
     c.live_playing = false;
@@ -1910,7 +1922,8 @@ fn sync_upscale(c: &mut Core) {
     };
     let video = video.unwrap_or((0, 0));
     let level = if c.live { UpscaleLevel::Off } else { c.upscale };
-    let wanted = player_upscale::plan(level, video, c.surface_size());
+    let mut wanted = player_upscale::plan(level, video, c.surface_size());
+    wanted.single_pass &= c.single_pass_gpu;
     if c.upscale_applied == Some(wanted) {
         return;
     }
@@ -2274,9 +2287,10 @@ fn select_quality(index: usize) {
                 c.manual_quality = Some(c.prefs.video_quality);
                 show_plan(c, &next);
                 let source = next.source.clone();
-                let resume = c.position_ms;
+                let resume = failover::resume_at(c);
+                failover::plan(c, &next);
                 c.plan = Some(next);
-                start(c, source, Some(resume));
+                start(c, source, resume);
             }
             Err(e) => eprintln!("[player] 切清晰度失败：{e}"),
         }
@@ -2437,6 +2451,7 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
                     toggled,
                 );
             }
+            failover::on_state(c, s.state);
             // 「已播放结束」（#864）：离开「已播完」就忘掉上一次的去向。
             c.last_state = s.state;
             #[cfg(target_os = "ios")]
@@ -2486,6 +2501,9 @@ fn on_event(c: &mut Core, event: Stamped<PlaybackEvent>) {
             if c.live && retry_live(c) {
                 return;
             }
+            if failover::on_failed(c, kind) {
+                return;
+            }
             if c.plan.is_some() || c.live {
                 fail(
                     c,
@@ -2532,7 +2550,10 @@ fn install_rendering_notifier(app: &AppWindow) -> Result<(), String> {
                         #[cfg(any(unix, windows))]
                         {
                             if c.thread.is_some() {
+                                #[cfg(target_os = "android")]
                                 layer::setup(c, gl);
+                                #[cfg(not(target_os = "android"))]
+                                layer::setup(c, gl, new_glow(&loader));
                                 return;
                             }
                         }

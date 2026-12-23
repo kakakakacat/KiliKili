@@ -1,0 +1,30 @@
+// 很高的卡片（装长列表、长文）的底：只画窗口附近的那一段（#1050）。
+//
+// 渲染器按元素全高建投影贴图和路径。卡片高到几万像素时，投影贴图超过 GPU 上限，
+// 画成灰底；底与亮边的顶点离窗口太远，精度不够，裁剪跟着出错，画出锯齿和细线。
+// 这里把同一个圆角矩形截短：两头都落在窗口外 `margin` 以上，截出来的圆角、亮边和投影
+// 看不见，露出来的与整张画的一样。
+import { Design } from "design.slint";
+
+export component TallCardBacking inherits Rectangle {
+    // 卡片自己的高度，与它顶边在窗口里的位置（`absolute-position.y`）。
+    in property <length> card-height;
+    in property <length> card-top;
+    in property <length> radius: Design.glass-radius;
+    in property <color> edge: Design.glass-edge;
+    // 要盖住圆角、投影的模糊半径（18px）与偏移。
+    property <length> margin: root.radius + 2 * Design.glass-shadow-blur;
+    // 位置按整格挪、长度固定：滚动时尺寸不变，投影不用每帧重新模糊。
+    property <length> step: 128px;
+    property <length> span: ceil((Design.viewport-height + 2 * root.margin) / root.step) * root.step + root.step;
+    out property <length> from: max(0px, floor((-root.card-top - root.margin) / root.step) * root.step);
+    y: root.from;
+    height: clamp(root.card-height - root.from, 0px, root.span);
+    border-radius: root.radius;
+    background: Design.glass-surface;
+    border-width: 1px;
+    border-color: root.edge;
+    drop-shadow-color: Design.glass-shadow;
+    drop-shadow-blur: Design.glass-shadow-blur;
+    drop-shadow-offset-y: 4px;
+}

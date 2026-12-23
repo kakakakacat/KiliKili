@@ -40,6 +40,7 @@ import { EmptyState, Footer } from "fav_page.slint";
 import { ScrollView } from "std-widgets.slint";
 import { DynUpStrip, DynUpSide, DynUpRail, DynUp } from "dyn_up.slint";
 import { Design, Type } from "design.slint";
+import { TallCardBacking } from "tall_card.slint";
 import { Panel, ToolSquare, GhostIcon, TopAvatar, RootTopBar, PageTitle, AccentButton } from "page_head.slint";
 import { Login } from "login_page.slint";
 import { Mine } from "mine_page.slint";
@@ -651,12 +652,22 @@ export component DynItem inherits Rectangle {
     // 挂件头像和装扮卡，也没有详情模式（正文不限行、不摆互动行与折叠条）。
     in property <bool> glass;
     border-radius: root.glass ? Design.glass-radius : 0px;
-    background: root.glass ? Design.glass-surface : touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
-    border-width: root.glass ? 1px : 0px;
+    background: root.tall ? transparent : root.glass ? Design.glass-surface : touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
+    border-width: root.glass && !root.tall ? 1px : 0px;
     border-color: touch.has-hover ? Design.text-secondary.with-alpha(0.35) : Design.glass-edge;
-    drop-shadow-color: root.glass ? Design.glass-shadow : transparent;
-    drop-shadow-blur: root.glass ? 18px : 0px;
+    // 详情里的长文不限行，同 `GlassCard.tall`（#1050）。
+    property <bool> tall: root.glass && root.height + 2 * Design.glass-shadow-blur > Design.tall-card * 1phx;
+    drop-shadow-color: root.glass && !root.tall ? Design.glass-shadow : transparent;
+    drop-shadow-blur: root.glass ? Design.glass-shadow-blur : 0px;
     drop-shadow-offset-y: root.glass ? 4px : 0px;
+
+    if root.tall: TallCardBacking {
+        x: 0px;
+        width: root.width;
+        card-height: root.height;
+        card-top: root.absolute-position.y;
+        edge: root.border-color;
+    }
 
     touch := TouchArea {
         mouse-cursor: pointer;

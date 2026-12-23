@@ -45,13 +45,14 @@ pub async fn fetch_sample<T: HttpTransport, E: Entropy + ?Sized>(
 }
 
 #[cfg(feature = "reqwest-transport")]
-pub use download::measure;
+pub use download::{measure, reach};
 
 #[cfg(feature = "reqwest-transport")]
 mod download {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
+    use bili_core::cdn_failover::Reach;
     use bili_core::cdn_speed::{Failure, Outcome, Progress, TIME_LIMIT, format_speed, progress};
 
     use crate::defaults::{PC_USER_AGENT, WWW_BASE_URL};
@@ -80,6 +81,21 @@ mod download {
             })
             .as_ref()
             .ok_or_else(|| Failure::Other("HTTP 客户端不可用".to_owned()))
+    }
+
+    /// 这个地址现在通不通：要一个字节，看 `limit` 之内有没有回应、回的是什么。
+    /// 点播起播换线路用，规则在 [`bili_core::cdn_failover`]。
+    pub async fn reach(url: &str, limit: Duration) -> Reach {
+        // 客户端建不出来时谁也探不了，别把线路判坏。
+        let Ok(client) = client() else {
+            return Reach::Ok;
+        };
+        let request = client.get(url).header(reqwest::header::RANGE, "bytes=0-0");
+        match tokio::time::timeout(limit, request.send()).await {
+            Ok(Ok(resp)) if resp.status().is_success() => Reach::Ok,
+            Ok(Ok(resp)) => Reach::Rejected(resp.status().as_u16()),
+            Ok(Err(_)) | Err(_) => Reach::Unreachable,
+        }
     }
 
     /// 测一个地址：下够 8 MiB 或过了 15 秒就停，按已下载量出速度。

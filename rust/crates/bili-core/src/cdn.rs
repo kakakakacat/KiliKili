@@ -218,9 +218,7 @@ pub fn pick_cdn_url(
                     return url.clone();
                 }
                 let replaced = match (parsed, service.host()) {
-                    (Some(mut u), Some(host)) => {
-                        u.set_host(Some(host)).ok().map(|()| u.to_string())
-                    }
+                    (Some(u), Some(host)) => with_host(u, host),
                     _ => None,
                 };
                 return replaced.unwrap_or_else(|| url.clone());
@@ -260,17 +258,10 @@ pub fn pick_cdn_url(
     }
 
     match (mcdn_upgcxcode, mcdn_tf) {
-        (Some(url), _) => match Url::parse(url) {
-            Ok(mut parsed) => {
-                let host = service.host().unwrap_or(DEFAULT_HOST);
-                if parsed.set_host(Some(host)).is_ok() {
-                    parsed.to_string()
-                } else {
-                    url.clone()
-                }
-            }
-            Err(_) => url.clone(),
-        },
+        (Some(url), _) => Url::parse(url)
+            .ok()
+            .and_then(|u| with_host(u, service.host().unwrap_or(DEFAULT_HOST)))
+            .unwrap_or_else(|| url.clone()),
         (None, Some(url)) => {
             let mut proxy = Url::parse(&format!("https://{PROXY_TF}/")).unwrap_or_else(|_| {
                 // 常量字面量，解析不了只可能是本地 bug；给一个不会 panic 的兜底。
@@ -281,6 +272,41 @@ pub fn pick_cdn_url(
         }
         (None, None) => last.clone(),
     }
+}
+
+/// 一条流最多给出几个候选（含首选）：每换一次都要等一轮探测，太多只会让
+/// 真断网时迟迟不报错。接口目前每条流给 3 个地址。
+pub const MAX_CANDIDATES: usize = 4;
+
+/// 起播连不上时依次换用的地址（#1038）。首选（[`pick_cdn_url`]，即用户设的
+/// 线路）恒在第一位，后面是接口给的原地址：保持来源顺序，不改 host、端口和
+/// 签名，去重，最多 [`MAX_CANDIDATES`] 个。
+#[must_use]
+pub fn cdn_candidates(
+    urls: &[String],
+    service: CdnService,
+    is_audio: bool,
+    disable_audio_cdn: bool,
+) -> Vec<String> {
+    let first = pick_cdn_url(urls, service, is_audio, disable_audio_cdn);
+    if first.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![first];
+    for url in urls {
+        if out.len() < MAX_CANDIDATES && !out.contains(url) {
+            out.push(url.clone());
+        }
+    }
+    out
+}
+
+/// 换到镜像站。**端口要一起清掉**：mcdn 地址常带 `:4483`，镜像站只听默认端口，
+/// 留着它连接既不成功也不被拒绝，播放器会一直停在「加载中」。
+fn with_host(mut url: Url, host: &str) -> Option<String> {
+    url.set_host(Some(host)).ok()?;
+    url.set_port(None).ok()?;
+    Some(url.to_string())
 }
 
 fn host_of(url: &str) -> Option<String> {
@@ -444,6 +470,65 @@ mod tests {
             pick_cdn_url(&urls, ALI, false, false),
             "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/a?os=mcdn"
         );
+    }
+
+    // 接口实际给过的形状（host 与路径换掉了）：主地址是 mcdn，备用地址带 :4483。
+    const MCDN_RESOURCE: &str =
+        "https://xy1x2x3x4xy.mcdn.bilivideo.cn:8082/v1/resource/upgcxcode/a.m4s?os=mcdn";
+    const EDGE: &str = "https://b-abc.edge.example.cn:4483/upgcxcode/a.m4s?os=mcdn";
+    const BCACHE: &str = "https://cn-gdjm-cm-01-01.bilivideo.com/upgcxcode/a.m4s?os=bcache";
+
+    #[test]
+    fn swapping_the_host_drops_the_port() {
+        let urls = v(&[MCDN_RESOURCE, EDGE]);
+        for service in [CdnService::BackupUrl, ALI] {
+            assert_eq!(
+                pick_cdn_url(&urls, service, true, false),
+                "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/a.m4s?os=mcdn"
+            );
+        }
+        let mirror = v(&["https://upos-sz-mirrorcos.bilivideo.com:4483/upgcxcode/a"]);
+        assert_eq!(
+            pick_cdn_url(&mirror, ALI, false, false),
+            "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/a"
+        );
+    }
+
+    #[test]
+    fn candidates_are_the_users_line_then_the_originals_in_order() {
+        let urls = v(&[MCDN_RESOURCE, EDGE, BCACHE]);
+        let hw = CdnService::from_key("hw");
+        assert_eq!(
+            cdn_candidates(&urls, hw, false, false),
+            v(&[
+                "https://upos-sz-mirrorhw.bilivideo.com/upgcxcode/a.m4s?os=bcache",
+                MCDN_RESOURCE,
+                EDGE,
+                BCACHE,
+            ])
+        );
+        // 首选本来就是原地址时不重复。
+        assert_eq!(
+            cdn_candidates(&urls, CdnService::BaseUrl, false, false),
+            urls
+        );
+    }
+
+    #[test]
+    fn candidates_have_no_duplicates_and_a_limit() {
+        let mirror = "https://upos-sz-mirrorali.bilivideo.com/upgcxcode/a";
+        assert_eq!(
+            cdn_candidates(&v(&[mirror, mirror]), ALI, false, false),
+            v(&[mirror])
+        );
+        let many: Vec<String> = (0..20)
+            .map(|i| format!("https://h{i}.example.com/x"))
+            .collect();
+        assert_eq!(
+            cdn_candidates(&many, CdnService::BaseUrl, false, false).len(),
+            MAX_CANDIDATES
+        );
+        assert!(cdn_candidates(&[], ALI, false, false).is_empty());
     }
 
     #[test]

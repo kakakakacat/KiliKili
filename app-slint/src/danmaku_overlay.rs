@@ -41,9 +41,12 @@ pub struct Item {
     pub end_ms: i64,
     /// 自己发的（#766）：画一圈绿框。
     pub self_send: bool,
+    /// 放上去那一刻的样式。播放区变大变小要换字号时，已在屏上的保持原样（#1049）：
+    /// 位置是按那时的字宽、轨高排的，跟着换会叠到一起。
+    pub style: Style,
 }
 
-/// 弹幕的字号、字重、描边（逻辑像素），开视频 / 进全屏时由设置定。
+/// 弹幕的字号、字重、描边（逻辑像素），由播放区大小与设置定。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
     pub font_size: f32,
@@ -104,7 +107,6 @@ impl Clock {
 pub struct Scene {
     pub mask: Option<Arc<mask::Source>>,
     pub items: Arc<Vec<Item>>,
-    pub style: Style,
     /// 画的这一刻的视频进度（毫秒）。
     pub now_ms: f64,
     /// 时钟在走：有活着的条目时要每个 vsync 都画。
@@ -120,7 +122,6 @@ pub struct Scene {
 pub struct Feed {
     pub mask: Option<Arc<mask::Source>>,
     pub items: Arc<Vec<Item>>,
-    pub style: Style,
     pub clock: Clock,
     pub revision: u64,
     /// 叠加层（播放器可见区域）的逻辑高度。
@@ -135,7 +136,6 @@ impl Feed {
         Scene {
             mask: self.mask.clone(),
             items: Arc::clone(&self.items),
-            style: self.style,
             now_ms: self.clock.at(now),
             playing: self.clock.playing,
             revision: self.revision,
@@ -145,7 +145,6 @@ impl Feed {
     /// 两份快照画出来一样（条目同一份、样式与时钟都没变）。
     fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.items, &other.items)
-            && self.style == other.style
             && self.revision == other.revision
             && self.view_height.to_bits() == other.view_height.to_bits()
             && self.clock.base_ms.to_bits() == other.clock.base_ms.to_bits()
@@ -290,7 +289,8 @@ pub struct SpriteKey {
 
 impl SpriteKey {
     #[must_use]
-    pub fn new(item: &Item, style: Style, scale: f32) -> Self {
+    pub fn new(item: &Item, scale: f32) -> Self {
+        let style = item.style;
         Self {
             text: item.text.clone(),
             badge: item.badge.clone(),
@@ -460,13 +460,14 @@ mod tests {
             start_ms,
             end_ms,
             self_send: false,
+            style: Style::default(),
         }
     }
 
     fn key(text: &str) -> SpriteKey {
         let mut i = item(0.0, 0.0, 0, 1);
         i.text = text.into();
-        SpriteKey::new(&i, Style::default(), 2.0)
+        SpriteKey::new(&i, 2.0)
     }
 
     const SPRITE: SpriteSize = SpriteSize {
@@ -521,7 +522,6 @@ mod tests {
         let mut scene = Scene {
             mask: None,
             items: Arc::new(vec![item(100.0, 0.1, 0, 1000)]),
-            style: Style::default(),
             now_ms: 500.0,
             playing: true,
             revision: 0,
@@ -553,19 +553,10 @@ mod tests {
     fn same_content_and_style_share_a_sprite() {
         let a = item(0.0, 0.1, 0, 1);
         let mut b = item(500.0, 0.3, 99, 2000);
-        assert_eq!(
-            SpriteKey::new(&a, Style::default(), 2.0),
-            SpriteKey::new(&b, Style::default(), 2.0)
-        );
+        assert_eq!(SpriteKey::new(&a, 2.0), SpriteKey::new(&b, 2.0));
         b.rgb = 0xff_00_00;
-        assert_ne!(
-            SpriteKey::new(&a, Style::default(), 2.0),
-            SpriteKey::new(&b, Style::default(), 2.0)
-        );
-        assert_ne!(
-            SpriteKey::new(&a, Style::default(), 2.0),
-            SpriteKey::new(&a, Style::default(), 3.0)
-        );
+        assert_ne!(SpriteKey::new(&a, 2.0), SpriteKey::new(&b, 2.0));
+        assert_ne!(SpriteKey::new(&a, 2.0), SpriteKey::new(&a, 3.0));
     }
 
     #[test]

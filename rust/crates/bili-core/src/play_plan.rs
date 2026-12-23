@@ -15,7 +15,8 @@ use bili_domain::error::{DomainError, ErrorKind};
 use bili_domain::player::MediaSource;
 use bili_domain::playurl::{MediaStream, PlayUrl};
 
-use crate::cdn::{CdnService, pick_cdn_url};
+use crate::cdn::{CdnService, cdn_candidates, pick_cdn_url};
+use crate::cdn_failover::SourceCandidates;
 use crate::media_select::{
     FormatCandidate, VideoCandidate, VideoCodec, find_target_audio, find_target_video,
 };
@@ -76,6 +77,9 @@ pub struct QualityOption {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayPlan {
     pub source: MediaSource,
+    /// 视频、音频各自的候选地址，连不上时换线路用（[`crate::cdn_failover`]）；
+    /// `source` 就是各自的第一个。整段流分成几段时为空，不换。
+    pub candidates: SourceCandidates,
     /// 实际选中的清晰度。
     pub quality: i64,
     /// 实际选中的编码；整段流（durl）没有编码可选，按基线记为 AVC。
@@ -163,23 +167,28 @@ fn plan_inner(
         &formats,
         codecs,
     )?;
-    let video_url = pick(&videos[selection.video_index], prefs, false);
+    let video_urls = pick(&videos[selection.video_index], prefs, false);
 
     let audios = play
         .dash
         .as_ref()
         .and_then(|d| d.audio.as_deref())
         .unwrap_or_default();
-    let (audio_url, audio_quality) = if audios.is_empty() {
-        (None, None)
+    let (audio_urls, audio_quality) = if audios.is_empty() {
+        (Vec::new(), None)
     } else {
         let ids: Vec<i64> = audios.iter().map(|a| a.id).collect();
         let index = find_target_audio(&ids, prefs.audio_quality)?;
-        (Some(pick(&audios[index], prefs, true)), Some(ids[index]))
+        (pick(&audios[index], prefs, true), Some(ids[index]))
     };
 
     Ok(PlayPlan {
-        source: crate::media_kit_port::media_source(video_url, audio_url, false),
+        source: crate::media_kit_port::media_source(
+            video_urls.first().cloned().unwrap_or_default(),
+            audio_urls.first().cloned(),
+            false,
+        ),
+        candidates: SourceCandidates::new(video_urls, audio_urls),
         quality: selection.quality,
         codec: selection.codec,
         audio_quality,
@@ -201,7 +210,17 @@ fn plan_durl(play: &PlayUrl, prefs: &PlayPrefs) -> Result<PlayPlan, DomainError>
     if urls.is_empty() {
         return Err(DomainError::new(ErrorKind::Remote, "视频资源不存在"));
     }
+    let candidates = match parts {
+        [one] => cdn_candidates(
+            &candidate_urls(one.url.as_deref(), one.backup_url.as_deref()),
+            prefs.cdn,
+            false,
+            prefs.disable_audio_cdn,
+        ),
+        _ => Vec::new(),
+    };
     Ok(PlayPlan {
+        candidates: SourceCandidates::new(candidates, Vec::new()),
         source: MediaSource::Segments(urls.into_iter().map(Into::into).collect()),
         quality: play.quality.unwrap_or(0),
         codec: VideoCodec::Avc,
@@ -232,9 +251,9 @@ fn quality_options(play: &PlayUrl, videos: &[MediaStream]) -> Vec<QualityOption>
         .collect()
 }
 
-fn pick(stream: &MediaStream, prefs: &PlayPrefs, is_audio: bool) -> String {
+fn pick(stream: &MediaStream, prefs: &PlayPrefs, is_audio: bool) -> Vec<String> {
     let urls = candidate_urls(stream.base_url.as_deref(), stream.backup_url.as_deref());
-    pick_cdn_url(&urls, prefs.cdn, is_audio, prefs.disable_audio_cdn)
+    cdn_candidates(&urls, prefs.cdn, is_audio, prefs.disable_audio_cdn)
 }
 
 /// 主地址在前、备用地址依次在后，空串剔除。

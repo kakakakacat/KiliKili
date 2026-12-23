@@ -48,8 +48,10 @@ pub const fn kind_of(mode: i32) -> DanmakuKind {
 /// 排布参数。对应基线 `DanmakuOptions.get` 交给 `DanmakuOption` 的那些。
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayoutOptions {
-    /// 逻辑像素。基线 = 15 × 字号缩放（全屏与非全屏各一档）。
+    /// 逻辑像素。[`base_font_size`] × 用户的倍率（全屏与非全屏各一项）。
     pub font_size: f32,
+    /// CSS 字重（100–900）。
+    pub font_weight: u16,
     /// 行高倍数，轨道高 = 字号 × 行高。
     pub line_height: f32,
     /// 显示区域占播放区高度的比例，0..=1。
@@ -82,29 +84,81 @@ pub struct LayoutOptions {
     pub block_colorful: bool,
 }
 
+/// 播放区（弹幕实际显示的那一块，逻辑像素）该用多大的字。
+///
+/// 只看大小与方向，不看平台、是不是触屏、是不是全屏（#1049）。基线按平台分档、乘在
+/// 15px 上；平板跑的是桌面系统却拿在手里看，按平台分怎么都不对。
+///
+/// 短边决定字号，取值照着原来各处的观感连起来，中间线性过渡：
+///
+/// | 短边 | 字号 | 原来的场景 |
+/// | --- | --- | --- |
+/// | 220 | 15 | 手机竖屏小窗 |
+/// | 390 | 18 | 手机横屏全屏 |
+/// | 560 | 21 | 桌面窗口 |
+/// | 1080 | 25.5 | 桌面全屏 |
+///
+/// 竖着的画面一行放不下几个字，高宽比到 3:2 时减一成。结果落在 12～30，按半像素取整：
+/// 尺寸差一点点时字号不变，文字贴图不用重画。没有尺寸时给 15。
+#[must_use]
+pub fn base_font_size(width: f32, height: f32) -> f32 {
+    let short = width.min(height);
+    if !short.is_finite() || short <= 0.0 {
+        return 15.0;
+    }
+    let size = if short <= 560.0 {
+        15.0 + (short - 220.0) * 3.0 / 170.0
+    } else {
+        21.0 + (short - 560.0) * 4.5 / 520.0
+    };
+    let tall = ((height / width - 1.0) / 0.5).clamp(0.0, 1.0);
+    ((size * (1.0 - 0.1 * tall)).clamp(12.0, 30.0) * 2.0).round() / 2.0
+}
+
 impl LayoutOptions {
-    /// 基线的默认设置（`Pref.danmaku*` 的 defaultValue）。
+    /// 这么大的播放区、这份设置下的参数。`fullscreen` 选哪一档字号倍率
+    /// （`danmakuFontScaleFS` / `danmakuFontScale`）。
     ///
-    /// 字号缩放、字重按平台分两档（描边默认关，#757），`mobile` 选档；`fullscreen` 选
-    /// 全屏那一档字号（基线 `notFullscreen` 的反面）。
+    /// 读字号倍率、描边（`strokeWidth`）、字重（`fontWeight`）、行高
+    /// （`danmakuLineHeight`）与「屏蔽彩色」（`danmakuBlockType` 含 6）。其余项
+    /// （区域、时长……）在播放器的弹幕面板里改，那块还没迁，仍是基线的默认值。
     #[must_use]
-    pub fn baseline(mobile: bool, fullscreen: bool) -> Self {
-        let scale = match (mobile, fullscreen) {
-            (true, false) => 1.0,
-            (true, true) => 1.2,
-            (false, false) => 1.4,
-            (false, true) => 1.7,
+    #[allow(clippy::cast_possible_truncation)] // 都是个位数的小数
+    pub fn new(
+        (width, height): (f32, f32),
+        fullscreen: bool,
+        s: &bili_domain::settings::Settings,
+    ) -> Self {
+        let number = |key, low, high| {
+            let v = s.double(key) as f32;
+            // 存储与备份里的值不设范围，坏值不能让字大到占满屏或小到看不见。
+            if v.is_finite() {
+                v.clamp(low, high)
+            } else {
+                low
+            }
         };
+        let scale = number(
+            if fullscreen {
+                "danmakuFontScaleFS"
+            } else {
+                "danmakuFontScale"
+            },
+            0.5,
+            2.5,
+        );
+        let font_size = base_font_size(width, height) * scale;
         Self {
-            font_size: 15.0 * scale,
-            line_height: 1.6,
+            font_size,
+            // 设置存的是 `FontWeight.values` 的下标（0 = w100）。
+            font_weight: u16::try_from((s.int("fontWeight").clamp(0, 8) + 1) * 100).unwrap_or(600),
+            line_height: s.double("danmakuLineHeight") as f32,
             area: 0.5,
             duration_ms: 7_000.0,
             static_duration_ms: 4_000.0,
-            // 不描边（#757 验收：黑色描边看着脏）。字段留着，以后做成弹幕设置项。
-            stroke_width: 0.0,
-            // 四分之一个字宽（桌面约 5px、手机约 4px）。
-            scroll_gap: 15.0 * scale * 0.25,
+            stroke_width: number("strokeWidth", 0.0, 5.0),
+            // 四分之一个字宽。
+            scroll_gap: font_size * 0.25,
             hide_scroll: false,
             hide_top: false,
             hide_bottom: false,
@@ -114,26 +168,8 @@ impl LayoutOptions {
             static_to_scroll: false,
             safe_area: true,
             weight_threshold: 0,
-            block_colorful: false,
+            block_colorful: block_colorful(s),
         }
-    }
-
-    /// 叠上弹幕设置页（#620）管的两项：行高（`danmakuLineHeight`）与「屏蔽
-    /// 彩色」（`danmakuBlockType` 含 6，基线 `DanmakuOptions.blockColorful`）。
-    /// 其余项（字号、区域、时长……）在播放器的弹幕面板里改，那块还没迁，
-    /// 这里刻意不碰，免得半套设置生效。
-    #[must_use]
-    #[allow(clippy::cast_possible_truncation)] // 行高是 1.0 起的小数
-    pub fn with_settings(mut self, s: &bili_domain::settings::Settings) -> Self {
-        self.line_height = s.double("danmakuLineHeight") as f32;
-        self.block_colorful = block_colorful(s);
-        self
-    }
-
-    /// 基线字重档位（`FontWeight.values` 的下标，0 = w100）。
-    #[must_use]
-    pub const fn baseline_font_weight(mobile: bool) -> i32 {
-        if mobile { 5 } else { 6 }
     }
 
     /// 一条轨道的高度（逻辑像素）。基线用 `TextPainter('弹幕')` 量，
@@ -259,6 +295,15 @@ struct ScrollTail {
     speed: f32,
 }
 
+/// 换字号前的一条轨道：上面的弹幕还按旧字号留在屏上，走完之前新弹幕要让开。
+#[derive(Debug, Clone, Copy)]
+struct OldTrack {
+    top: f32,
+    bottom: f32,
+    scroll: Option<ScrollTail>,
+    static_end: Option<i64>,
+}
+
 /// 一个播放区的轨道状态。
 ///
 /// 只记每轨**最后一条**滚动弹幕与每轨的静态占用：基线判断能否进轨时也
@@ -271,6 +316,8 @@ pub struct Layout {
     scroll: Vec<Option<ScrollTail>>,
     /// 每轨静态弹幕的结束时刻。
     statics: Vec<Option<i64>>,
+    /// 换轨道高度之前的轨道，见 [`OldTrack`]。
+    old: Vec<OldTrack>,
     /// 海量模式的随机轨。xorshift，种子固定，测试可复现。
     rng: u64,
 }
@@ -284,6 +331,7 @@ impl Layout {
             view_height: 0.0,
             scroll: Vec::new(),
             statics: Vec::new(),
+            old: Vec::new(),
             rng: 0x9E37_79B9_7F4A_7C15,
         }
     }
@@ -298,8 +346,24 @@ impl Layout {
         self.scroll.len()
     }
 
-    /// 换参数（例如进出全屏换字号）。轨道数随之重算，已在屏上的保留。
+    /// 换参数（例如播放区变了、换字号）。轨道数随之重算，已在屏上的保留在原来的
+    /// 位置，新弹幕绕开它们。
     pub fn set_options(&mut self, options: LayoutOptions) {
+        let height = self.options.track_height();
+        if (height - options.track_height()).abs() > f32::EPSILON {
+            for (i, (scroll, static_end)) in self.scroll.iter().zip(&self.statics).enumerate() {
+                if scroll.is_some() || static_end.is_some() {
+                    self.old.push(OldTrack {
+                        top: i as f32 * height,
+                        bottom: (i + 1) as f32 * height,
+                        scroll: *scroll,
+                        static_end: *static_end,
+                    });
+                }
+            }
+            self.scroll.clear();
+            self.statics.clear();
+        }
         self.options = options;
         self.recalc_tracks();
     }
@@ -318,6 +382,16 @@ impl Layout {
     pub fn clear(&mut self) {
         self.scroll.iter_mut().for_each(|t| *t = None);
         self.statics.iter_mut().for_each(|t| *t = None);
+        self.old.clear();
+    }
+
+    /// 与第 `track` 轨上下有重叠的旧轨道。
+    fn old_over(&self, track: usize) -> impl Iterator<Item = &OldTrack> {
+        let top = track as f32 * self.options.track_height();
+        let bottom = top + self.options.track_height();
+        self.old
+            .iter()
+            .filter(move |o| o.top < bottom && o.bottom > top)
     }
 
     /// 基线 `_calcTracks`。
@@ -360,9 +434,17 @@ impl Layout {
     /// 变没变都不用分情况。前面更早的弹幕不用看：每一条都追不上它的前一条，
     /// 新的追不上最后一条，也就追不上更前面的。
     fn scroll_fits(&self, track: usize, now_ms: i64, width: f32) -> bool {
-        let Some(tail) = self.scroll.get(track).copied().flatten() else {
-            return true;
-        };
+        self.scroll
+            .get(track)
+            .copied()
+            .flatten()
+            .into_iter()
+            .chain(self.old_over(track).filter_map(|o| o.scroll))
+            .all(|tail| self.clears(tail, now_ms, width))
+    }
+
+    /// 宽 `width` 的新弹幕此刻从右边出发，一路都碰不到 `tail`。
+    fn clears(&self, tail: ScrollTail, now_ms: i64, width: f32) -> bool {
         let w = self.view_width;
         let gap = self.options.scroll_gap.max(0.0);
         let right = tail.x - (now_ms - tail.start_ms) as f32 * tail.speed + tail.width;
@@ -379,7 +461,9 @@ impl Layout {
             .get(track)
             .copied()
             .flatten()
-            .is_none_or(|end| end <= now_ms)
+            .into_iter()
+            .chain(self.old_over(track).filter_map(|o| o.static_end))
+            .all(|end| end <= now_ms)
     }
 
     fn put_scroll(&mut self, track: usize, now_ms: i64, width: f32) -> Placed {
@@ -448,6 +532,12 @@ impl Layout {
         if self.scroll.is_empty() || self.view_width <= 0.0 || self.options.hides(kind) {
             return None;
         }
+        // 旧轨道上的都走完了就忘掉。
+        self.old.retain(|o| {
+            o.static_end.is_some_and(|end| end > now_ms)
+                || o.scroll
+                    .is_some_and(|t| t.x - (now_ms - t.start_ms) as f32 * t.speed + t.width > 0.0)
+        });
         let tracks = self.scroll.len();
         match kind {
             DanmakuKind::Special => None,
@@ -510,20 +600,95 @@ mod tests {
 
     #[test]
     #[allow(clippy::float_cmp)]
-    fn settings_override_line_height_and_colorful() {
+    fn settings_take_effect() {
         use bili_domain::settings::{HostPlatform, SettingValue, Settings};
         let mut s = Settings::new(HostPlatform::current());
-        let o = LayoutOptions::baseline(false, false).with_settings(&s);
-        assert_eq!(o, LayoutOptions::baseline(false, false));
+        let options = |s: &Settings, full| LayoutOptions::new((390.0, 220.0), full, s);
+        let o = options(&s, false);
+        assert_eq!(
+            (o.font_size, o.font_weight, o.stroke_width),
+            (15.0, 600, 0.0)
+        );
+        assert_eq!(o, options(&s, true), "默认倍率全屏与否都一样");
         assert!(s.set("danmakuLineHeight", 2.0).is_ok());
         assert!(
             s.set("danmakuBlockType", SettingValue::IntList(vec![2, 6]))
                 .is_ok()
         );
-        let o = LayoutOptions::baseline(false, false).with_settings(&s);
+        assert!(s.set("danmakuFontScale", 2.0).is_ok());
+        assert!(s.set("danmakuFontScaleFS", 0.8).is_ok());
+        assert!(s.set("strokeWidth", 1.5).is_ok());
+        assert!(s.set("fontWeight", 6).is_ok());
+        let o = options(&s, false);
         assert_eq!(o.line_height, 2.0);
         assert!(o.block_colorful);
+        assert_eq!(
+            (o.font_size, o.font_weight, o.stroke_width),
+            (30.0, 700, 1.5)
+        );
+        assert_eq!(options(&s, true).font_size, 12.0);
+        // 离谱的值夹住。
+        assert!(s.set("danmakuFontScale", 99.0).is_ok());
+        assert_eq!(options(&s, false).font_size, 37.5);
         assert!(block_colorful(&s));
+    }
+
+    fn default_settings() -> bili_domain::settings::Settings {
+        bili_domain::settings::Settings::new(bili_domain::settings::HostPlatform::current())
+    }
+
+    /// 各处的字号（#1049）。右边注释是改之前的值。
+    #[test]
+    #[allow(clippy::float_cmp)]
+    fn font_size_follows_the_picture_not_the_platform() {
+        for (name, width, height, size) in [
+            ("手机竖屏小窗", 390.0, 219.0, 15.0),   // 15
+            ("手机横屏全屏", 844.0, 390.0, 18.0),   // 18
+            ("手机竖屏全屏", 390.0, 844.0, 16.0),   // 18
+            ("平板竖屏小窗", 360.0, 202.0, 14.5),   // 21
+            ("平板横屏全屏", 576.0, 336.0, 17.0),   // 25.5
+            ("平板竖屏全屏", 360.0, 552.0, 15.5),   // 25.5
+            ("桌面窗口", 996.0, 560.0, 21.0),       // 21
+            ("桌面全屏", 1920.0, 1080.0, 25.5),     // 25.5
+            ("桌面 4K 全屏", 3840.0, 2160.0, 30.0), // 25.5
+            ("画中画", 160.0, 90.0, 12.5),          // 15 / 21
+            ("还没有尺寸", 0.0, 0.0, 15.0),
+        ] {
+            assert_eq!(base_font_size(width, height), size, "{name}");
+        }
+        // 越大的画面字不会反而变小，拖动窗口时也不会突然变一大截。
+        let mut last = base_font_size(160.0, 90.0);
+        for h in 91..2400 {
+            let h = h as f32;
+            let now = base_font_size(h * 16.0 / 9.0, h);
+            assert!(now >= last && now - last <= 0.5, "高 {h}");
+            last = now;
+        }
+    }
+
+    /// 换字号时屏上的旧弹幕留在原处，新弹幕绕开它们，走完后轨道照常用。
+    #[test]
+    fn changing_the_font_size_keeps_clear_of_what_is_on_screen() {
+        let mut l = layout(options());
+        // 旧轨高 20：滚动占第 0 轨（0～20），静态占第 0 轨。
+        l.place(0, DanmakuKind::Scroll, 50.0, false).expect("滚动");
+        l.place(0, DanmakuKind::Top, 50.0, false).expect("顶部");
+        l.set_options(LayoutOptions {
+            font_size: 7.5,
+            ..options()
+        });
+        // 新轨高 15：第 0、1 轨都压着旧的那一轨，第 2 轨才空。
+        assert_eq!(l.track_count(), 4);
+        for kind in [DanmakuKind::Scroll, DanmakuKind::Top] {
+            let placed = l.place(1, kind, 50.0, false).expect("放得下");
+            assert_eq!(placed.track, 2, "{kind:?}");
+        }
+        // 旧的走完（滚动 1000ms，静态 500ms）后第 0 轨又能用了。
+        for kind in [DanmakuKind::Scroll, DanmakuKind::Top] {
+            let placed = l.place(1_100, kind, 50.0, false).expect("放得下");
+            assert_eq!(placed.track, 0, "{kind:?}");
+        }
+        assert!(l.old.is_empty());
     }
 
     fn options() -> LayoutOptions {
@@ -536,7 +701,7 @@ mod tests {
             static_duration_ms: 500.0,
             stroke_width: 0.0,
             scroll_gap: 0.0,
-            ..LayoutOptions::baseline(false, false)
+            ..LayoutOptions::new((0.0, 0.0), false, &default_settings())
         }
     }
 

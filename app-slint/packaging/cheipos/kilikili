@@ -1,0 +1,4 @@
+#!/bin/sh
+# KiliKili 启动脚本：播放库 libmpv 和它的依赖放在自己的目录里，不影响系统
+export LD_LIBRARY_PATH=/usr/lib/kilikili/lib KK_TOUCH=1
+exec /usr/lib/kilikili/kilikili "$@"

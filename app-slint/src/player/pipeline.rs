@@ -28,7 +28,7 @@
 //!
 //! | 场景 | 输出 |
 //! |---|---|
-//! | Windows / Linux | 共享纹理（出帧独立，最终贴图仍在 UI） |
+//! | Windows / Linux | 共享纹理（出帧独立，最终贴图仍在 UI）。播放区下面可以留空时（条件同 Android 的图层）拆成视频与叠加层两份，UI 直接画进窗口，见 `layer_desktop.rs` 与 [`Pipeline::split_frame`] |
 //! | Android API 24–25，或缺 `EGL_ANDROID_get_native_client_buffer` 等扩展 | 回调内（整段会话；没有 AHardwareBuffer 就没法跨线程交帧） |
 //! | Android / Apple：播放区位置 / 尺寸 200 ms 内变过（滚动、转场、全屏切换、转屏、进出画中画） | 共享缓冲 |
 //! | Android / Apple：宿主页面没声明可挖洞（`VideoPlayer.layer-ok`：详情页宽屏跟着占位滚、直播间非全屏），或播放区带圆角 | 共享缓冲 |
@@ -154,6 +154,16 @@ pub(super) struct Pipeline<T> {
     /// 上一帧视频走的是「先画底图、再与弹幕合成」（弹幕显示中）。变了要让
     /// mpv 重画一次：底图或输出纹理里还是切换前的内容。
     pub danmaku_layered: bool,
+    /// 正在拆层出帧且叠加层有内容（[`Pipeline::split_frame`]）。
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    danmaku_split: bool,
+}
+
+/// 拆层出帧的一帧：视频没有新画面时 `video` 是 `None`，沿用上一张。
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub(super) struct Split<F> {
+    pub video: Option<F>,
+    pub overlay: Option<super::danmaku_gl::DrawList>,
 }
 
 /// 一帧的输入。
@@ -176,6 +186,8 @@ impl<T: Output> Pipeline<T> {
             interp,
             danmaku,
             danmaku_layered: false,
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            danmaku_split: false,
         }
     }
 
@@ -209,6 +221,10 @@ impl<T: Output> Pipeline<T> {
             );
         }
         let overlay = self.sync_layered(overlay, input.loader);
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
+        {
+            self.danmaku_split = false;
+        }
         if self.interp.engaged() {
             return self.interp_frame(
                 input.player,
@@ -237,6 +253,62 @@ impl<T: Output> Pipeline<T> {
             return None;
         }
         compose(surface, &mut self.danmaku, &overlay, (w, h))
+    }
+
+    /// 视频与叠加层分开交：视频直接画进输出纹理，叠加层只备料，由宿主贴进窗口
+    /// （`danmaku_gl::WindowPainter`）。比 [`Self::frame`] 每次少一遍整屏拷贝；
+    /// 只有弹幕在动时本线程不做任何 GPU 工作。没有新东西时 `None`。
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    pub(super) fn split_frame(&mut self, input: FrameInput<'_>) -> Option<Split<T::Frame>> {
+        let FrameInput {
+            player,
+            mut overlay,
+            upscale_shaders,
+            loader,
+        } = input;
+        if let Some(o) = &mut overlay {
+            o.video_size = bili_domain::danmaku_mask::supported_video_size(
+                player.video_size(),
+                player.video_rotation(),
+            );
+            self.danmaku.observe(o);
+        }
+        if std::mem::take(&mut self.danmaku_layered) {
+            // 从合成方式换过来：视频在底图里，输出纹理要重画一张。小图照用。
+            self.surface.as_mut()?.drop_base();
+            self.force_render = true;
+        }
+        let overlay = overlay.filter(|_| self.danmaku.ensure_gl(loader));
+        let split = overlay.is_some();
+        let changed = split != self.danmaku_split;
+        self.danmaku_split = split;
+        if changed && !split {
+            self.danmaku.release();
+        }
+        let size = self.surface_size;
+        let video = if self.interp.engaged() {
+            self.interp_frame(player, loader, upscale_shaders, None)
+        } else {
+            let render = self.render.as_ref()?;
+            let new_frame = render.has_new_frame();
+            let surface = self.surface.as_mut()?;
+            if new_frame || std::mem::take(&mut self.force_render) {
+                logged(surface.draw(size.0, size.1, |fbo| {
+                    render.render(fbo.unsigned_abs(), size.0, size.1, loader)
+                }))
+            } else {
+                None
+            }
+        };
+        let moved = overlay
+            .as_ref()
+            .is_some_and(|o| self.danmaku.needs_compose(o));
+        if video.is_none() && !moved && !changed {
+            return None;
+        }
+        // 视频换了一张也要重新备料：交出去的每一帧都带着自己的叠加层。
+        let overlay = overlay.and_then(|o| logged(self.danmaku.prepare(size, &o)));
+        Some(Split { video, overlay })
     }
 
     /// 弹幕显示与否变了时切换出帧方式（见 [`Self::danmaku_layered`]）；返回

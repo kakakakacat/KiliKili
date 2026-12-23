@@ -241,6 +241,9 @@ pub enum Cond {
     Android,
     /// 基线 `DeviceUtils.isTablet`（窗口最短边 ≥ 600）。
     Tablet,
+    /// 移动端的平板。桌面一律算 `Tablet`，而「默认全屏方向」在桌面只有
+    /// Cheip OS（锁竖屏的 Linux 平板）用得上，那里要按视频方向转。
+    MobileTablet,
     /// 基线 `kDebugMode`。
     Debug,
 }
@@ -391,6 +394,7 @@ impl HostPlatform {
             Cond::Ios => self.ios,
             Cond::Android => self.android,
             Cond::Tablet => self.tablet,
+            Cond::MobileTablet => self.mobile && self.tablet,
             Cond::Debug => self.debug,
         }
     }
@@ -906,20 +910,40 @@ mod tests {
         assert_eq!(s.int("retryDelay"), 500);
         assert_eq!(s.int("defaultVideoQa"), 127);
         assert_eq!(s.double("bufferSize"), 4.0);
-        assert_eq!(s.double("danmakuFontScale"), 1.4);
+        assert_eq!(s.double("danmakuFontScale"), 1.0);
         assert!(!s.bool("hideSearchBar"));
         assert_eq!(s.int("themeMode"), 2);
         assert_eq!(s.opt_int("quickFavId"), None);
         assert_eq!(s.mine_tabs(), vec![0]);
-        assert_eq!(s.int("fullScreenMode"), 1);
+        assert_eq!(s.int("fullScreenMode"), 0);
         assert!(s.bool("blockTrack"));
         let m = Settings::new(phone_ios());
         assert_eq!(m.double("danmakuFontScale"), 1.0);
         assert!(m.bool("hideSearchBar"));
         assert!(m.bool("slideDismissReplyPage"));
         assert_eq!(m.int("fullScreenMode"), 0);
+        let t = Settings::new(HostPlatform {
+            tablet: true,
+            ..phone_ios()
+        });
+        assert_eq!(t.int("fullScreenMode"), 1);
         assert!(spec("enableHttp2").unwrap().need_reboot);
         assert!(!spec("retryCount").unwrap().need_reboot);
+    }
+
+    /// 弹幕大小看播放区，不看平台（#1049）：这几项的默认值处处相同。
+    #[test]
+    fn danmaku_style_defaults_do_not_depend_on_the_platform() {
+        for platform in [desktop(), phone_ios()] {
+            let mut s = Settings::new(platform);
+            assert_eq!(s.double("danmakuFontScale"), 1.0);
+            assert_eq!(s.double("danmakuFontScaleFS"), 1.0);
+            assert_eq!(s.double("strokeWidth"), 0.0);
+            assert_eq!(s.int("fontWeight"), 5);
+            // 以前存过的值照常读。
+            s.set("danmakuFontScaleFS", 1.7).unwrap();
+            assert_eq!(s.double("danmakuFontScaleFS"), 1.7);
+        }
     }
 
     #[test]

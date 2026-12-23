@@ -100,13 +100,29 @@ pub struct UpscalePlan {
     pub hq_scaler: bool,
     /// 要加载的着色器（文件名，按执行顺序）；空表示不加载。
     pub shaders: &'static [&'static str],
+    /// 片源像素与播放区像素一一对应，亮度不用缩放：可以让 mpv 一遍画完
+    /// （`gpu-dumb-mode=yes`）。只在 [`single_pass_gpu`] 说合适的 GPU 上用。
+    ///
+    /// mpv 默认要合并色度、把色度横竖各放大一遍、转 RGB 写 16 位中间图、再加
+    /// 抖动输出，共五遍。1:1 时一遍画完的唯一画面差别是色度从 lanczos 放大变成
+    /// 双线性放大；要缩放时差别就大了（缩小会有锯齿），所以不用。
+    pub single_pass: bool,
 }
 
 impl UpscalePlan {
     pub const NONE: Self = Self {
         hq_scaler: false,
         shaders: &[],
+        single_pass: false,
     };
+}
+
+/// `GL_RENDERER` 为 `renderer` 的 GPU 上，1:1 播放值不值得为省 GPU 换掉色度放大
+/// 算法。只认量过的 Mali（#1049：Mali-G57 上 1080p 每张视频帧从约 14 ms 降下来，
+/// 弹幕才跟得上 60 Hz）。电脑的显卡画五遍也不吃力，保留原来的画质。
+#[must_use]
+pub fn single_pass_gpu(renderer: &str) -> bool {
+    renderer.starts_with("Mali")
 }
 
 /// 视频按比例放进播放区时的放大倍数（取宽、高两个方向里较小的那个）。
@@ -131,14 +147,15 @@ pub fn fit_factor(video: (u32, u32), surface: (u32, u32)) -> Option<f64> {
 /// 比例与旋转），不是码流宽高。
 #[must_use]
 pub fn plan(level: UpscaleLevel, video: (u32, u32), surface: (u32, u32)) -> UpscalePlan {
-    if level == UpscaleLevel::Off {
-        return UpscalePlan::NONE;
-    }
     let Some(factor) = fit_factor(video, surface) else {
         return UpscalePlan::NONE;
     };
-    if factor <= 1.0 {
-        return UpscalePlan::NONE;
+    if level == UpscaleLevel::Off || factor <= 1.0 {
+        return UpscalePlan {
+            // 整数相等时两个比值里总有一个恰好是 1，不会有舍入误差。
+            single_pass: factor.total_cmp(&1.0).is_eq(),
+            ..UpscalePlan::NONE
+        };
     }
     UpscalePlan {
         hq_scaler: true,
@@ -147,6 +164,7 @@ pub fn plan(level: UpscaleLevel, video: (u32, u32), surface: (u32, u32)) -> Upsc
         } else {
             &[]
         },
+        single_pass: false,
     }
 }
 
@@ -188,13 +206,35 @@ mod tests {
         // 1080p 放进 1080p 播放区：1 倍。
         assert_eq!(
             plan(UpscaleLevel::Enhanced, (1920, 1080), (1920, 1080)),
-            UpscalePlan::NONE
+            UpscalePlan {
+                single_pass: true,
+                ..UpscalePlan::NONE
+            }
         );
         // 4K 放进小窗：缩小。
         assert_eq!(
             plan(UpscaleLevel::Standard, (3840, 2160), (960, 540)),
             UpscalePlan::NONE
         );
+    }
+
+    #[test]
+    fn single_pass_only_when_pixels_map_one_to_one() {
+        // 平板横屏：播放区比视频高一点，上下留黑边，仍是 1:1。关闭档也算。
+        let single = |video, surface| plan(UpscaleLevel::Off, video, surface).single_pass;
+        assert!(single((1920, 1080), (1920, 1107)));
+        assert!(single((1080, 1920), (1200, 1920)));
+        // 缩小、放大、尺寸未知都不算。
+        assert!(!single((1920, 1080), (1200, 675)));
+        assert!(!single((1280, 720), (1920, 1107)));
+        assert!(!single((0, 0), (1920, 1107)));
+    }
+
+    #[test]
+    fn single_pass_is_for_mali_only() {
+        assert!(single_pass_gpu("Mali-G57 MC2 (Panfrost)"));
+        assert!(!single_pass_gpu("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"));
+        assert!(!single_pass_gpu(""));
     }
 
     #[test]

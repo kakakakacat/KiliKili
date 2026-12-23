@@ -100,7 +100,11 @@ export component GlassCard inherits Rectangle {
     background: Design.glass-surface;
     border-width: 1px;
     border-color: Design.glass-edge;
-    drop-shadow-color: Design.glass-shadow;
+    // 渲染器按整张卡片的高度建投影贴图。装长列表的卡片（相关推荐，越滚越长）会超过
+    // GPU 的贴图上限：贴图建不起来，画出来是灰底和黑色锯齿，之前还白占几十 MB 显存。
+    // 太高就不画投影，底色与亮边不变。4096 物理像素是现在各端 GPU 实际都支持的贴图边长。
+    out property <bool> has-shadow: root.height <= 4096 * 1phx;
+    drop-shadow-color: root.has-shadow ? Design.glass-shadow : transparent;
     drop-shadow-blur: 18px;
     drop-shadow-offset-y: 4px;
     min-height: inner.min-height;

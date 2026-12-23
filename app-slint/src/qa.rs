@@ -14,6 +14,7 @@ mod dyn_video_cover;
 mod emote_slots;
 mod fast_fling;
 mod feed_grid;
+mod glass_card;
 mod grid_slots;
 mod hero_banner;
 mod home_refresh;

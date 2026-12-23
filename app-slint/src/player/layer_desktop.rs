@@ -10,7 +10,7 @@
 //! - 其余情况交成 `Player.frame`，由 Slint 贴图（圆角、滚动裁切都归它）。
 //!
 //! 直接画省掉「合成进输出纹理」与「Slint 贴整屏纹理」两遍（#1049：平板 GPU 上
-//! 每帧约 10 ms）。
+//! 每帧约省 8 ms）。
 use super::render_thread::{Handle, Importer, Inputs, OverlayParams};
 use super::{Core, physical_size};
 use crate::{AppWindow, Player, PlayerPhase};
@@ -40,7 +40,7 @@ pub(super) fn spawn(setting: player_interp::Setting) -> Option<ThreadVideo> {
 }
 pub(super) fn geometry(c: &mut Core, rect: [f32; 4], surface: [f32; 2], allowed: bool) {
     if let Some(t) = c.thread.as_mut() {
-        t.direct = (allowed && super::gl_desktop::trial("KK_X_DIRECT")).then_some((rect, surface));
+        t.direct = allowed.then_some((rect, surface));
     }
 }
 pub(super) fn sync_inputs(c: &mut Core) {
@@ -77,6 +77,7 @@ pub(super) fn setup(c: &mut Core, gl: glow::Context, paint_gl: glow::Context) {
     let Some(app) = c.app.upgrade() else { return };
     match super::desktop_context::Pending::capture(&app) {
         Ok(pending) => {
+            c.single_pass_gpu = super::gl_desktop::single_pass_gpu(&gl);
             if let Some(t) = c.thread.as_mut() {
                 let painter = super::danmaku_gl::WindowPainter::new(paint_gl)
                     .map_err(|e| eprintln!("[player] 不能直接画进窗口，改由界面贴图：{e}"))

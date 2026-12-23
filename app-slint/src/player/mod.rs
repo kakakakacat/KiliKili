@@ -222,6 +222,8 @@ struct Core {
     /// [`Self::pipe`] 闲着。`None` 时走「回调内」。
     #[cfg(any(unix, windows))]
     thread: Option<layer::ThreadVideo>,
+    /// 见 `player_upscale::single_pass_gpu`；只有 Windows / Linux 会查，别处恒假。
+    single_pass_gpu: bool,
 }
 
 /// 流水线在哪条线程上，插帧与出帧的这几样都分两头走。
@@ -510,6 +512,7 @@ pub fn install(
             interp_timer: slint::Timer::default(),
             #[cfg(any(unix, windows))]
             thread: layer::spawn(interp_setting),
+            single_pass_gpu: false,
         });
     });
 
@@ -1919,7 +1922,8 @@ fn sync_upscale(c: &mut Core) {
     };
     let video = video.unwrap_or((0, 0));
     let level = if c.live { UpscaleLevel::Off } else { c.upscale };
-    let wanted = player_upscale::plan(level, video, c.surface_size());
+    let mut wanted = player_upscale::plan(level, video, c.surface_size());
+    wanted.single_pass &= c.single_pass_gpu;
     if c.upscale_applied == Some(wanted) {
         return;
     }

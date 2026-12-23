@@ -6,11 +6,6 @@ use super::pipeline::Output;
 use glow::HasContext;
 use std::sync::Arc;
 
-/// 临时诊断开关（KK_X_*=0 关掉某一项），只在试验版里有。
-pub(super) fn trial(name: &str) -> bool {
-    std::env::var(name).map_or(true, |v| v != "0")
-}
-
 pub(super) struct Buffer {
     pub texture: glow::NativeTexture,
     pub size: (u32, u32),
@@ -45,7 +40,6 @@ pub(super) struct Surface {
     old_fences: Vec<Arc<Fence>>,
     /// 画完就地等 GPU 做完。插帧靠出帧耗时判断机器吃不吃得消，不等就量不到。
     pub finish_in_draw: bool,
-    clear: bool,
 }
 impl Surface {
     pub fn new(gl: glow::Context) -> Result<Self, String> {
@@ -59,17 +53,12 @@ impl Surface {
             fence: None,
             old_fences: Vec::new(),
             finish_in_draw: false,
-            clear: trial("KK_X_CLEAR"),
         })
     }
     /// 把本线程到此为止的命令提交给 GPU，返回读端要等的栅栏。
     pub fn submit(&mut self) -> Option<Arc<Fence>> {
         // SAFETY: 工作线程自己的上下文 current；栅栏只剩一份引用时才删。
         unsafe {
-            if !trial("KK_X_FENCE") {
-                self.gl.finish();
-                return None;
-            }
             match self.gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) {
                 Ok(fence) => {
                     // 栅栏自己也要送到 GPU，否则别的上下文会一直等下去。
@@ -92,19 +81,6 @@ impl Surface {
             });
         }
         self.fence.clone()
-    }
-    /// 整张都要重画：先清一遍，瓦片式 GPU 就不必把旧内容读回片上缓存。
-    unsafe fn discard(&self) {
-        if !self.clear {
-            return;
-        }
-        // SAFETY: 调用方绑好了自己的 framebuffer。
-        unsafe {
-            self.gl.disable(glow::SCISSOR_TEST);
-            self.gl.color_mask(true, true, true, true);
-            self.gl.clear_color(0.0, 0.0, 0.0, 1.0);
-            self.gl.clear(glow::COLOR_BUFFER_BIT);
-        }
     }
     fn acquire(&mut self, size: (u32, u32)) -> Result<Arc<Buffer>, String> {
         // SAFETY: 只在所属 GL 线程调用；读端持有 Arc 到 GPU 完成之后。
@@ -155,6 +131,13 @@ impl Surface {
         }
     }
 }
+/// 这块 GPU 上 1:1 播放该不该让 mpv 一遍画完（判断在 `bili_domain`）。
+/// 上下文 current。
+pub(super) fn single_pass_gpu(gl: &glow::Context) -> bool {
+    // SAFETY: 只读上下文的名字。
+    let renderer = unsafe { gl.get_parameter_string(glow::RENDERER) };
+    bili_domain::player_upscale::single_pass_gpu(&renderer)
+}
 impl Output for Surface {
     type Frame = Arc<Buffer>;
     fn draw(
@@ -177,7 +160,6 @@ impl Output for Surface {
             if self.gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
                 return Err("共享纹理 framebuffer 不完整".into());
             }
-            self.discard();
             paint(self.fbo.0.get() as i32)?;
             if self.finish_in_draw {
                 self.gl.finish();
@@ -201,7 +183,6 @@ impl Output for Surface {
             }
             let fbo = self.base.as_ref().ok_or("底图创建失败")?.fbo;
             self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
-            self.discard();
             paint(fbo.0.get() as i32)
         }
     }

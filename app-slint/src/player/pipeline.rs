@@ -28,7 +28,7 @@
 //!
 //! | 场景 | 输出 |
 //! |---|---|
-//! | Windows / Linux | 共享纹理（出帧独立，最终贴图仍在 UI） |
+//! | Windows / Linux | 共享纹理（出帧独立，最终贴图仍在 UI）。播放区下面可以留空时（条件同 Android 的图层）拆成视频与叠加层两份，UI 直接画进窗口，见 `layer_desktop.rs` 与 [`Pipeline::split_frame`] |
 //! | Android API 24–25，或缺 `EGL_ANDROID_get_native_client_buffer` 等扩展 | 回调内（整段会话；没有 AHardwareBuffer 就没法跨线程交帧） |
 //! | Android / Apple：播放区位置 / 尺寸 200 ms 内变过（滚动、转场、全屏切换、转屏、进出画中画） | 共享缓冲 |
 //! | Android / Apple：宿主页面没声明可挖洞（`VideoPlayer.layer-ok`：详情页宽屏跟着占位滚、直播间非全屏），或播放区带圆角 | 共享缓冲 |

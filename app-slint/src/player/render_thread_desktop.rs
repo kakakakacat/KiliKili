@@ -250,13 +250,6 @@ impl Importer {
         // SAFETY: Slint current；旧帧可能还有上一次绘制在读，等栅栏过了才归还纹理池。
         // 只问不等：在这里 finish 会让主线程干等整条 GPU 队列。
         unsafe {
-            if !gl::trial("KK_X_FENCE") {
-                if !self.retired.is_empty() {
-                    self.gl.finish();
-                    self.retired.clear();
-                }
-                return;
-            }
             for (_, fence) in &mut self.retired {
                 if fence.is_none() {
                     // 命令随后由交换缓冲一起提交。

@@ -1,0 +1,67 @@
+# Cheip OS 平板（aarch64、musl）的验证包（#1049）：一个从根目录解开的 tgz，自带 libmpv。
+#
+#   gh workflow run cheipos_arm64.yml --ref <分支>
+#
+# 和其他安装包一样不挂 PR，也不进 build.yml：这里只出验证包，不建 Release。
+# push 只认 feat/cheipos-* 分支：手动触发要求工作流文件已经在 main 上，合并前
+# 只能靠推送来跑。
+name: Build for Cheip OS arm64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/cheipos-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cheipos-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KK_RUST_PROFILE: fast-release
+
+jobs:
+  tgz:
+    name: Cheip OS arm64 tgz
+    # runner 的选择同 linux_x64.yml（#736）。
+    runs-on: >-
+      ${{ github.repository == 'kakakakacat/KiliKili' &&
+        fromJSON('["self-hosted","Linux","X64"]') || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    steps:
+      # 托管 runner 只有 16 GB 内存，理由同 linux_x64.yml。
+      - name: Limit build jobs on hosted runner
+        if: runner.environment == 'github-hosted'
+        run: echo "CARGO_BUILD_JOBS=2" >> "$GITHUB_ENV"
+
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm python3
+
+      - name: 版本与构建信息
+        run: bash tool/slint-release-env.sh
+
+      - name: Persist target on self-hosted runner
+        run: bash tool/ci-persist-target.sh app-slint
+
+      - name: Build and package
+        run: |
+          app-slint/packaging/cheipos/build.sh "$RUNNER_TEMP/cheipos" \
+            "$PWD/KiliKili_cheipos_${file_version}_arm64.tgz"
+          sha256sum KiliKili_cheipos_*.tgz
+
+      - name: Upload tgz
+        uses: actions/upload-artifact@v7
+        with:
+          archive: false
+          name: CheipOS_arm64_package
+          path: KiliKili_cheipos_*.tgz
+          retention-days: 2

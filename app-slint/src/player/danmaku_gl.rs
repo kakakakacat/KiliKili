@@ -412,7 +412,7 @@ impl DanmakuGl {
                 if !overlay::alive(item, scene.now_ms) {
                     continue;
                 }
-                let key = SpriteKey::new(item, scene.style, scale);
+                let key = SpriteKey::new(item, scale);
                 match self.cache.get(&key, frame) {
                     Some((texture, sprite)) => {
                         if let Some(rect) =

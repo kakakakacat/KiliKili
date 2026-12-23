@@ -500,20 +500,11 @@ pub(super) const TABLE: &[SettingSpec] = &[
     ),
     d("danmakuShowArea", 0.5),
     d("danmakuOpacity", 1.0),
-    by(
-        "danmakuFontScale",
-        Double,
-        Cond::Touch,
-        Lit::Double(1.0),
-        Lit::Double(1.4),
-    ),
-    by(
-        "danmakuFontScaleFS",
-        Double,
-        Cond::Touch,
-        Lit::Double(1.2),
-        Lit::Double(1.7),
-    ),
+    // 与基线不同（#1049）：基线按平台给 1.0 / 1.4（全屏 1.2 / 1.7），乘在 15px 上；这里
+    // 基准字号由播放区的大小与方向算（`bili_danmaku::layout::base_font_size`），这两项
+    // 只是用户在它上面的倍率，全平台默认 1。描边默认关（#757），字重也不再分平台。
+    d("danmakuFontScale", 1.0),
+    d("danmakuFontScaleFS", 1.0),
     d("danmakuDuration", 7.0),
     d("danmakuStaticDuration", 4.0),
     b("danmakuMassiveMode", false),
@@ -523,14 +514,8 @@ pub(super) const TABLE: &[SettingSpec] = &[
         min: 1.0,
         max: f64::MAX,
     }),
-    by(
-        "strokeWidth",
-        Double,
-        Cond::Touch,
-        Lit::Double(1.5),
-        Lit::Double(2.5),
-    ),
-    by("fontWeight", Int, Cond::Touch, Lit::Int(5), Lit::Int(6)).with(IntRange { min: 0, max: 8 }),
+    d("strokeWidth", 0.0),
+    i("fontWeight", 5).with(IntRange { min: 0, max: 8 }),
     // ---------------------------------------------------------------- 代理
     s("systemProxyHost", ""),
     s("systemProxyPort", ""),

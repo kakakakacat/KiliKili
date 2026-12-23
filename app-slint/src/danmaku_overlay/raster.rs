@@ -1052,13 +1052,13 @@ mod tests {
             start_ms: 0,
             end_ms: 1,
             self_send: false,
+            style: Style {
+                font_size: 20.0,
+                font_weight: 700,
+                stroke_width: 0.0,
+            },
         };
-        let style = Style {
-            font_size: 20.0,
-            font_weight: 700,
-            stroke_width: 0.0,
-        };
-        let Some(bitmap) = raster.draw(&SpriteKey::new(&item, style, 1.0)) else {
+        let Some(bitmap) = raster.draw(&SpriteKey::new(&item, 1.0)) else {
             panic!("建不出小图");
         };
         // 小图 = 行框向上取整 + 两边各 1px 留边。
@@ -1083,13 +1083,13 @@ mod tests {
             start_ms: 0,
             end_ms: 1,
             self_send: true,
+            style: Style {
+                font_size: 20.0,
+                font_weight: 700,
+                stroke_width: 1.0,
+            },
         };
-        let style = Style {
-            font_size: 20.0,
-            font_weight: 700,
-            stroke_width: 1.0,
-        };
-        let Some(bitmap) = raster.draw(&SpriteKey::new(&item, style, 2.0)) else {
+        let Some(bitmap) = raster.draw(&SpriteKey::new(&item, 2.0)) else {
             panic!("建不出小图");
         };
         let SpriteSize { width, height, .. } = bitmap.size;

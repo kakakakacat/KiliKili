@@ -235,9 +235,6 @@ impl Lit {
 pub enum Cond {
     /// 基线 `PlatformUtils.isMobile`。
     Mobile,
-    /// 触屏设备。基线没有这一条：弹幕字号、描边、字重在基线跟 `Mobile`，桌面取大
-    /// 一档是因为隔着桌子看显示器；Linux 平板拿在手里看，要用移动端那一档（#1049）。
-    Touch,
     /// 基线 `Platform.isIOS`。
     Ios,
     /// 基线 `Platform.isAndroid`。
@@ -367,9 +364,6 @@ pub fn spec(key: &str) -> Option<&'static SettingSpec> {
 #[allow(clippy::struct_excessive_bools)]
 pub struct HostPlatform {
     pub mobile: bool,
-    /// 主要用手指操作、拿在手里看。移动端都是；Linux 上的平板（Cheip OS）系统是
-    /// 桌面那一套，只有宿主知道，由宿主改成 `true`。
-    pub touch: bool,
     pub ios: bool,
     pub android: bool,
     /// 基线按窗口最短边 ≥ 600 判平板。桌面窗口几乎总满足（默认 1180×720），
@@ -387,7 +381,6 @@ impl HostPlatform {
         let android = cfg!(target_os = "android");
         Self {
             mobile: ios || android,
-            touch: ios || android,
             ios,
             android,
             tablet: !(ios || android),
@@ -398,7 +391,6 @@ impl HostPlatform {
     const fn holds(self, c: Cond) -> bool {
         match c {
             Cond::Mobile => self.mobile,
-            Cond::Touch => self.touch,
             Cond::Ios => self.ios,
             Cond::Android => self.android,
             Cond::Tablet => self.tablet,
@@ -848,7 +840,6 @@ mod tests {
     fn desktop() -> HostPlatform {
         HostPlatform {
             mobile: false,
-            touch: false,
             ios: false,
             android: false,
             tablet: true,
@@ -859,7 +850,6 @@ mod tests {
     fn phone_ios() -> HostPlatform {
         HostPlatform {
             mobile: true,
-            touch: true,
             ios: true,
             android: false,
             tablet: false,
@@ -920,7 +910,7 @@ mod tests {
         assert_eq!(s.int("retryDelay"), 500);
         assert_eq!(s.int("defaultVideoQa"), 127);
         assert_eq!(s.double("bufferSize"), 4.0);
-        assert_eq!(s.double("danmakuFontScale"), 1.4);
+        assert_eq!(s.double("danmakuFontScale"), 1.0);
         assert!(!s.bool("hideSearchBar"));
         assert_eq!(s.int("themeMode"), 2);
         assert_eq!(s.opt_int("quickFavId"), None);
@@ -941,44 +931,19 @@ mod tests {
         assert!(!spec("retryCount").unwrap().need_reboot);
     }
 
+    /// 弹幕大小看播放区，不看平台（#1049）：这几项的默认值处处相同。
     #[test]
-    fn danmaku_size_follows_touch_not_mobile() {
-        let danmaku = |s: &Settings| {
-            (
-                s.double("danmakuFontScale"),
-                s.double("danmakuFontScaleFS"),
-                s.double("strokeWidth"),
-                s.int("fontWeight"),
-            )
-        };
-        assert_eq!(danmaku(&Settings::new(desktop())), (1.4, 1.7, 2.5, 6));
-        assert_eq!(danmaku(&Settings::new(phone_ios())), (1.0, 1.2, 1.5, 5));
-        let mut tablet = Settings::new(HostPlatform {
-            touch: true,
-            ..desktop()
-        });
-        assert_eq!(danmaku(&tablet), (1.0, 1.2, 1.5, 5));
-        // 其他跟着移动端走的默认值不受触屏影响。
-        for spec in all() {
-            if ![
-                "danmakuFontScale",
-                "danmakuFontScaleFS",
-                "strokeWidth",
-                "fontWeight",
-            ]
-            .contains(&spec.key)
-            {
-                assert_eq!(
-                    tablet.get(spec.key),
-                    Settings::new(desktop()).get(spec.key),
-                    "{}",
-                    spec.key
-                );
-            }
+    fn danmaku_style_defaults_do_not_depend_on_the_platform() {
+        for platform in [desktop(), phone_ios()] {
+            let mut s = Settings::new(platform);
+            assert_eq!(s.double("danmakuFontScale"), 1.0);
+            assert_eq!(s.double("danmakuFontScaleFS"), 1.0);
+            assert_eq!(s.double("strokeWidth"), 0.0);
+            assert_eq!(s.int("fontWeight"), 5);
+            // 以前存过的值照常读。
+            s.set("danmakuFontScaleFS", 1.7).unwrap();
+            assert_eq!(s.double("danmakuFontScaleFS"), 1.7);
         }
-        // 用户自己存过的值优先。
-        tablet.set("danmakuFontScaleFS", 1.7).unwrap();
-        assert_eq!(tablet.double("danmakuFontScaleFS"), 1.7);
     }
 
     #[test]

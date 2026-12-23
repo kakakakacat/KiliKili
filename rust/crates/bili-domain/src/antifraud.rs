@@ -551,7 +551,6 @@ mod tests {
 
         let mut android = Settings::new(HostPlatform {
             mobile: true,
-            touch: true,
             ios: false,
             android: true,
             tablet: false,

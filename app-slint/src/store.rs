@@ -51,13 +51,12 @@ static SHARED: OnceLock<Arc<Mutex<Settings>>> = OnceLock::new();
 /// 本机平台。Android 上按屏幕最短边 ≥ 600dp 算平板（基线 `DeviceUtils.isTablet`，
 /// #448）：「横屏适配」「默认全屏方向」等几项的默认值跟着它。
 fn host_platform() -> HostPlatform {
+    #[allow(unused_mut)]
     let mut p = HostPlatform::current();
     #[cfg(target_os = "android")]
     if let Some(dp) = crate::android_host::smallest_width_dp() {
         p.tablet = dp >= 600;
     }
-    // 与界面用同一个判断：Cheip OS 平板的启动脚本带 `KK_TOUCH=1`（#1049）。
-    p.touch = crate::is_touch();
     p
 }
 

@@ -194,7 +194,6 @@ mod tests {
     fn settings() -> Settings {
         Settings::new(HostPlatform {
             mobile: true,
-            touch: true,
             ios: false,
             android: true,
             tablet: false,

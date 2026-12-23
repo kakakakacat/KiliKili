@@ -35,8 +35,8 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, OnceLock};
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bili_api::transport_reqwest::ReqwestTransport;
 use bili_danmaku::cursor::{self, CursorState, ProgressStep};
@@ -59,11 +59,9 @@ use crate::{AppWindow, Danmaku};
 /// 40ms 的合并延迟，阈值要比它大一截，否则每个快照都会把时钟往回拽。
 const RESYNC_MS: f64 = 150.0;
 
-/// 字号、字重用不用移动端那一档：与界面同一个判断，触屏的 Linux 平板也算（#1049）。
-fn mobile() -> bool {
-    static MOBILE: OnceLock<bool> = OnceLock::new();
-    *MOBILE.get_or_init(crate::is_touch)
-}
+/// 播放区停住多久才换字号：拖动窗口、转屏动画时尺寸一直在变，不能每变一下就把
+/// 屏上要用的文字贴图重画一遍（#1049）。
+const REFIT_DELAY: Duration = Duration::from_millis(200);
 
 /// 量过的宽度最多记这么多条，满了整个清掉重来（刷屏的同内容弹幕不用反复排版）。
 const WIDTH_CACHE: usize = 2048;
@@ -104,6 +102,8 @@ struct State {
     clock: Clock,
     /// 叠加层（播放器可见区域）的逻辑尺寸，`view-resized` 报来。
     view: (f32, f32),
+    /// 播放区变了、等它停住再换字号，见 [`REFIT_DELAY`]。
+    refit: slint::Timer,
     /// 直播模式（#567）：没有时间轴与分段，时钟是墙钟，弹幕到达即发射
     /// （[`live_open`] / [`live_push`]）。
     live: bool,
@@ -148,32 +148,56 @@ fn feed_of(s: &State) -> Option<crate::danmaku_overlay::Feed> {
     s.enabled.then(|| crate::danmaku_overlay::Feed {
         mask: s.mask.clone(),
         items: Arc::clone(&s.items),
-        style: s.style,
         clock: s.clock,
         revision: s.revision,
         view_height: s.view.1,
     })
 }
 
-fn options(fullscreen: bool) -> LayoutOptions {
-    LayoutOptions::baseline(mobile(), fullscreen).with_settings(&crate::store::current_settings())
+fn options(view: (f32, f32), fullscreen: bool) -> LayoutOptions {
+    LayoutOptions::new(view, fullscreen, &crate::store::current_settings())
 }
 
-/// 开视频 / 进直播时按设置重来一遍：开关、行高与屏蔽彩色。
+/// 按现在的播放区与设置重算字号、行高与轨道数。
+fn refit(s: &mut State) {
+    s.refit.stop();
+    let o = options(s.view, s.fullscreen);
+    s.style = style_of(&o);
+    s.layout.set_options(o);
+}
+
+/// 播放区变了：字号要跟着变时，屏上没有弹幕就马上换，有就等尺寸停住。已在屏上的
+/// 弹幕不换（[`Item::style`]），新的绕开它们，所以不会跳也不会叠。
+fn schedule_refit(s: &mut State) {
+    let size = options(s.view, s.fullscreen).font_size;
+    if size.to_bits() == s.layout.options().font_size.to_bits() {
+        s.refit.stop();
+        return;
+    }
+    prune(s);
+    if s.items.is_empty() {
+        refit(s);
+        return;
+    }
+    s.refit
+        .start(slint::TimerMode::SingleShot, REFIT_DELAY, || {
+            with_state(refit);
+        });
+}
+
+/// 开视频 / 进直播时按设置重来一遍：开关、字号、描边、字重、行高与屏蔽彩色。
 fn load_settings(s: &mut State, show_key: &str) {
     s.enabled = crate::store::current_settings().bool(show_key);
-    let o = options(s.fullscreen);
-    s.style = style_of(&o);
+    refit(s);
     if let Some(app) = s.app.upgrade() {
         app.global::<Danmaku>().set_enabled(s.enabled);
     }
-    s.layout.set_options(o);
     changed(s);
 }
 
 pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session>) {
     let d = app.global::<Danmaku>();
-    let initial = options(false);
+    let initial = options((0.0, 0.0), false);
 
     STATE.with(|cell| {
         *cell.borrow_mut() = Some(State {
@@ -198,6 +222,7 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             revision: 0,
             clock: Clock::new(0.0),
             view: (0.0, 0.0),
+            refit: slint::Timer::default(),
             live: false,
             local: None,
             local_loaded: false,
@@ -231,17 +256,16 @@ pub fn install(app: &AppWindow, rt: tokio::runtime::Handle, session: Arc<Session
             if s.view != (w, h) {
                 s.view = (w, h);
                 s.layout.set_view(w, h);
+                schedule_refit(s);
             }
         });
     });
 }
 
-fn style_of(o: &LayoutOptions) -> Style {
+const fn style_of(o: &LayoutOptions) -> Style {
     Style {
         font_size: o.font_size,
-        // 基线字重是 `FontWeight.values` 的下标（0 = w100）。
-        font_weight: u16::try_from((LayoutOptions::baseline_font_weight(mobile()) + 1) * 100)
-            .unwrap_or(700),
+        font_weight: o.font_weight,
         stroke_width: o.stroke_width,
     }
 }
@@ -256,7 +280,6 @@ pub fn scene(now: Instant) -> Option<(Scene, f32)> {
                 Scene {
                     mask: s.mask.clone(),
                     items: s.items.clone(),
-                    style: s.style,
                     now_ms: s.clock.at(now),
                     playing: s.clock.playing,
                     revision: s.revision,
@@ -404,7 +427,7 @@ pub fn live_push(text: &str, argb: u32, mode: i32, self_send: bool) {
         let Some(placed) = s.layout.place(now, kind, width, self_send) else {
             return;
         };
-        let item = item(text, "", argb & 0xff_ff_ff, &placed, self_send);
+        let item = item(text, "", argb & 0xff_ff_ff, &placed, self_send, s.style);
         push_item(s, item);
     });
 }
@@ -429,7 +452,7 @@ pub fn push_self(text: &str, rgb: u32, mode: i32) {
         let Some(placed) = s.layout.place(now, layout::kind_of(mode), width, true) else {
             return;
         };
-        let item = item(text, "", rgb & 0xff_ff_ff, &placed, true);
+        let item = item(text, "", rgb & 0xff_ff_ff, &placed, true, s.style);
         push_item(s, item);
     });
 }
@@ -448,17 +471,15 @@ pub fn seeked() {
     with_state(|s| s.epoch += 1);
 }
 
-/// 进出全屏：换字号档位，轨道数随之重算。
+/// 进出全屏：换字号倍率（播放区随后变大变小，再按新尺寸算一次），轨道数随之重算。
 pub fn set_fullscreen(on: bool) {
     with_state(|s| {
         if s.fullscreen == on {
             return;
         }
         s.fullscreen = on;
-        let o = options(on);
-        s.style = style_of(&o);
-        s.layout.set_options(o);
         clear_screen(s);
+        refit(s);
         changed(s);
     });
 }
@@ -607,6 +628,7 @@ fn item(
     rgb: u32,
     placed: &bili_danmaku::layout::Placed,
     self_send: bool,
+    style: Style,
 ) -> Item {
     Item {
         text: text.into(),
@@ -618,6 +640,7 @@ fn item(
         start_ms: placed.start_ms,
         end_ms: placed.end_ms,
         self_send,
+        style,
     }
 }
 
@@ -650,6 +673,7 @@ fn emit(s: &mut State, bucket_ms: i32) {
             rgb & 0xff_ff_ff,
             &placed,
             p.is_self,
+            s.style,
         );
         push_item(s, item);
     }

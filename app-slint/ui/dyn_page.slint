@@ -654,7 +654,9 @@ export component DynItem inherits Rectangle {
     background: root.glass ? Design.glass-surface : touch.has-hover ? Theme.hover-fill.with-alpha(0.03) : transparent;
     border-width: root.glass ? 1px : 0px;
     border-color: touch.has-hover ? Design.text-secondary.with-alpha(0.35) : Design.glass-edge;
-    drop-shadow-color: root.glass ? Design.glass-shadow : transparent;
+    // 详情里的长文不限行，太高就不画投影，见 `Design.shadow-texture-max`（#1050）。
+    drop-shadow-color: root.glass && root.height + 2 * root.drop-shadow-blur <= Design.shadow-texture-max * 1phx
+        ? Design.glass-shadow : transparent;
     drop-shadow-blur: root.glass ? 18px : 0px;
     drop-shadow-offset-y: root.glass ? 4px : 0px;
 

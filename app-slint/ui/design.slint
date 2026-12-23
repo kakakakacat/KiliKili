@@ -49,6 +49,10 @@ export global Design {
     // 不加背景模糊——下面可能正在播视频，逐帧模糊太贵。
     out property <color> glass-dialog: dark ? #1E1E24F2 : #FFFFFFF0;
     out property <length> glass-radius: 20px;
+    // 投影贴图的边长上限（物理像素）。渲染器按卡片全高加两边模糊建投影贴图，超过 GPU
+    // 的上限（平板 Mali-G57 实测 24600 已经建不起来）就画成灰底和黑色锯齿（#1050）。
+    // 取 4096：远低于上限，也免得为看不见的投影占几十 MB 显存。
+    out property <int> shadow-texture-max: 4096;
     // 玻璃卡片的投影（#769 首页 / 播放页切片）：浅色是带紫调的淡影，深色不画——
     // 深底上投影看不出来，只多一遍模糊。
     out property <color> glass-shadow: dark ? transparent : #2013221A;

@@ -14,7 +14,11 @@ export component Panel inherits Rectangle {
     background: Design.glass-surface;
     border-width: 1px;
     border-color: Design.glass-edge;
-    drop-shadow-color: Design.glass-shadow;
+    // 与 `GlassCard` 同一条规则（#1050）：会越滚越长的列表、太高的卡片不画投影。
+    in property <bool> growing;
+    out property <bool> has-shadow: !root.growing
+        && root.height + 2 * root.drop-shadow-blur <= Design.shadow-texture-max * 1phx;
+    drop-shadow-color: root.has-shadow ? Design.glass-shadow : transparent;
     drop-shadow-blur: 18px;
     drop-shadow-offset-y: 4px;
 }

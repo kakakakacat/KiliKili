@@ -1288,3 +1288,8 @@ macOS arm64、libmpv 0.42.0 / FFmpeg 9.0.2 已实跑；网络失败或空响应�
 Rust 与 Slint 回归在编译前分别运行 `cargo metadata --locked`，随后带
 `--locked` 运行 Clippy 和测试。Android、iOS 打包也使用锁定的 Cargo 解析，
 与桌面打包一致。更新版本或依赖时，包括继承工作区版本的 crate，须同步更新两份锁文件。
+
+### iOS 软件源（#1052）
+
+带 tag 的 iOS 工作流上传 IPA 后运行软件源单测，并校验正式包标识、版本、大小和 SHA-256。
+校验成功才更新独立的 `altsource` 分支。无 tag 的验证包不写软件源。

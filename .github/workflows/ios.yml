@@ -49,12 +49,47 @@ jobs:
           KK_RUST_PROFILE: ${{ inputs.tag == '' && 'fast-release' || 'release' }}
 
       - name: Release
+        id: release
         if: ${{ inputs.tag != '' }}
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
           files: app-slint/ios/KiliKili.ipa
+
+      # GITHUB_TOKEN 创建的 Release 不会触发二次发布事件，直接接在上传之后。
+      - name: Set up Python for AltSource
+        if: inputs.tag != ''
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Publish AltStore and SideStore source
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ steps.release.outputs.id }}
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s tool -p 'test_altsource.py'
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > "$RUNNER_TEMP/release.json"
+          # 独立分支只存订阅文件。首次创建空工作树，后续只允许快进，防止并发覆盖。
+          feed="$RUNNER_TEMP/altsource"
+          if [[ -n "$(git ls-remote --heads origin refs/heads/altsource)" ]]; then
+            git fetch origin refs/heads/altsource
+            git worktree add --detach "$feed" FETCH_HEAD
+          else
+            git worktree add --orphan -b altsource "$feed"
+          fi
+          python tool/altsource.py app-slint/ios/KiliKili.ipa "$RUNNER_TEMP/release.json" \
+            "$GITHUB_REPOSITORY" "$feed/apps.json"
+          git -C "$feed" add apps.json
+          if ! git -C "$feed" diff --cached --quiet; then
+            git -C "$feed" -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "更新 iOS 软件源（Release $RELEASE_ID）"
+            git -C "$feed" push origin HEAD:refs/heads/altsource
+          fi
 
       - name: Upload iOS validation package
         if: ${{ inputs.tag == '' }}

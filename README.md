@@ -91,6 +91,11 @@ v0.3.1 标签对应 `2f3eaed`；[该 Release](https://github.com/kakakakacat/Kil
 装完到「设置 → 通用 → VPN 与设备管理」信任该开发者，再打开「设置 → 隐私与安全性 → 开发者模式」。
 免费 Apple ID 签出来的应用 7 天后失效，用同一个工具重签即可。
 
+在 AltStore Classic 或 SideStore 的「源」中点「+」，粘贴下方地址即可订阅正式版。
+发布新版后刷新源即可查看更新。免费 Apple ID 仍需每 7 天续签。
+
+`https://raw.githubusercontent.com/kakakakacat/KiliKili/altsource/apps.json`
+
 **macOS** —— 按芯片选包：M 系列（M1、M2…）下载 `KiliKili_mac_<版本>_arm64.dmg`，Intel 下载
 `KiliKili_mac_<版本>_x86_64.dmg`。不确定是哪种就点屏幕左上角的苹果菜单 →「关于本机」，「芯片」一栏写着
 Apple M… 的是 M 系列，「处理器」一栏写着 Intel 的是 Intel。Intel 的包在 M 系列上也能经 Rosetta 运行，但更慢；

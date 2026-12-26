@@ -93,6 +93,11 @@ New versions install over the old one.
 Then trust the developer under Settings → General → VPN & Device Management, and turn on
 Settings → Privacy & Security → Developer Mode. Apps signed with a free Apple ID expire after 7 days; re-sign with the same tool.
 
+In AltStore Classic or SideStore, open Sources, tap + and paste this URL.
+Refresh the source to see new releases. Free Apple IDs still require renewal every 7 days.
+
+`https://raw.githubusercontent.com/kakakakacat/KiliKili/altsource/apps.json`
+
 **macOS** — pick the package for your chip: `KiliKili_mac_<version>_arm64.dmg` for Apple silicon (M1, M2, …),
 `KiliKili_mac_<version>_x86_64.dmg` for Intel. Not sure which you have? Open the Apple menu → About This Mac: a
 "Chip" line reading Apple M… means Apple silicon, a "Processor" line reading Intel means Intel. The Intel package also

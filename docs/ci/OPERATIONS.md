@@ -79,3 +79,14 @@ gh api 'repos/<owner>/<repo>/actions/runs/<run-id>/artifacts' \
     --jq '.artifacts[] | [.id, .name, .size_in_bytes] | @tsv'
 gh api repos/<owner>/<repo>/actions/artifacts/<artifact-id>/zip > KiliKili.apk
 ```
+
+### iOS 软件源（#1052）
+
+在 `build.yml` 勾选 iOS 或直接运行 `ios.yml`，正式标签用与 IPA 版本一致的
+`vX.Y.Z` 或 `X.Y.Z`。首次成功后自动创建独立分支 `altsource`，以后更新
+`apps.json`，只展示最新正式版。无需配置 Pages、额外令牌或签名材料。
+草稿、预发布、版本回退或资产不一致会阻止更新。若推送失败，先核对分支写权限和远端版本，
+确认仍为当前版本后可重跑该发布任务（会重新构建并上传 IPA）。更新说明取上传时的 Release
+正文，空时显示发布页链接，事后编辑不会触发同步。
+
+本地使用 Python 3.11+ 在仓库根目录运行 `python -m unittest discover -s tool -p test_altsource.py`。

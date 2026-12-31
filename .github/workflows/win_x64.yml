@@ -219,6 +219,8 @@ jobs:
         if: ${{ inputs.tag != '' }}
         uses: softprops/action-gh-release@v3
         with:
+          make_latest: 'false'
+          overwrite_files: false
           tag_name: ${{ inputs.tag }}
           name: ${{ inputs.tag }}
           files: |
